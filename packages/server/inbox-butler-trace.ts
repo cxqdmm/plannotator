@@ -39,8 +39,8 @@ export interface ButlerTrace {
 
 const KEEP_MS = 14 * 24 * 60 * 60 * 1000;
 const KEEP_ENTRIES = 2000;
-/** 单条上限：detail 里可能有长参数，别让一行吃掉整个文件。 */
-const MAX_LINE = 2000;
+/** 单行上限：摘要已放开全文（执行会话的汇报原样进 trace），给足余量仍拦病理性超长。 */
+const MAX_LINE = 8000;
 
 const byDir = new Map<string, ButlerTrace>();
 

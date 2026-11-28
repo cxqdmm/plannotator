@@ -297,6 +297,23 @@ function firstLine(text: string): string {
   return (text.split("\n").find((line) => line.trim()) ?? "").trim().slice(0, 120) || "（空）";
 }
 
+/**
+ * 执行会话汇报的摘要：剥掉 markdown 加粗/标题符、压平换行，**全文不截断**。
+ * 汇报的惯用形是「加粗标题行 + 空行 + 正文」，firstLine 只会截到标题——管家手里
+ * 没有正文就不敢代述细节（现场 2026-11-28 14:34：真琴采样的进展汇报只剩标题，
+ * 管家只好让主人自己去线程里看）。摘要进 trace、台账进展和唤醒 digest，是管家
+ * 转述的唯一依据，必须完整；汇报低频，全量进 prompt 的代价可以接受。
+ */
+export function agentReportBrief(text: string): string {
+  return (
+    text
+      .replace(/\*\*/g, "")
+      .replace(/^#+\s*/gm, "")
+      .replace(/\s*\n+\s*/g, " / ")
+      .trim() || "（空）"
+  );
+}
+
 /** One journal line → the message/question events it carries. `messageOf` supplies
  *  the asking session for a question (the store owns the record). */
 export function projectInboxLine(line: InboxLine, messageOf: (id: string) => InboxMessage | null | undefined, subjectOf?: (threadId: string) => string | null): ButlerEvent[] {
@@ -331,7 +348,7 @@ export function projectInboxLine(line: InboxLine, messageOf: (id: string) => Inb
         kind: "session.failed",
         subject: { ...(message.author.session ? { session: message.author.session } : {}), thread: message.thread_id },
         actor: "agent",
-        summary: `${who} 的会话失败：${firstLine(message.body)}`,
+        summary: `${who} 的会话失败：${agentReportBrief(message.body)}`,
         ref,
         source: message.id,
         dedupe: `msg:${message.id}:failed`,
@@ -345,7 +362,7 @@ export function projectInboxLine(line: InboxLine, messageOf: (id: string) => Inb
         kind: "thread.agent_message",
         subject,
         actor: "agent",
-        summary: `${who} 汇报了一条消息：${firstLine(message.body)}`,
+        summary: `${who} 汇报了一条消息：${agentReportBrief(message.body)}`,
         ref,
         source: message.id,
         dedupe: `msg:${message.id}:agent`,
