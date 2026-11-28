@@ -7,6 +7,7 @@
 import { InboxError } from "@plannotator/shared/inbox/schema";
 import type { InboxStore } from "@plannotator/shared/inbox/store";
 import { shellQuote } from "./inbox-launch-claude";
+import { cmdChain, cmdQuote } from "./inbox-terminal-cmd";
 import { openCodeAttachCommand } from "./inbox-launch-opencode";
 import { openCodeSessionDirectory } from "./inbox-stream";
 
@@ -22,14 +23,18 @@ export interface SessionAttachInput {
 
 export function sessionAttachCommand(input: SessionAttachInput): { command: string; dir: string | null } | null {
 	if (input.launchedCommand) return { command: input.launchedCommand, dir: null };
+	const platform = input.platform ?? process.platform;
+	const win = platform === "win32";
 	switch (input.host) {
 		case "claude-code":
 			// transcript 全局：任意目录 `claude --resume <uuid>` 都能续。
-			return { command: `claude --resume ${shellQuote(input.session)}`, dir: null };
+			return { command: win ? `claude --resume ${cmdQuote(input.session)}` : `claude --resume ${shellQuote(input.session)}`, dir: null };
 		case "opencode":
 			if (!input.folder) return null;
 			return {
-				command: `cd ${shellQuote(input.folder)} && opencode -s ${shellQuote(input.session)}`,
+				command: win
+					? cmdChain(`cd /d ${cmdQuote(input.folder)}`, `opencode -s ${cmdQuote(input.session)}`)
+					: `cd ${shellQuote(input.folder)} && opencode -s ${shellQuote(input.session)}`,
 				dir: input.folder,
 			};
 		default:

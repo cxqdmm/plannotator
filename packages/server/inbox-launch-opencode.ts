@@ -1,3 +1,5 @@
+
+import { cmdChain, cmdQuote, psHandoffCommand } from "./inbox-terminal-cmd";
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -81,11 +83,30 @@ function openCodeTerminalRun(bin: string, session: string, dataDir: string | nul
   return `PLANNOTATOR_INBOX_TOOL=1 ${OPENCODE_LAUNCH_SESSION_ENV}=${shellQuote(session)} ${dataDir ? `PLANNOTATOR_DATA_DIR=${shellQuote(dataDir)} ` : ""}${bin} --standalone --session ${shellQuote(session)}`;
 }
 
-export function openCodeAttachCommand(bin: string, folder: string, session: string, dataDir: string | null = null): string {
+/** Windows 终端版（owner 2026-11-28「复制的命令 Windows 终端打不开」）：cd /d + set + bin。 */
+function openCodeTerminalRunCmd(bin: string, session: string, dataDir: string | null): string {
+  return cmdChain(
+    `set "PLANNOTATOR_INBOX_TOOL=1"`,
+    `set "${OPENCODE_LAUNCH_SESSION_ENV}=${session}"`,
+    ...(dataDir ? [`set "PLANNOTATOR_DATA_DIR=${dataDir}"`] : []),
+    `${cmdQuote(bin)} --standalone --session ${cmdQuote(session)}`,
+  );
+}
+
+export function openCodeAttachCommand(bin: string, folder: string, session: string, dataDir: string | null = null, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") return cmdChain(`cd /d ${cmdQuote(folder)}`, openCodeTerminalRunCmd(bin, session, dataDir));
   return `/bin/sh -c ${shellQuote(`cd ${shellQuote(folder)} && ${openCodeTerminalRun(bin, session, dataDir)}`)}`;
 }
 
-export function openCodeHandoffCommand(bin: string, folder: string, session: string, pid: number, dataDir: string | null = null): string {
+export function openCodeHandoffCommand(bin: string, folder: string, session: string, pid: number, dataDir: string | null = null, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") {
+    const sets: readonly (readonly [string, string])[] = [
+      ["PLANNOTATOR_INBOX_TOOL", "1"],
+      [OPENCODE_LAUNCH_SESSION_ENV, session],
+      ...(dataDir ? ([["PLANNOTATOR_DATA_DIR", dataDir]] as const) : []),
+    ];
+    return psHandoffCommand(folder, pid, sets, `'${bin}' --standalone --session '${session}'`);
+  }
   return `/bin/sh -c ${shellQuote(`cd ${shellQuote(folder)} || exit 1; while kill -0 ${pid} 2>/dev/null; do sleep 0.2; done; ${openCodeTerminalRun(bin, session, dataDir)}`)}`;
 }
 

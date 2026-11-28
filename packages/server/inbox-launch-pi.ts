@@ -49,6 +49,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { cmdChain, cmdQuote } from "./inbox-terminal-cmd";
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { InboxLaunchRecord } from "@plannotator/core/inbox-types";
@@ -158,8 +159,16 @@ function shNeutral(command: string): string {
   return `/bin/sh -c ${shellQuote(command)}`;
 }
 
-/** What Copy attach command copies: the session, opened in Pi in its folder. */
-export function piAttachCommand(folder: string, session: string, dataDir: string | null = null): string {
+/** What Copy attach command copies: the session, opened in Pi in its folder. Windows 出 cmd 语法。 */
+export function piAttachCommand(folder: string, session: string, dataDir: string | null = null, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") {
+    return cmdChain(
+      `cd /d ${cmdQuote(folder)}`,
+      `set "PLANNOTATOR_INBOX_TOOL=1"`,
+      ...(dataDir ? [`set "PLANNOTATOR_DATA_DIR=${dataDir}"`] : []),
+      `pi --session-id ${cmdQuote(session)}`,
+    );
+  }
   return shNeutral(`cd ${shellQuote(folder)} && ${piTerminalRun(session, dataDir)}`);
 }
 

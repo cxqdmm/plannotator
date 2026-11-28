@@ -35,6 +35,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "nod
 import { basename, dirname, join, resolve } from "node:path";
 import { INBOX_CODEX_HOST, INBOX_CODEX_NAME, INBOX_CODEX_QUEUE_MIN_VERSION, parseCodexCliVersion, type InboxLaunchRecord } from "@plannotator/core/inbox-types";
 import { getDefaultPlannotatorDataDir } from "@plannotator/shared/data-dir";
+import { cmdChain, cmdQuote } from "./inbox-terminal-cmd";
 import { codexThreadChoice, parseCodexModels } from "@plannotator/core/inbox-launch-choice";
 import { agentVersionRun, codexHome, createAgentEnvironmentFor, INBOX_MCP_SERVER_NAME, readCodexEntry } from "./inbox-agents";
 import { LAUNCH_CHOICES_RUN_MS, launchChoiceCache, type LaunchChoiceLists } from "./inbox-launch-choice";
@@ -83,8 +84,9 @@ export function codexSpawnEnv(login: Readonly<LaunchEnv>, dataDir: string | null
   return { ...env, ...(dataDir ? { PLANNOTATOR_DATA_DIR: dataDir } : {}) };
 }
 
-/** What Copy attach command copies: the thread, opened in Codex's own terminal UI in its folder. */
-export function codexAttachCommand(folder: string, thread: string): string {
+/** What Copy attach command copies: the thread, opened in Codex's own terminal UI in its folder. Windows 出 cmd 语法。 */
+export function codexAttachCommand(folder: string, thread: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") return cmdChain(`cd /d ${cmdQuote(folder)}`, `codex resume ${cmdQuote(thread)}`);
   return `cd ${shellQuote(folder)} && codex resume ${shellQuote(thread)}`;
 }
 
