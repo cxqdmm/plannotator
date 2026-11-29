@@ -8,6 +8,7 @@ import { InboxError } from "@plannotator/shared/inbox/schema";
 import type { InboxStore } from "@plannotator/shared/inbox/store";
 import { shellQuote } from "./inbox-launch-claude";
 import { cmdChain, cmdQuote } from "./inbox-terminal-cmd";
+import { openTerminalForCommand } from "./inbox-terminal-open";
 import { openCodeAttachCommand } from "./inbox-launch-opencode";
 import { openCodeSessionDirectory } from "./inbox-stream";
 
@@ -80,7 +81,7 @@ export function createInboxSessionTerminalRoute(options: {
 		route: async (req, url) => {
 			const match = INBOX_SESSION_TERMINAL_PATH.exec(url.pathname);
 			if (!match) return null;
-			if (req.method !== "GET") return options.json({ error: "Use GET.", code: "method" }, 405);
+			if (req.method !== "GET" && req.method !== "POST") return options.json({ error: "Use GET or POST.", code: "method" }, 405);
 			if (!fromWindow(req)) throw new InboxError("window_only", "The terminal command answers only the Inbox window.");
 			const resolved = sessionTerminalOf(match[1]!, options.store, options.attachOf);
 			if ("none" in resolved) {
@@ -92,6 +93,19 @@ export function createInboxSessionTerminalRoute(options: {
 					},
 					404,
 				);
+			}
+			// POST＝开窗（owner 2026-11-29「mac 和 windows 兼容」）：本机起一个终端窗口跑命令，
+			// 不支持的机器退回「复制命令」——命令串仍在 GET 的答案里。
+			if (req.method === "POST") {
+				const opened = await openTerminalForCommand(resolved.command);
+				if (!opened.ok) {
+					const copyHint = "请复制命令，到 PowerShell（Windows）或 Terminal（macOS）里粘贴。";
+					return options.json(
+						{ error: opened.reason === "unsupported" ? `这台机器没有「在终端打开」；${copyHint}` : `Terminal 没有打开：${opened.detail ?? copyHint}`, code: opened.reason === "unsupported" ? "open_unsupported" : "open_failed" },
+						409,
+					);
+				}
+				return options.json({ ok: true, command: resolved.command });
 			}
 			return options.json({ command: resolved.command, dir: resolved.dir });
 		},

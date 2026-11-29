@@ -264,6 +264,7 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
   // 回答。取不到（不是引擎会话、宿主不认）就没有这个图标，工具栏不空占一位。
   const [terminalCommand, setTerminalCommand] = useState<string | null>(null);
   const [terminalCopied, setTerminalCopied] = useState(false);
+  const [terminalOpening, setTerminalOpening] = useState(false);
   useEffect(() => {
     if (!terminalCopy) return;
     let alive = true;
@@ -274,6 +275,23 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
       .catch(() => { if (alive) setTerminalCommand(null); });
     return () => { alive = false; };
   }, [terminalCopy, thread.thread_id]);
+  // 在终端打开（owner 2026-11-29「mac 和 windows 的兼容处理」）：本机（非手机/非远程）
+  // 直接开一个终端窗口跑 attach 命令，不再只给一句要自己找地方贴的命令串；失败退回复制。
+  const openTerminalHere = !phone && remote !== true && !machine && terminalCommand !== null;
+  const openTerminalShop = openTerminalHere
+    ? () => {
+        setTerminalOpening(true);
+        inboxApi.terminalOpen(thread.thread_id)
+          .then(() => {
+            setTerminalOpening(false);
+            onToast?.({ icon: 'check', lead: '已在终端打开', detail: 'PowerShell / Terminal' });
+          })
+          .catch((cause) => {
+            setTerminalOpening(false);
+            onToast?.({ icon: 'warn', lead: '没有打开', detail: cause instanceof InboxApiError ? cause.message : '请复制命令粘贴' });
+          });
+      }
+    : null;
   const copyTerminal = terminalCommand === null
     ? null
     : () => {
@@ -4874,6 +4892,20 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
               >
                 <HostMark host={streamHost} />
               </button>
+            )}
+            {/* 在终端打开（工坊会话详情，terminalCopy 开）：本机开窗，失败退回复制；产物视图里不画。 */}
+            {openTerminalShop !== null && !artifactsOn && (
+              <Tip content="在本机开一个终端窗口接上这个会话">
+                <button
+                  type="button"
+                  className="ib-iconbtn"
+                  aria-label="在终端打开会话"
+                  data-terminal-open={terminalOpening ? 'opening' : ''}
+                  onClick={openTerminalShop}
+                >
+                  <Icon name="terminal" size={16} />
+                </button>
+              </Tip>
             )}
             {/* 复制在终端打开（工坊会话详情，terminalCopy 开）：图标在对话流之后、产物之前，产物视图里不画。 */}
             {copyTerminal !== null && !artifactsOn && (

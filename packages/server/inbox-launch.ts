@@ -86,6 +86,7 @@ import { parseInboxGitUrl } from "@plannotator/core/inbox-git-url";
 import { inboxLaunchNotReadyWords } from "@plannotator/core/inbox-launch-ready";
 import { LaunchChoiceError, parseLaunchChoice, type InboxLaunchChoice } from "@plannotator/core/inbox-launch-choice";
 import { readLastLaunchChoice, withinLaunchWait, writeLastLaunchChoice } from "./inbox-launch-choice";
+import { openTerminalForCommand } from "./inbox-terminal-open";
 import { claudeSettingsFilePath, readClaudeSettingsFile } from "./inbox-launch-claude-settings-file";
 import { accessSync, appendFileSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -1409,10 +1410,22 @@ ${result.text}`);
         // osascript is what decides, not the platform, so the e2e specs' fake runs on a Linux CI runner too. Asked
         // first: `terminal` may hand a session over, and a refused Open must change nothing.
         const osascript = e.which("osascript");
-        if (!osascript) throw new InboxError("open_unavailable", options.platform === "darwin" ? "osascript is not on PATH; copy the command instead." : "Open in Terminal is for macOS; copy the command instead.");
         // A start or restart the agent refused for trust: the host's command where trust is accepted.
         const untrusted = !!launch.error || respawnUntrustedOf(memoOf(launch));
         const command = host.terminal(launch, untrusted);
+        if (!osascript) {
+          // Windows 分叉（owner 2026-11-29「mac 和 windows 的兼容处理」）：PowerShell 窗口
+          // 跑 attach 命令——不再只给一句「复制命令」。其余平台维持原样。
+          if (options.platform === "win32") {
+            const opened = await openTerminalForCommand(command, { platform: "win32" });
+            if (!opened.ok) {
+              host.terminalFailed?.(launch, command);
+              throw new InboxError("open_unavailable", opened.reason === "failed" ? `Terminal 没有打开：${opened.detail ?? ""}` : "Open in Terminal needs PowerShell; copy the command instead.");
+            }
+            return json({ ok: true, command });
+          }
+          throw new InboxError("open_unavailable", options.platform === "darwin" ? "osascript is not on PATH; copy the command instead." : "Open in Terminal is for macOS; copy the command instead.");
+        }
         // `on run argv`: the command is an argument, never part of the script's text.
         const script = ["on run argv", 'tell application "Terminal"', "activate", "do script (item 1 of argv)", "end tell", "end run"];
         const result = await e.run([osascript, ...script.flatMap((line) => ["-e", line]), command], { timeoutMs: 15_000 });

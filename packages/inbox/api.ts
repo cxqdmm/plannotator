@@ -2329,6 +2329,8 @@ export const inboxApi = {
     get<{ ledger: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[] }>(inboxUrl(`/butler/ledger/${encodeURIComponent(req)}`)),
   /** 交付物直达：系统默认程序打开一个交付物（reveal: 回资源管理器定位）。 */
   butlerOpen: (ref: string, reveal?: boolean, requirement?: string) => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/open'), { ref, ...(reveal ? { reveal: true } : {}), ...(requirement ? { requirement } : {}) }),
+  /** 工坊会话详情「在终端打开」：GET 取命令串（terminal），POST 本机开窗（owner 2026-11-29「mac 和 windows 兼容」）。 */
+  terminalOpen: (threadId: string) => post<{ ok: true; command: string }>(inboxUrl(`/threads/${encodeURIComponent(threadId)}/terminal`), {}),
   /** 管家行为 trace：事件入账、唤醒处置、开口、动作与结果、熔断自愈（14 天/2000 条）。 */
   butlerTrace: () => get<{ entries: InboxButlerTraceEntry[] }>(inboxUrl('/butler/trace')),
   /** 期望未达定时器的节奏（分钟）：闲置阈值 / 冷却 / 最多催几次。 */
@@ -2413,8 +2415,13 @@ export interface InboxButlerLedgerRow {
   running: number;
   /** 实况（owner 2026-11-29）：名下活会话数、是否在出活、闲置时长（null=刚起没报过状态）。 */
   live?: { sessions: number; working: boolean; idleMs: number | null };
-  /** 期望未达状态（spec 管家工作流 §4）：等什么、已催几次、上次时刻、是否升级。 */
-  expecting?: { count: number; lastNagAtMs: number | null; stalled: boolean } | null;
+  /** 期望未达状态（spec 管家工作流 §4）：已催几次、上次时刻、是否升级；blocked=球在主人手里，催办暂停。 */
+  expecting?: { count: number; lastNagAtMs: number | null; stalled: boolean; blocked: boolean } | null;
+  /** 球的问题卡（实况就地作答用；null=没有球或问题已不在最新一条上）。 */
+  question?: { thread: string; message_id: string; key: string; question: InboxQuestion } | null;
+  /** 卡片细分数字（owner 2026-11-29「区分问题和审阅代办」）：问题球 0/1；审阅等非问题待办数。 */
+  asks?: number;
+  reviews?: number;
   /** 交付物（工坊同源）：计数 + 最新一笔时间（「新」标记与台账按钮徽标用）。 */
   deliverables?: number;
   deliverable_at?: string | null;
