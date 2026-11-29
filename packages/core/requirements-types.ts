@@ -23,7 +23,7 @@ export const REQUIREMENT_STAGES: readonly { id: RequirementStage; label: string;
   { id: 'design', label: '需求设计', wants: '设计文档' }, // a fresh requirement starts here
   { id: 'design-review', label: '设计评审', wants: '设计文档' },
   { id: 'dev', label: '需求开发', wants: null },
-  { id: 'qa', label: '功能测试', wants: '测试报告' },
+  { id: 'qa', label: '功能测试', wants: '验收清单' },
   { id: 'code-review', label: '代码评审', wants: null },
   { id: 'done', label: '已完成', wants: null },
 ];
@@ -42,7 +42,7 @@ export function isRequirementStage(value: unknown): value is RequirementStage {
 export type RequirementPriority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
 
 /** The deliverable kinds: what each stage's product is a reference TO. */
-export const DELIVERABLE_KINDS = ['design-doc', 'test-report', 'link', 'file'] as const;
+export const DELIVERABLE_KINDS = ['design-doc', 'test-report', 'checklist', 'link', 'file'] as const;
 
 export function isDeliverableKind(value: unknown): value is DeliverableKind {
   return typeof value === 'string' && (DELIVERABLE_KINDS as readonly string[]).includes(value);
@@ -53,6 +53,9 @@ export const DELIVERABLE_KIND_LABELS: Readonly<Record<DeliverableKind, string>> 
   // 「提案」：提请人裁决的决策件（设计方案/计划/验收标准），不限于设计文档（approval "review-boundary"）。
   'design-doc': '提案',
   'test-report': '测试报告',
+  // 「验收清单」（owner 2026-11-29 spec 管家工作流）：开发完成后工作 Agent 交付的验收材料——
+  // 请主人按这些条目验收，方向与 test-report（测完了的报告）相反，不混用。
+  checklist: '验收清单',
   link: '链接',
   file: '文件',
 };
