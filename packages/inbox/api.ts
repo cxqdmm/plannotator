@@ -2331,6 +2331,10 @@ export const inboxApi = {
   butlerOpen: (ref: string, reveal?: boolean) => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/open'), { ref, ...(reveal ? { reveal: true } : {}) }),
   /** 管家行为 trace：事件入账、唤醒处置、开口、动作与结果、熔断自愈（14 天/2000 条）。 */
   butlerTrace: () => get<{ entries: InboxButlerTraceEntry[] }>(inboxUrl('/butler/trace')),
+  /** 期望未达定时器的节奏（分钟）：闲置阈值 / 冷却 / 最多催几次。 */
+  butlerExpectingConfig: () => get<{ idleMinutes: number; cooldownMinutes: number; maxNags: number }>(inboxUrl('/butler/expecting-config')),
+  butlerExpectingConfigSave: (config: { idleMinutes: number; cooldownMinutes?: number; maxNags?: number }) =>
+    post<{ ok: boolean; error?: string }>(inboxUrl('/butler/expecting-config'), config),
   /** The Inbox's projects (id / name / root), for the requirement card's project picker. */
   projectsList: () => get<{ projects: { id: string; name: string; root: string }[] }>(inboxUrl('/projects')),
   /**

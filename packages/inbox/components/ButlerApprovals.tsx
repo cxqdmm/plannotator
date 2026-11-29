@@ -7,9 +7,9 @@
  * switch, the pending cards (each with the complete requirement-card document) and the
  * recent decisions. The document uses the same Markdown renderer as the chat.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
-import type { InboxButlerApproval, InboxButlerApprovalsModel } from '../api';
+import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel } from '../api';
 import { Icon } from '../icons';
 import { RequirementAgentPicker, RequirementProjectPicker, type RequirementAgentChoice, type RequirementProjectChoice } from '../requirements/components/RequirementProjectPicker';
 
@@ -221,9 +221,11 @@ export function ButlerAuthSettings({
 }: {
   model: InboxButlerApprovalsModel | null;
   error: string | null;
-  onMode: (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session', mode: 'ask' | 'auto') => void;
+  onMode: (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage', mode: 'ask' | 'auto') => void;
 }) {
-  const modeOf = (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session'): 'ask' | 'auto' => (model?.auto[action] === true ? 'auto' : 'ask');
+  // set-stage 服务端默认"直接允许"（spec 管家工作流 §8）：auto 表里没有它时也显示 auto。
+  const modeOf = (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage'): 'ask' | 'auto' =>
+    action === 'set-stage' ? (model?.auto[action] === false ? 'ask' : 'auto') : (model?.auto[action] === true ? 'auto' : 'ask');
   return (
     <div className="ib-butler-config">
       <section className="ib-butler-switch" aria-label="授权开关">
@@ -236,6 +238,7 @@ export function ButlerAuthSettings({
           { action: 'launch-session' as const, label: '启动执行会话', hint: '从需求卡开一个执行会话' },
           { action: 'archive-requirement' as const, label: '归档需求', hint: '退场并释放全部会话' },
           { action: 'stop-session' as const, label: '停止会话', hint: '打断正在跑的回合' },
+          { action: 'set-stage' as const, label: '推进阶段', hint: '验收通过后的机械推进（默认直接允许）' },
         ]).map(({ action, label, hint }) => {
           const mode = modeOf(action);
           return (
@@ -257,7 +260,62 @@ export function ButlerAuthSettings({
         })}
         <p className="ib-butler-switch-note">所有需要您点头的管家动作都在这里；批准后立刻执行，结果送回管家。</p>
       </section>
+      <ExpectingConfig />
       {error && <p className="ib-butler-ap-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+
+/**
+ * 催办节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）：期望未达定时器的闲置阈值。
+ * 存管家偏好文件，跨会话生效；改动即存。
+ */
+export function ExpectingConfig() {
+  const [, setCfg] = useState<{ idleMinutes: number; cooldownMinutes: number; maxNags: number } | null>(null);
+  const [draft, setDraft] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    void inboxApi.butlerExpectingConfig().then((answer) => {
+      setCfg(answer);
+      setDraft(String(answer.idleMinutes));
+    }).catch(() => {});
+  }, []);
+
+  const save = () => {
+    const minutes = Number.parseInt(draft, 10);
+    if (!Number.isFinite(minutes)) return;
+    void inboxApi.butlerExpectingConfigSave({ idleMinutes: minutes }).then(() => {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1600);
+    });
+  };
+
+  return (
+    <div className="ib-butler-switch" aria-label="催办节奏">
+      <div className="ib-butler-switch-head">
+        <b>催办节奏</b>
+        <span>Agent 闲置多久算卡住</span>
+      </div>
+      <div className="ib-butler-switch-row">
+        <span className="ib-butler-switch-name">
+          闲置阈值
+          <small>会话闲置超过这么多分钟，管家去催（1–720）</small>
+        </span>
+        <div className="ib-blp-pacing">
+          <input
+            type="number"
+            min={1}
+            max={720}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-label="闲置分钟数"
+          />
+          <span>分钟</span>
+          <button type="button" onClick={save} disabled={saved}>{saved ? '已保存' : '保存'}</button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -24,6 +24,7 @@ import { createProvider, buildButlerPrompt } from "@plannotator/ai";
 import type { AIQueryOptions } from "@plannotator/ai";
 import { BUTLER_FILE_INLINE_BYTES, BUTLER_FILE_MAX_BYTES, BUTLER_FILE_MAX_COUNT } from "@plannotator/core/inbox-types";
 import { butlerTraceOf, traceBrief } from "./inbox-butler-trace";
+import { readButlerPreferences, writeButlerPreferences } from "./inbox-butler-preferences";
 
 /** 主人 opencode.json 里的默认模型（`glm/glm-5.3-flash` 之类），读不到给 null。 */
 function readOpencodeDefaultModel(): string | null {
@@ -533,6 +534,33 @@ export class Butler {
     // 动作与结果、熔断自愈——一条因果可查的时间线。读时裁剪（14 天 / 2000 条）。
     if (url.pathname === "/api/inbox/butler/trace" && req.method === "GET") {
       return Response.json({ entries: butlerTraceOf(this.dir).read() });
+    }
+    // 期望未达定时器的节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）：偏好文件
+    // expecting 节的读写。分钟数限 1–720，防手滑把管家变成秒表或哑巴。
+    if (url.pathname === "/api/inbox/butler/expecting-config" && (req.method === "GET" || req.method === "POST")) {
+      const defaults = { idleMinutes: 20, cooldownMinutes: 20, maxNags: 2 };
+      if (req.method === "GET") {
+        const prefs = readButlerPreferences(this.dir).expecting ?? {};
+        return Response.json({
+          idleMinutes: prefs.idleMinutes ?? defaults.idleMinutes,
+          cooldownMinutes: prefs.cooldownMinutes ?? defaults.cooldownMinutes,
+          maxNags: prefs.maxNags ?? defaults.maxNags,
+        });
+      }
+      const body = (await req.json().catch(() => ({}))) as { idleMinutes?: unknown; cooldownMinutes?: unknown; maxNags?: unknown };
+      const clamp = (value: unknown, lo: number, hi: number, fallback: number): number => {
+        const num = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
+        return Math.min(hi, Math.max(lo, num));
+      };
+      const prefs = readButlerPreferences(this.dir);
+      prefs.expecting = {
+        idleMinutes: clamp(body.idleMinutes, 1, 720, defaults.idleMinutes),
+        cooldownMinutes: clamp(body.cooldownMinutes, 1, 720, defaults.cooldownMinutes),
+        maxNags: clamp(body.maxNags, 1, 10, defaults.maxNags),
+      };
+      return writeButlerPreferences(this.dir, prefs)
+        ? Response.json({ ok: true, ...prefs.expecting })
+        : Response.json({ error: "偏好文件写不进去。" }, 500);
     }
     if (url.pathname === "/api/inbox/butler/history" && req.method === "GET") {
       return Response.json({ history: this.history() });

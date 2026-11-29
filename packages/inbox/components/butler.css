@@ -160,3 +160,11 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-led-sec p { margin: 0 0 6px; font-size: 12px; line-height: 1.6; color: var(--foreground); overflow-wrap: anywhere; }
 .ib-butler-led-sec p:last-child { margin: 0; }
 .ib-butler-led-note { color: var(--muted-foreground); font-size: 11px; }
+
+/* 催办节奏的分钟输入（配置抽屉）。 */
+.ib-blp-pacing { display: inline-flex; align-items: center; gap: 6px; }
+.ib-blp-pacing input { width: 64px; height: 28px; border: 1px solid var(--ib-hair, var(--border)); border-radius: 8px; background: var(--card); color: var(--ink, var(--foreground)); font: inherit; font-size: 12px; text-align: right; padding: 0 8px; }
+.ib-blp-pacing input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.ib-blp-pacing span { font-size: 11px; color: var(--muted-foreground); }
+.ib-blp-pacing button { border: 0; border-radius: 8px; background: color-mix(in oklch, var(--foreground) 6%, transparent); color: var(--foreground); font: inherit; font-size: 11.5px; font-weight: 550; padding: 5px 11px; cursor: pointer; }
+.ib-blp-pacing button:hover { background: color-mix(in oklch, var(--foreground) 10%, transparent); }
