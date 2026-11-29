@@ -538,16 +538,17 @@ export class Butler {
     // 期望未达定时器的节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）：偏好文件
     // expecting 节的读写。分钟数限 1–720，防手滑把管家变成秒表或哑巴。
     if (url.pathname === "/api/inbox/butler/expecting-config" && (req.method === "GET" || req.method === "POST")) {
-      const defaults = { idleMinutes: 20, cooldownMinutes: 20, maxNags: 2 };
+      const defaults = { idleMinutes: 1, cooldownMinutes: 1, maxNags: 2, everyMinutes: 1 }; // 验证期临时默认
       if (req.method === "GET") {
         const prefs = readButlerPreferences(this.dir).expecting ?? {};
         return Response.json({
           idleMinutes: prefs.idleMinutes ?? defaults.idleMinutes,
           cooldownMinutes: prefs.cooldownMinutes ?? defaults.cooldownMinutes,
           maxNags: prefs.maxNags ?? defaults.maxNags,
+          everyMinutes: prefs.everyMinutes ?? defaults.everyMinutes,
         });
       }
-      const body = (await req.json().catch(() => ({}))) as { idleMinutes?: unknown; cooldownMinutes?: unknown; maxNags?: unknown };
+      const body = (await req.json().catch(() => ({}))) as { idleMinutes?: unknown; cooldownMinutes?: unknown; maxNags?: unknown; everyMinutes?: unknown };
       const clamp = (value: unknown, lo: number, hi: number, fallback: number): number => {
         const num = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
         return Math.min(hi, Math.max(lo, num));
@@ -560,7 +561,7 @@ export class Butler {
       };
       return writeButlerPreferences(this.dir, prefs)
         ? Response.json({ ok: true, ...prefs.expecting })
-        : Response.json({ error: "偏好文件写不进去。" }, 500);
+        : Response.json({ error: "偏好文件写不进去。" }, { status: 500 });
     }
     if (url.pathname === "/api/inbox/butler/history" && req.method === "GET") {
       return Response.json({ history: this.history() });

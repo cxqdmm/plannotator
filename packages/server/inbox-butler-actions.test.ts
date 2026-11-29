@@ -29,6 +29,7 @@ let routes: ReturnType<typeof createBunRequirementRoutes>;
 let launchCalls: ButlerActionLaunchInput[];
 let tellCalls: ButlerActionTellInput[];
 let stopCalls: ButlerActionStopInput[];
+let requests: { action: string; [k: string]: unknown }[];
 let events: ButlerEvent[];
 
 beforeEach(() => {
@@ -39,6 +40,7 @@ beforeEach(() => {
   launchCalls = [];
   tellCalls = [];
   stopCalls = [];
+  requests = [];
   events = [];
 });
 afterEach(() => {

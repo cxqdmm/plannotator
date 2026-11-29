@@ -127,6 +127,7 @@ export function buildButlerPrompt(): string {
     "- stop-session { requirement? or thread? or session? }",
     "- set-stage { requirement, stage } — the mechanical push after an approved",
     "  verdict (e.g. checklist accepted → done); it defaults to 直接允许.",
+    "- request-review { requirement, deliverable } — 送审：把已交付的材料挂上审批，等主人裁决。决策请求永远等主人。",
     "- remind { requirement?, text }",
     "Always send a fresh idempotency_key; reuse the same one when retrying.",
     "The owner approves actions in the 审批 panel (the button at the top left of",

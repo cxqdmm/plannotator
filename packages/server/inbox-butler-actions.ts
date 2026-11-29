@@ -36,7 +36,7 @@ import { butlerTraceOf } from "./inbox-butler-trace";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ulid } from "@plannotator/core/inbox-types";
-import { isRequirementPriority, isRequirementStage, requirementStageLabel, type Requirement, type RequirementContext, type RequirementPriority, type RequirementProject, type RequirementStage } from "@plannotator/core/requirements-types";
+import { DELIVERABLE_KIND_LABELS, isRequirementPriority, isRequirementStage, requirementStageLabel, type Requirement, type RequirementContext, type RequirementPriority, type RequirementProject, type RequirementStage } from "@plannotator/core/requirements-types";
 import { missingRequirementCardSections, renderRequirementCard } from "@plannotator/core/requirement-card";
 import { INBOX_CROSS_SITE_BODY, isCrossSiteRequest } from "./inbox-cross-site";
 import type { ButlerEvent } from "./inbox-butler-events";
@@ -45,7 +45,7 @@ import { RequirementStoreError, type RequirementStore } from "./requirements";
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
-export type ButlerActionName = "create-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage";
+export type ButlerActionName = "create-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review";
 
 export interface ButlerActionLaunchInput {
   agent: string;
@@ -75,7 +75,8 @@ export interface ButlerActionStopInput {
 
 /** What an action answers. `ok: false` is always safe to repeat to the owner. */
 export type ButlerActionOutcome =
-  | { ok: true; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean }
+  | { ok: true; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string;
+  /** request-review：裁决结果与交付物 id。 */ verdict?: "approved" | "annotated"; deliverable_id?: string; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean }
   | { ok: false; code: string; error: string; status?: number };
 
 /**
@@ -98,7 +99,7 @@ export interface ButlerApprovalGate {
     result: { ok: boolean; requirement_id?: string; thread_id?: string; message_id?: string; session?: string; warnings?: string[]; error?: string; code?: string } | null;
   } | null;
   request(input: {
-    action: "create-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage";
+    action: "create-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review";
     title: string;
     summary: string;
     detail: Record<string, unknown>;
@@ -147,7 +148,7 @@ export interface ButlerActions {
   execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome>;
 }
 
-const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage"];
+const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage", "request-review"];
 const ACTION_RESULTS_KEEP = 200;
 
 interface ActionResultsFile {
@@ -649,6 +650,72 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     return result;
   };
 
+  /**
+   * request-review（owner 2026-11-29 spec 管家工作流）：把交付材料作为**决策请求**送进
+   * 审批——永远等主人（决策请求没有"直接允许"档）。批准执行 = 裁决通过；退回执行 =
+   * 裁决退回（附意见）。何时调它由管家按提示词判断（交付到达且需要主人拍板时）。
+   */
+  const prepareRequestReview = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    const requirement = text(body.requirement, "requirement", 100);
+    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
+    const deliverableId = text(body.deliverable, "deliverable", 100);
+    if ("error" in deliverableId) return { error: failure("validation_error", deliverableId.error, 422) };
+    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
+    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
+    const deliverable = record.deliverables.find((entry) => entry.id === deliverableId.value);
+    if (!deliverable) return { error: failure("validation_error", `没有交付物 ${deliverableId.value}。`, 404) };
+    if (deliverable.kind !== "design-doc" && deliverable.kind !== "checklist") {
+      return { error: failure("validation_error", `${deliverable.kind} 不是可送审的材料（提案/验收清单才需要主人拍板）。`, 422) };
+    }
+    const payload = { requirement: requirement.value, deliverable: deliverable.id, idempotency_key: key };
+    return {
+      title: `审阅：${deliverable.title || deliverable.id}`,
+      summary: `《${record.title}》的${DELIVERABLE_KIND_LABELS[deliverable.kind]}已交付，等主人裁决`,
+      detail: { requirement: requirement.value, deliverable: deliverable.id, kind: deliverable.kind },
+      payload,
+    };
+  };
+
+  const executeRequestReview = async (payload: { requirement: string; deliverable: string; idempotency_key?: string }, meta: { approved: boolean; note?: string | null; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    const record = deps.requirements.get(payload.requirement)?.requirement ?? null;
+    const deliverable = record?.deliverables.find((entry) => entry.id === payload.deliverable);
+    if (!record || !deliverable) return failure("deliverable_not_found", `交付物不存在（${payload.deliverable}）。`, 404);
+    const decision = meta.approved ? "approved" : "annotated";
+    deps.requirements.reviewVerdict(payload.requirement, payload.deliverable, decision, null);
+    audit(payload.requirement, meta.approved ? `主人通过了交付物《${deliverable.title || payload.deliverable}》的裁决` : `主人退回了交付物《${deliverable.title || payload.deliverable}》：${meta.note ?? "无具体意见"}`, deliverable.thread ?? null, meta.eventId ?? null);
+    const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, verdict: decision, deliverable_id: payload.deliverable };
+    remember(meta.idempotencyKey ?? payload.idempotency_key ?? "request-review", "request-review", result);
+    return result;
+  };
+
+  /** request-review 的送审入口（直行动词）：永远进审批（决策请求没有"直接允许"档）。 */
+  const requestReview = (body: Record<string, unknown>, key: string, eventId: string | null): ButlerActionOutcome => {
+    const prepared = prepareRequestReview(body, key, eventId);
+    if ("error" in prepared) return { ...prepared.error, action: "request-review", replayed: false } as unknown as ButlerActionOutcome;
+    if (!deps.approvals) return failure("approvals_unavailable", "审批通道不可用。", 500);
+    const existing = deps.approvals.byKey(String(prepared.payload.idempotency_key ?? key));
+    if (existing) return { ok: false, code: "pending_approval", error: "决策请求已在审批里（重放）。", action: "request-review", approval_id: existing.id, status: 202, replayed: true } as unknown as ButlerActionOutcome;
+    const approval = deps.approvals.request({
+      action: "request-review",
+      title: prepared.title,
+      summary: prepared.summary,
+      detail: prepared.detail,
+      payload: prepared.payload as Record<string, unknown>,
+      idempotency_key: String(prepared.payload.idempotency_key),
+      event_id: eventId,
+    });
+    butlerTraceOf(deps.dir).append({
+      at: iso(),
+      type: "action",
+      summary: "request-review：材料送审",
+      detail: prepared.title,
+      outcome: "pending",
+      ...(eventId ? { cause: eventId } : {}),
+    });
+    return { ok: false, code: "pending_approval", error: "材料已送到管家页的审批，等主人裁决。", action: "request-review", approval_id: approval.id, status: 202, replayed: false } as unknown as ButlerActionOutcome;
+  };
+
+
   const tellSession = async (body: Record<string, unknown>, key: string, eventId: string | null): Promise<ButlerActionOutcome> => {
     const requirement = text(body.requirement, "requirement", 100);
     if ("error" in requirement) return failure("validation_error", requirement.error, 422);
@@ -775,6 +842,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         return await traceAction(action, body, eventId, () => tellSession(body, key, eventId));
       case "remind":
         return await traceAction(action, body, eventId, () => remind(body, eventId));
+      case "request-review":
+        return requestReview(body, key, eventId);
       default:
         return failure("unsupported", `${action} 走审批通道，不在这里直接执行。`, 400);
     }
@@ -785,6 +854,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (action === "launch-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeLaunch(payload as unknown as LaunchPayload, meta));
     if (action === "archive-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeArchive(payload as unknown as ArchivePayload, meta));
     if (action === "set-stage") return await traceAction(action, payload, meta.eventId ?? null, () => executeSetStage(payload as unknown as { requirement: string; stage: string; idempotency_key: string }, meta));
+    if (action === "request-review") return await traceAction(action, payload, meta.eventId ?? null, () => executeRequestReview(payload as unknown as { requirement: string; deliverable: string; idempotency_key: string }, { ...meta, approved: meta.approved ?? true }));
     if (action === "stop-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeStop(payload as unknown as StopPayload, meta));
     return failure("unsupported", `审批执行暂不支持 ${action}。`, 400);
   };

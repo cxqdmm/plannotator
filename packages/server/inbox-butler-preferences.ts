@@ -19,7 +19,7 @@ export interface ButlerPreferences {
   /** The actions allowed without approval. Absent/false: every call needs approval. */
   auto: Record<string, boolean>;
   /** 期望未达定时器的节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）；缺省用代码常量。 */
-  expecting?: { idleMinutes?: number; cooldownMinutes?: number; maxNags?: number };
+  expecting?: { idleMinutes?: number; cooldownMinutes?: number; maxNags?: number; everyMinutes?: number };
   updated_at: string | null;
 }
 
@@ -64,6 +64,8 @@ export function butlerAuto(dir: string, action: string): boolean {
   // already said yes is not asked again.
   if (preferences.auto[action] !== undefined) return preferences.auto[action] === true;
   if (Object.hasOwn(preferences.l3, action)) return true;
+  // request-review（owner 2026-11-29 spec 管家工作流）：决策请求按定义必须到主人——永不直接允许。
+  if (action === "request-review") return false;
   // set-stage（owner 2026-11-29 spec 管家工作流 §8）：裁决批准后的机械推进，默认直接允许——主人可关。
   if (action === "set-stage") return true;
   return false;
