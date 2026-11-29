@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>催办逻辑 · 触发条件与全链路（2026-11-29）</title>
+<!--
+  催办逻辑说明页（owner 2026-11-29「催办的逻辑到底是怎样的，画一个 html 看看」）。
+  与 doc/管家蓝图.html（全景）、doc/管家工作流-spec.md（契约）配套；机制变动时同步更新。
+-->
+<style>
+:root{
+  --ink:#17181A; --sub:#5B6169; --faint:#8E949C; --hair:#ECEDEF; --wash:#F7F8F9;
+  --accent:#3B6EF6; --amber:#C98A26; --ok:#1E8E5C;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#F4F5F6;color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased;padding:0 0 80px}
+.wrap{max-width:920px;margin:0 auto;padding:0 20px}
+header{padding:40px 0 8px}
+header h1{margin:0 0 10px;font-size:24px;font-weight:700;letter-spacing:-.015em}
+header p{margin:0;font-size:13px;line-height:1.9;color:var(--sub);max-width:760px}
+section{padding:26px 0 4px}
+h2{margin:0 0 12px;font-size:18px;font-weight:650;letter-spacing:-.01em}
+h2 .no{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:700;margin-right:8px}
+p{margin:6px 0 14px;font-size:13px;line-height:1.9;color:var(--sub);max-width:800px}
+b{color:var(--ink)}
+code{font-family:var(--mono);font-size:11px;background:var(--wash);border-radius:5px;padding:1px 6px;color:var(--ink)}
+
+.flow{background:#fff;border-radius:16px;padding:20px 22px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);margin-bottom:10px}
+.flow .step{display:flex;gap:16px;padding:13px 0;border-top:1px solid var(--hair)}
+.flow .step:first-of-type{border-top:none}
+.flow .step .no{flex:none;width:30px;height:30px;border-radius:999px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700;font-family:var(--mono)}
+.flow .step .no.dim{background:var(--wash);color:var(--faint);border:1px solid var(--hair)}
+.flow .step .bd{min-width:0;flex:1}
+.flow .step .bd b{display:block;font-size:13.5px;font-weight:650;margin-bottom:3px}
+.flow .step .bd p{margin:2px 0 0;font-size:12.5px;line-height:1.8;color:var(--sub)}
+.flow .step .bd .src{margin-top:4px;font-family:var(--mono);font-size:10.5px;color:var(--accent)}
+.flow .step.stop .no{background:var(--wash);color:var(--faint);border:1px solid var(--hair)}
+.flow .step.stop .bd b{color:var(--faint);font-weight:550}
+
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);margin:0 0 12px;font-size:12.5px}
+th{text-align:left;font-size:11px;font-weight:650;color:var(--faint);letter-spacing:.04em;padding:9px 14px;border-bottom:1px solid var(--hair);background:var(--wash)}
+td{padding:8px 14px;border-bottom:1px solid var(--hair);color:var(--sub);vertical-align:top;line-height:1.75}
+tr:last-child td{border-bottom:none}
+td b{color:var(--ink);font-weight:600}
+.yes{color:var(--ok);font-weight:650}
+.no{color:var(--faint)}
+.warn{color:var(--amber);font-weight:650}
+
+.callout{background:#fff;border-left:3px solid var(--accent);border-radius:0 12px 12px 0;padding:14px 18px;margin:0 0 12px;font-size:12.5px;line-height:1.85;color:var(--sub)}
+.callout b{color:var(--ink)}
+.callout.amber{border-left-color:var(--amber)}
+.callout.amber b{color:var(--amber)}
+
+.case{background:#fff;border-radius:14px;padding:14px 18px;margin:0 0 10px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22)}
+.case h4{margin:0 0 6px;font-size:13.5px;font-weight:650}
+.case h4 .v{font-size:10.5px;font-weight:600;border-radius:999px;padding:2px 9px;margin-left:8px;white-space:nowrap}
+.case .v.hit{background:#EAEFFF;color:var(--accent)}
+.case .v.miss{background:var(--wash);color:var(--faint)}
+.case p{margin:4px 0;font-size:12.5px;line-height:1.8;color:var(--sub)}
+.case p b{color:var(--ink)}
+.case .verdict{margin-top:6px;font-size:12px}
+.case .verdict b.hit{color:var(--accent)}
+.case .verdict b.miss{color:var(--faint)}
+footer{padding:36px 0 0;font-size:11px;color:var(--faint);line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>催办逻辑 · 触发条件与全链路</h1>
+  <p>一句话（v2 会话驱动，owner 2026-11-29「只要还在干活就监控，就得催」）：<b>催办 = 需求名下有活会话、且全部会话闲置超阈值时，定时器发 expecting 事件唤醒管家，由管家推理决定催 Agent 还是提醒主人</b>。球在谁手里不是代码判的——是管家看台账推理出来的。</p>
+</header>
+
+<!-- ═══ 1 一张图看触发 ═══ -->
+<section>
+  <h2><span class="no">01</span>触发条件（四关全过才催）</h2>
+  <p>每条活跃需求每分钟判定一次（验证期阈值：闲置 1 分钟 / 冷却 1 分钟；正式期 20 分钟）。<b>任何一关不过 → 不催</b>。走了四关 → <b>expecting 事件</b> → 唤醒管家 → 管家推理决定催谁。</p>
+  <div class="flow">
+    <div class="step"><div class="no">1</div><div class="bd"><b>需求活跃</b><p>未归档、未被删除。已归档的需求彻底出圈。</p><p class="src">ledger.archived / tombstone 检查</p></div></div>
+    <div class="step"><div class="no">2</div><div class="bd"><b>名下有活会话（监控挂接点）</b><p>会话工作起来监控就开启了——不看阶段、不看交付物种类。名下没活会话 → 无从催起。</p><p class="src">threadOfSession → requirementOfThread 聚合（v2：EXPECTED_KIND_BY_STAGE 已退役）</p></div></div>
+    <div class="step"><div class="no">3</div><div class="bd"><b>全部会话闲置超阈值</b><p>任一会话在出活（busy）→ 倒计时暂停——需求在推进，不算卡住；全部闲置（非 busy）持续超过阈值 → 真卡住了。</p><p class="src">expectingEventOf：working 门 + idleMs ≥ idleMinutes</p></div></div>
+    <div class="step"><div class="no">4</div><div class="bd"><b>催办节奏允许</b><p>冷却期已过（上次催办距今 ≥ 冷却阈值）、催办次数没用尽（&lt; 最多催办次数）、未升级过（stalled 只发一次升级）。</p><p class="src">台账 nags 状态（sessions 键）+ 偏好文件 expecting 节</p></div></div>
+    <div class="step stop"><div class="no">→</div><div class="bd"><b>全部通过 → 发 expecting 事件</b><p>唤醒管家 → <b>管家先看台账判断球在谁手里</b>：等主人裁决 → 提醒主人；Agent 真卡住 → tell-session 催「请汇报进展」。事件与动作全程留痕行为 trace。</p></div></div>
+  </div>
+</section>
+
+<!-- ═══ 2 倒计时走完之后的完整链路 ═══ -->
+<section>
+  <h2><span class="no">02</span>倒计时走完之后的完整链路</h2>
+  <div class="flow">
+    <div class="step"><div class="no">1</div><div class="bd"><b>expecting 事件入账</b><p>事件落台账时间线（nags 计数 +1）+ 行为 trace（cause 因果链起点），同时唤醒管家。</p><p class="src">每分钟周期检查 → ingest → scheduleWake</p></div></div>
+    <div class="step"><div class="no">2</div><div class="bd"><b>管家唤醒并推理（等待方判定）</b><p>digest 告诉它"某需求的会话闲置卡住了"——管家先看台账：下一步等的是谁？等主人裁决 → 提醒主人；Agent 真卡住 → tell-session 催 Agent。</p><p class="src">onWake → Butler.wake(digest, events)（判定在提示词层，不写死）</p></div></div>
+    <div class="step"><div class="no">3</div><div class="bd"><b>执行跟进</b><p>tell-session 把催办话转给会话（幂等键防重）；或提醒主人的话进需要你清单。</p><p class="src">动作通道 traceAction → tell-session / 提醒</p></div></div>
+    <div class="step"><div class="no">4</div><div class="bd"><b>响应与收敛</b><p>三条收敛出口：交付物到达 → 催办状态清零（新一轮）；次数用尽且升级（stalled）→ 停，只上报一次；需求归档/done → 彻底关闭。会话挂了 → failed 事件 → 管家上报主人。</p><p class="src">requirement.delivered / nag.stalled / requirement.archived</p></div></div>
+  </div>
+</section>
+
+<!-- ═══ 3 不催的场景（同样重要）═══ -->
+<section>
+  <h2><span class="no">03</span>不催的场景（边界同样精确）</h2>
+  <table>
+    <tr><th style="width:220px">场景</th><th>为什么不催</th></tr>
+    <tr><td><b>任一会话正在出活</b>（busy）</td><td>需求在推进，催是打扰。倒计时暂停，busy 解除后重新计时。</td></tr>
+    <tr><td><b>名下没有活会话</b></td><td>监控挂接点不在——会话没工作过，无从催起。</td></tr>
+    <tr><td><b>闲置未超阈值</b></td><td>刚歇口气不算卡住，阈值之内不催。</td></tr>
+    <tr><td><b>需求已归档 / 已删除</b></td><td>出圈了，一切催办无意义。</td></tr>
+    <tr><td><b>冷却期内</b></td><td>刚催过，连续催是骚扰。</td></tr>
+    <tr><td><b>次数用尽且已升级</b>（stalled）</td><td>升级只发一次——之后重复催是噪音，主人已在等你清单里看到。</td></tr>
+    <tr><td><b>主人正在对管家说话</b></td><td>自唤醒限流：连续 3 次事件唤醒（中间没人说话）就静默——防"自己动作→事件→又唤醒自己"死循环。主人开口即重置。</td></tr>
+  </table>
+</section>
+
+<!-- ═══ 4 一个真实例子 ═══ -->
+<section>
+  <h2><span class="no">04</span>真实例子 · 猫头鹰 SVG 需求的催办环</h2>
+  <div class="flow">
+    <div class="step"><div class="no">1</div><div class="bd"><b>主人转达调整意见（10:52）</b><p>「眉毛还是不像耳朵——先调研真猫头鹰的眉纹」→ tell-session 送达 → Agent 开工（busy）→ <b>倒计时暂停</b>。</p></div></div>
+    <div class="step"><div class="no">2</div><div class="bd"><b>Agent 交 v3 + 提问（10:57）</b><p>「眉纹修正是否到位？」→ 球到主人手里（agent_question → 需要你清单），Agent 转闲。闲置开始计时。</p></div></div>
+    <div class="step"><div class="no">3</div><div class="bd"><b>闲置到点（10:58，验证期 1 分钟）</b><p>expecting 事件唤醒管家 → <b>管家看台账推理：下一步等的是主人的裁决</b> → 提醒主人（不是催 Agent）。球不在 Agent 手里，催错了对象。</p></div></div>
+    <div class="step"><div class="no">4</div><div class="bd"><b>什么时候才真催 Agent</b><p>主人转达意见后 Agent 却没了动静（没 busy、闲置超阈值）→ 管家推理：球在 Agent 手里 → tell-session「请汇报进展」。连续两轮无果 → stalled 升级上报主人。</p></div></div>
+  </div>
+</section>
+
+<footer>
+  催办逻辑 · 2026-11-29（v2 会话驱动）· 配套：doc/管家蓝图.html（全景）、doc/管家工作流-spec.md（契约）、doc/管家工作流-实现.html（实现解剖）· 机制变动时同步更新。
+</footer>
+</div>
+</body>
+</html>

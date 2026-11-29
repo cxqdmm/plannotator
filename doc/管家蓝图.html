@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管家蓝图 · 全量工作机制（2026-11-29）</title>
+<!--
+  管家的全景蓝图（owner 2026-11-29「要有一个蓝图，了解管家目前的全量工作机制」）。
+  如实反映 chinese-fork 代码现状；§8 的闭环演示是 2026-11-28 编曲需求的真实时间线。
+  与 doc/管家-事件机制设计.md 互补：那份讲设计依据，这份讲"现在是什么"。
+-->
+<style>
+:root{
+  --ink:#17181A; --sub:#5B6169; --faint:#8E949C; --hair:#ECEDEF; --wash:#F7F8F9;
+  --accent:#3B6EF6; --amber:#C98A26; --ok:#1E8E5C;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#F4F5F6;color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased;padding:0 0 120px}
+a{color:var(--accent);text-decoration:none}
+.wrap{max-width:980px;margin:0 auto;padding:0 20px}
+
+/* 顶栏 */
+header.top{position:sticky;top:0;z-index:20;background:rgba(244,245,246,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--hair)}
+.top-in{max-width:980px;margin:0 auto;padding:14px 20px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.top-in h1{margin:0;font-size:16px;font-weight:700;letter-spacing:-.01em}
+.top-in .date{font-size:11px;color:var(--faint);font-family:var(--mono)}
+nav.toc{display:flex;gap:2px 14px;flex-wrap:wrap;margin-left:auto}
+nav.toc a{font-size:12px;color:var(--sub);padding:2px 0;border-bottom:2px solid transparent}
+nav.toc a:hover{color:var(--ink)}
+
+/* 首屏 */
+.hero{padding:44px 0 8px}
+.hero h2{margin:0 0 10px;font-size:26px;font-weight:700;line-height:1.4;letter-spacing:-.015em}
+.hero p.lede{margin:0;font-size:14px;line-height:1.9;color:var(--sub);max-width:720px}
+.hero .defs{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 0}
+.hero .def{background:#fff;border-radius:14px;padding:12px 16px;font-size:12.5px;line-height:1.7;color:var(--sub);box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);max-width:300px}
+.hero .def b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
+
+/* 区块 */
+section{padding:34px 0 6px}
+.sec-hd{display:flex;align-items:baseline;gap:10px;margin-bottom:14px}
+.sec-hd .no{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:700}
+.sec-hd h3{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}
+.sec-hd .tag{font-size:10.5px;color:var(--faint);font-family:var(--mono)}
+p.note{margin:8px 0 14px;font-size:12.5px;line-height:1.85;color:var(--sub);max-width:760px}
+
+/* 卡片网格 */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin:0 0 10px}
+.card{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22)}
+.card h4{margin:0 0 8px;font-size:13.5px;font-weight:650}
+.card p{margin:0;font-size:12.5px;line-height:1.8;color:var(--sub)}
+.card .file{font-family:var(--mono);font-size:11px;color:var(--accent)}
+
+/* 表格 */
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);margin:0 0 12px;font-size:12.5px}
+th{text-align:left;font-size:11px;font-weight:650;color:var(--faint);letter-spacing:.04em;padding:10px 14px;border-bottom:1px solid var(--hair);background:var(--wash)}
+td{padding:9px 14px;border-bottom:1px solid var(--hair);color:var(--sub);vertical-align:top;line-height:1.7}
+tr:last-child td{border-bottom:none}
+td b{color:var(--ink);font-weight:600}
+code{font-family:var(--mono);font-size:11px;background:var(--wash);border-radius:5px;padding:1px 6px;color:var(--ink)}
+
+/* 徽章 */
+.pill{display:inline-block;font-size:10.5px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.pill.notify{background:#EAEFFF;color:#3B6EF6}
+.pill.record{background:var(--wash);color:var(--faint);border:1px solid var(--hair)}
+.pill.amber{background:#F8EFD9;color:#8F6416}
+.pill.ok{background:#E3F3EB;color:var(--ok)}
+
+/* 主架构图 */
+.arch{background:#fff;border-radius:16px;padding:20px 18px 10px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);overflow-x:auto;margin:0 0 8px}
+.arch svg{display:block;min-width:760px;width:100%;height:auto}
+.arch .cap{text-align:right;font-size:10.5px;color:var(--faint);padding:6px 4px 8px}
+.node{fill:#fff;stroke:var(--hair);stroke-width:1.2;rx:10}
+.node-brain{fill:#17181A}
+.nlabel{font-size:12px;font-weight:650;fill:var(--ink)}
+.nsub{font-size:10px;fill:var(--faint)}
+.nbrain-label{font-size:12.5px;font-weight:700;fill:#fff}
+.nbrain-sub{font-size:10px;fill:#9aa0a8}
+.edge{stroke:#C9CDD4;stroke-width:1.3;fill:none;marker-end:url(#arr)}
+.edge-hot{stroke:var(--accent);stroke-width:1.8}
+.elabel{font-size:10px;fill:var(--sub);font-family:var(--mono)}
+g.zone rect{fill:var(--wash);stroke:var(--hair);stroke-dasharray:3 3;rx:12}
+g.zone text{font-size:10px;fill:var(--faint);letter-spacing:.08em;font-weight:700}
+g.dim{opacity:.35;transition:opacity .25s}
+g.lit .node{stroke:var(--accent);stroke-width:1.8}
+g.lit .node-brain{filter:none}
+
+/* 闭环演示 */
+.demo{background:#fff;border-radius:16px;padding:18px 20px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22)}
+.demo-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.demo-bar .btn{border:0;border-radius:10px;background:var(--accent);color:#fff;font:inherit;font-size:12.5px;font-weight:600;padding:8px 16px;cursor:pointer}
+.demo-bar .btn:hover{filter:brightness(1.06)}
+.demo-bar .btn.ghost{background:var(--wash);color:var(--sub)}
+.demo-bar .step-no{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.steps{display:flex;flex-direction:column}
+.step{display:flex;gap:14px;padding:11px 4px;border-top:1px solid var(--hair);opacity:.45;transition:opacity .3s,background .3s;border-radius:8px}
+.step.on{opacity:1;background:color-mix(in oklab,var(--accent) 4%,transparent)}
+.step .t{flex:none;width:44px;font-family:var(--mono);font-size:10.5px;color:var(--faint);padding-top:3px}
+.step .body{min-width:0}
+.step .body b{display:block;font-size:13px;font-weight:600}
+.step .body span{display:block;font-size:12px;line-height:1.7;color:var(--sub);margin-top:2px}
+.step .body .ev{font-family:var(--mono);font-size:10px;color:var(--accent);margin-top:3px;display:inline-block}
+
+/* 状态条 */
+.statusbar{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 12px}
+.st{font-size:11.5px;border-radius:999px;padding:3px 11px;background:#fff;border:1px solid var(--hair);color:var(--sub)}
+.st b{color:var(--ink)}
+
+footer{padding:40px 0 0;font-size:11px;color:var(--faint);line-height:1.8}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="top-in">
+  <h1>管家蓝图</h1><span class="date">chinese-fork · 2026-11-29</span>
+  <nav class="toc">
+    <a href="#arch">架构</a><a href="#brain">大脑</a><a href="#observe">观察面</a><a href="#decide">决策</a>
+    <a href="#act">行动面</a><a href="#exec">执行面</a><a href="#memory">记忆</a><a href="#ui">管家页</a>
+    <a href="#loop">闭环演示</a><a href="#guard">防护</a><a href="#next">边界与下一步</a>
+  </nav>
+</div></header>
+
+<div class="wrap">
+
+<div class="hero">
+  <h2>管家是收件箱的数字总管：<br>一个会自己看、自己想、自己动手（经审批）的项目管理者。</h2>
+  <p class="lede">它不直接干活——真正的工作发生在执行会话（Agent）里。管家盯着收件箱的一切动静，在需要人的时候先开口；要动手时走自己的动作通道，经主人审批后执行。下面是它今天的全量工作机制，与代码一一对应。</p>
+  <div class="defs">
+    <div class="def"><b>观察面</b>把三个事实源投影成语义事件：需求库、收件箱消息、活会话表。只读，不改事实。</div>
+    <div class="def"><b>决策面</b>事件攒成【动态】摘要唤醒管家；管家决定开口、转达、还是先压着。</div>
+    <div class="def"><b>行动面</b>管家经 curl + JSON 调自己的动作通道；审批通过才执行，结果又变回事件。</div>
+    <div class="def"><b>执行面</b>launch 出的 Agent 会话在项目里干活，经 MCP 上报交付物与进展。</div>
+  </div>
+</div>
+
+<!-- ═══════════ 1 架构总览 ═══════════ -->
+<section id="arch">
+  <div class="sec-hd"><span class="no">01</span><h3>架构总览</h3><span class="tag">hover 高亮 · 闭环演示会联动</span></div>
+  <p class="note">实线是数据流：向上的箭头是"管家看到的"，向下的是"管家做的"。所有事件都会留痕到行为 trace（§7）。</p>
+  <div class="arch">
+  <svg viewBox="0 0 860 560" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#C9CDD4"/></marker></defs>
+
+    <!-- 大脑 -->
+    <g id="n-brain" class="blk">
+      <rect class="node node-brain" x="250" y="18" width="360" height="74" rx="12"/>
+      <text class="nbrain-label" x="430" y="46" text-anchor="middle">管家的大脑 · 一个固定 id 的 opencode 会话</text>
+      <text class="nbrain-sub" x="430" y="66" text-anchor="middle">ses_butler* · ~/plannotator-butler/ · state.json 跨重启续接</text>
+      <text class="nbrain-sub" x="430" y="81" text-anchor="middle">人设 + 技能×4（butler-* 白名单）+ 台账/附件可读</text>
+    </g>
+
+    <!-- 观察面 -->
+    <g id="n-observe" class="blk">
+      <rect class="node" x="30" y="150" width="240" height="112" rx="10"/>
+      <text class="nlabel" x="150" y="174" text-anchor="middle">观察面 · 事件投影</text>
+      <text class="nsub" x="150" y="192" text-anchor="middle">需求库事件（交付/阶段/裁决）</text>
+      <text class="nsub" x="150" y="208" text-anchor="middle">收件箱 journal（说话/汇报/提问）</text>
+      <text class="nsub" x="150" y="224" text-anchor="middle">活会话表（started/working/ended）</text>
+      <text class="nsub" x="150" y="246" text-anchor="middle">去重 · 60s 合并 · thread→需求归属</text>
+    </g>
+
+    <!-- 决策（唤醒） -->
+    <g id="n-wake" class="blk">
+      <rect class="node" x="330" y="150" width="200" height="112" rx="10"/>
+      <text class="nlabel" x="430" y="174" text-anchor="middle">决策 · 唤醒循环</text>
+      <text class="nsub" x="430" y="192" text-anchor="middle">2s 合并窗口 →【动态】digest</text>
+      <text class="nsub" x="430" y="208" text-anchor="middle">开口 / 延迟 / 静默（防自激）</text>
+      <text class="nsub" x="430" y="224" text-anchor="middle">压队 digest 随下次开口补课</text>
+      <text class="nsub" x="430" y="246" text-anchor="middle">醒着时猫头鹰在枝上走动</text>
+    </g>
+
+    <!-- 行动面 -->
+    <g id="n-act" class="blk">
+      <rect class="node" x="590" y="150" width="240" height="112" rx="10"/>
+      <text class="nlabel" x="710" y="174" text-anchor="middle">行动面 · 动作通道</text>
+      <text class="nsub" x="710" y="192" text-anchor="middle">curl POST /butler/act + 幂等键</text>
+      <text class="nsub" x="710" y="208" text-anchor="middle">审批队列（可配 直接允许）</text>
+      <text class="nsub" x="710" y="224" text-anchor="middle">launch / tell / stop / archive…</text>
+      <text class="nsub" x="710" y="246" text-anchor="middle">结果落 butler.action.* 事件</text>
+    </g>
+
+    <!-- 记忆 -->
+    <g id="n-memory" class="blk">
+      <rect class="node" x="30" y="330" width="280" height="96" rx="10"/>
+      <text class="nlabel" x="170" y="354" text-anchor="middle">记忆 · 管家文件夹</text>
+      <text class="nsub" x="170" y="372" text-anchor="middle">ledger/&lt;req&gt;.md|.json 台账</text>
+      <text class="nsub" x="170" y="388" text-anchor="middle">history.jsonl 对话 · trace.jsonl 行为</text>
+      <text class="nsub" x="170" y="404" text-anchor="middle">events.cursor.json 游标 · files/ 附件</text>
+    </g>
+
+    <!-- 执行面 -->
+    <g id="n-exec" class="blk">
+      <rect class="node" x="590" y="330" width="240" height="96" rx="10"/>
+      <text class="nlabel" x="710" y="354" text-anchor="middle">执行面 · Agent 会话</text>
+      <text class="nsub" x="710" y="372" text-anchor="middle">opencode / claude 在项目里干活</text>
+      <text class="nsub" x="710" y="388" text-anchor="middle">MCP：deliver 交付物 / progress 进展</text>
+      <text class="nsub" x="710" y="404" text-anchor="middle">busy 状态 → 「在跑」实时计数</text>
+    </g>
+
+    <!-- 管家页 -->
+    <g id="n-ui" class="blk">
+      <rect class="node" x="330" y="330" width="200" height="96" rx="10"/>
+      <text class="nlabel" x="430" y="354" text-anchor="middle">管家页 · 主人看到的</text>
+      <text class="nsub" x="430" y="372" text-anchor="middle">对话流 + 卡片 · 审批抽屉</text>
+      <text class="nsub" x="430" y="388" text-anchor="middle">台账（交付物直达）· 行为泳道图</text>
+      <text class="nsub" x="430" y="404" text-anchor="middle">概览：需要你 / 在跑 / 待批</text>
+    </g>
+
+    <!-- 主人 -->
+    <g id="n-owner" class="blk">
+      <rect class="node" x="330" y="480" width="200" height="52" rx="10"/>
+      <text class="nlabel" x="430" y="502" text-anchor="middle">主人</text>
+      <text class="nsub" x="430" y="520" text-anchor="middle">说话 · 审批 · 裁决交付物</text>
+    </g>
+
+    <!-- 边 -->
+    <path class="edge" id="e-obs-wake" d="M270 206 C300 206 300 206 328 206"/>
+    <text class="elabel" x="299" y="196" text-anchor="middle">事件</text>
+    <path class="edge" id="e-wake-brain" d="M430 150 L430 94"/>
+    <text class="elabel" x="446" y="128">【动态】</text>
+    <path class="edge" id="e-brain-act" d="M560 60 C640 60 700 90 708 148"/>
+    <text class="elabel" x="672" y="86">curl 动作</text>
+    <path class="edge" id="e-act-exec" d="M710 264 L710 328"/>
+    <text class="elabel" x="724" y="300">launch/tell</text>
+    <path class="edge" id="e-exec-obs" d="M588 378 C420 420 240 340 152 264"/>
+    <text class="elabel" x="330" y="396">汇报/交付 → 事件</text>
+    <path class="edge" id="e-brain-ui" d="M528 94 C560 140 548 260 532 328"/>
+    <text class="elabel" x="560" y="240">SSE 对话流</text>
+    <path class="edge" id="e-ui-owner" d="M430 426 L430 478"/>
+    <text class="elabel" x="444" y="458">审批/说话</text>
+    <path class="edge" id="e-act-ui" d="M640 264 C600 300 540 300 532 330"/>
+    <text class="elabel" x="636" y="292">审批单</text>
+    <path class="edge" id="e-memory-brain" d="M170 328 C170 260 220 120 300 66"/>
+    <text class="elabel" x="150" y="220">台账可读</text>
+  </svg>
+  <div class="cap">管家蓝图 · §01 — 三面一脑：观察在左、决策在中、行动在右，执行在行动面之下</div>
+  </div>
+</section>
+
+<!-- ═══════════ 2 大脑 ═══════════ -->
+<section id="brain">
+  <div class="sec-hd"><span class="no">02</span><h3>大脑</h3><span class="tag">inbox-butler.ts</span></div>
+  <div class="grid">
+    <div class="card"><h4>一个会话，终身制</h4><p>固定 id 的 opencode 会话（cwd = <span class="file">~/plannotator-butler/</span>）。<span class="file">state.json</span> 记着 id，守护进程重启后续接同一份对话；id 失效（存储清理）自动 bootstrap 重建，主人无感。</p></div>
+    <div class="card"><h4>人设</h4><p><span class="file">buildButlerPrompt</span>：称您、总管口吻；事实必须可溯源（台账/【动态】/需求 id）；Wayfinding（台账、技能、附件都在自己文件夹下）；卡片按部件拼装；永不动手——动手走动作通道。</p></div>
+    <div class="card"><h4>技能 ×4</h4><p>仓库 <span class="file">butler-skills/</span> 真文件（需求受理 / 需求卡 / 收件箱向导 / 卡片设计），启动时拷进管家文件夹。<span class="file">opencode.json</span> 白名单只放行 <code>butler-*</code>——主人的 PPT、前端技能不是管家的。</p></div>
+    <div class="card"><h4>说与停</h4><p>流式 SSE 出话（思考/工具过程同屏）；主人可打断——停止钮中止当前回合，已说出的部分保留。正在说话时猫头鹰在枝头踱步（思考形态）。</p></div>
+  </div>
+</section>
+
+<!-- ═══════════ 3 观察面 ═══════════ -->
+<section id="observe">
+  <div class="sec-hd"><span class="no">03</span><h3>观察面 · 事件管道</h3><span class="tag">inbox-butler-events.ts</span></div>
+  <p class="note">三个事实源 → 语义事件（不可变事实的投影）。每笔事件同时落行为 trace（因果链的起点）。</p>
+  <table>
+    <tr><th style="width:150px">来源</th><th>产出的事件（节选）</th><th style="width:120px">级别</th></tr>
+    <tr><td><b>需求库</b><br><span class="file">requirement-events.json</span></td>
+        <td>created / stage（阶段流转）/ delivered（<b>交付物</b>，等裁决）/ verdict（已批准·已退回）/ say（含管家动作审计短句）</td>
+        <td><span class="pill record">record</span> 除 delivered/verdict <span class="pill notify">notify</span></td></tr>
+    <tr><td><b>收件箱 journal</b></td>
+        <td>person_message（主人说话）/ agent_message（Agent 汇报，<b>摘要全文不截断</b>）/ agent_question（在等主人回答）/ failed</td>
+        <td><span class="pill notify">notify</span>（人相关）</td></tr>
+    <tr><td><b>活会话表</b><br><span class="file">live.allLive()</span></td>
+        <td>session.started / working / ended / failed —— 挂到会话所属的需求上</td>
+        <td><span class="pill record">record</span></td></tr>
+  </table>
+  <div class="grid">
+    <div class="card"><h4>去重</h4><p>同一事实（重放/双投递）按 dedupe 键只处理一次；重启后从游标续读，不漏不重。</p></div>
+    <div class="card"><h4>合并</h4><p>60s 内同类 record 级事件（"在干活"刷屏）折成一条，标"合并 N 条"。</p></div>
+    <div class="card"><h4>归属</h4><p>事件经 thread → 需求挂到台账上；裸会话事件经 threadOfSession 反查。</p></div>
+  </div>
+</section>
+
+<!-- ═══════════ 4 决策 ═══════════ -->
+<section id="decide">
+  <div class="sec-hd"><span class="no">04</span><h3>决策 · 唤醒循环</h3><span class="tag">Butler.wake</span></div>
+  <p class="note">notify 级事件触发唤醒：先攒 2 秒（一次说一批，不逐条吵），拼成【动态】digest 喂给管家。管家看到 digest + 台账，然后自己决定。四条出路，每条都留 trace：</p>
+  <table>
+    <tr><th style="width:110px">出路</th><th>条件</th><th>后果</th></tr>
+    <tr><td><b>开口</b> <span class="pill ok">spoken</span></td><td>有会话、无正在进行的回合、未连醒 3 次</td><td>管家自己说话（页面显示为管家发言）；压队里的旧动态一并补课</td></tr>
+    <tr><td><b>延迟</b> <span class="pill record">deferred</span></td><td>还没有会话 / 上一轮还在说话</td><td>digest 压队，主人下一句话时置顶捎上</td></tr>
+    <tr><td><b>静默</b> <span class="pill amber">suppressed</span></td><td>连续第 3 次由事件唤起（中间没人说话）——防"自己动作→事件→又唤醒自己"的自激死循环</td><td>留到下一句对话；<code>butler.action.*</code>（主人刚点过审批）豁免静默</td></tr>
+    <tr><td><b>失败</b> <span class="pill amber">error</span></td><td>会话没了/模型拒绝</td><td>digest 回队，下轮再试</td></tr>
+  </table>
+</section>
+
+<!-- ═══════════ 5 行动面 ═══════════ -->
+<section id="act">
+  <div class="sec-hd"><span class="no">05</span><h3>行动面 · 动作通道</h3><span class="tag">inbox-butler-actions.ts</span></div>
+  <p class="note">管家不碰收件箱的写路径——它 curl POST 自己的端点（<code>/api/inbox/butler/act</code>，幂等键去重），每个动作过 L3 审批，主人可在配置抽屉对每种动作选「每次审批 / 直接允许」。</p>
+  <table>
+    <tr><th style="width:170px">动作</th><th>做什么</th><th style="width:150px">审批后的事件</th></tr>
+    <tr><td><b>create-requirement</b></td><td>用 butler-requirement-card 技能写六节需求卡（背景/目标/范围/约束/验收/开放问题），可挂链接与附件上下文</td><td rowspan="6">结果落 <code>butler.action.*</code> 事件 → 豁免静默唤醒管家说后续（"开好了，下一步我建议 launch"）；审计短句同时写进需求时间线</td></tr>
+    <tr><td><b>launch-session</b></td><td>按需求卡开工：卡上指定的 agent/项目优先，没指定才问主人</td></tr>
+    <tr><td><b>tell-session</b></td><td>给会话传话；停着的会话被唤醒（wake: true），不在了答 session_not_live → 管家提议重开</td></tr>
+    <tr><td><b>stop-session</b></td><td>停掉一个执行会话</td></tr>
+    <tr><td><b>archive-requirement</b></td><td>归档需求并释放其会话</td></tr>
+    <tr><td><b>remind</b></td><td>纯提醒，不需要审批</td></tr>
+  </table>
+</section>
+
+<!-- ═══════════ 6 执行面 ═══════════ -->
+<section id="exec">
+  <div class="sec-hd"><span class="no">06</span><h3>执行面 · Agent 会话</h3><span class="tag">inbox-launch-*.ts</span></div>
+  <div class="grid">
+    <div class="card"><h4>会话在项目里</h4><p>launch 走「新消息」同一条写路径：需求卡全文做开工词，会话落在需求的项目目录。工坊卡片上能看到它，会话对话流可读全过程（收发方向已分清）。</p></div>
+    <div class="card"><h4>上报通道 MCP</h4><p>执行会话用 Plannotator 的 MCP 工具上报：<code>deliver</code> 挂交付物（设计文档/测试报告/链接/文件——有裁决权）、<code>progress</code> 记进展与阶段判断。<b>交付物是声明，不是抽取</b>：中间文件不上账。</p></div>
+    <div class="card"><h4>在跑 = 实时</h4><p>概览的「在跑」直接读活会话表：这条需求名下活着且 busy 的会话数，刷新即见、零滞后（2026-11-29 起；此前是事件驱动计数，会漏）。</p></div>
+    <div class="card"><h4>终端接管</h4><p>复制「在终端打开」命令可人工接管会话——按守护进程平台出语法（Windows: cmd/PowerShell；macOS/Linux: sh），粘贴即用。</p></div>
+  </div>
+</section>
+
+<!-- ═══════════ 7 记忆 ═══════════ -->
+<section id="memory">
+  <div class="sec-hd"><span class="no">07</span><h3>记忆 · 管家文件夹</h3><span class="tag">~/plannotator-butler/</span></div>
+  <table>
+    <tr><th style="width:220px">文件</th><th>内容</th><th style="width:130px">保留</th></tr>
+    <tr><td><span class="file">ledger/&lt;req&gt;.md + .json</span></td><td>每个需求的台账：背景、时间线（合并截断）、待办三栏（等你/等会话/等管家）、下一步。管家被问进展时先读它</td><td>随需求</td></tr>
+    <tr><td><span class="file">history.jsonl</span></td><td>主人 ↔ 管家的对话正文（开口全文在这里，trace 只存索引）</td><td>永久</td></tr>
+    <tr><td><span class="file">trace.jsonl</span></td><td><b>行为 trace</b>：五类条目（事件/唤醒/开口/动作/熔断），cause 因果链——"接收了什么 → 决定什么 → 结果如何"。行为抽屉的泳道提交图就画它</td><td>14 天 / 2000 条</td></tr>
+    <tr><td><span class="file">state.json · events.cursor.json</span></td><td>大脑会话 id（跨重启续接）· 各事实源的读取游标</td><td>永久</td></tr>
+    <tr><td><span class="file">files/ · .opencode/skills/</span></td><td>主人发来的附件 · 部署的四个管家技能</td><td>永久</td></tr>
+  </table>
+  <p class="note">三层记录各司其职：<b>工坊历史</b>=需求的原始事实账（查证）；<b>台账进展</b>=管家消化的摘要（汇报）；<b>行为 trace</b>=管家自己的决策记录（监控管家本身）。</p>
+</section>
+
+<!-- ═══════════ 8 管家页 ═══════════ -->
+<section id="ui">
+  <div class="sec-hd"><span class="no">08</span><h3>管家页 · 主人看到的</h3><span class="tag">Butler.tsx 一族</span></div>
+  <div class="statusbar">
+    <span class="st">形态即状态：<b>立枝=在线 · 踱步=思考 · 打盹=空闲 · 离枝=不可用</b></span>
+    <span class="st">概览三数：<b>需要你 · 在跑(实时) · 待批</b></span>
+    <span class="st">新交付物：<b>管家开口 + 徽标点 + 卡上常青点</b>，看过即消</span>
+  </div>
+  <div class="grid">
+    <div class="card"><h4>左菜单（348px）</h4><p>审批 / 台账 / 行为 三个入口；概览三块可点（需要你→等你清单、在跑→台账、待批→审批）；前三张需求卡（阶段、状态胶囊、下一步、新交付物点）；底部配置与终端。</p></div>
+    <div class="card"><h4>对话区</h4><p>猫头鹰悬浮顶部（不挡内容）；流式回复 + 过程视图（思考/工具）；<b>交互卡片</b>——管家用八个部件拼（卡头/底块/进度/选项/按钮），选项先选后确认，结果回传继续对话。</p></div>
+    <div class="card"><h4>四个抽屉</h4><p>审批（决定 + 授权开关）· 等你的事（待批 + 各需求等你的条目原文）· 台账（分节详情 + <b>交付物直达</b>：打开/在文件夹中显示）· 行为（泳道提交图：main=管家流，需求=泳道，cause=弯线）。</p></div>
+  </div>
+</section>
+
+<!-- ═══════════ 9 闭环演示 ═══════════ -->
+<section id="loop">
+  <div class="sec-hd"><span class="no">09</span><h3>闭环演示</h3><span class="tag">2026-11-28 编曲需求 · 真实时间线</span></div>
+  <p class="note">点「播放」走一遍：每一步会点亮上方架构图里正在工作的部件。这是管家最常跑的一条环——主人在会话里说一句话，到管家复述交付，全程 7 步。</p>
+  <div class="demo">
+    <div class="demo-bar">
+      <button class="btn" id="play">▶ 播放</button>
+      <button class="btn ghost" id="reset">重置</button>
+      <span class="step-no" id="stepno">0 / 7</span>
+    </div>
+    <div class="steps" id="steps">
+      <div class="step" data-nodes="n-owner,n-exec"><div class="t">19:36</div><div class="body"><b>主人在需求卡的会话里说：「改成指弹版」</b><span>消息落收件箱 journal，线程归属编曲需求</span><span class="ev">thread.person_message · notify</span></div></div>
+      <div class="step" data-nodes="n-observe,n-wake"><div class="t">19:36</div><div class="body"><b>事件入账 → 2 秒合并 → 唤醒管家</b><span>digest：【动态】主人说了…；trace 记下事件与唤醒</span><span class="ev">wake · spoken</span></div></div>
+      <div class="step" data-nodes="n-brain,n-act"><div class="t">19:36</div><div class="body"><b>管家决定转达，调动作通道</b><span>curl POST tell-session（幂等键 tell_folk_fingerstyle）→ 直接允许 → 执行 ok</span><span class="ev">action: tell-session · ok</span></div></div>
+      <div class="step" data-nodes="n-exec,n-observe"><div class="t">19:36</div><div class="body"><b>执行会话收到话，开始干活</b><span>session.working 事件入账；概览「在跑」+1（实时读活会话表）；猫头鹰踱步</span><span class="ev">session.working · record</span></div></div>
+      <div class="step" data-nodes="n-exec,n-observe"><div class="t">19:42</div><div class="body"><b>Agent 干完，汇报 + 交付</b><span>汇报消息全文进事件摘要（不截断）；MCP deliver 把指弹谱挂上需求——交付物等裁决</span><span class="ev">agent_message · notify ＋ delivered · notify</span></div></div>
+      <div class="step" data-nodes="n-wake,n-brain,n-ui"><div class="t">19:42</div><div class="body"><b>唤醒 → 管家开口复述</b><span>「回禀主人，指弹版出炉——163 音自检无丢失…」；正文进对话历史，trace 只存索引</span><span class="ev">turn · spoken</span></div></div>
+      <div class="step" data-nodes="n-ui,n-owner"><div class="t">待主人</div><div class="body"><b>球回到主人手里</b><span>台账「等你」+ 审阅项；交付物可在台账直达打开/试听；裁决（已批准/已退回）会再变成事件，唤醒管家走下一步</span><span class="ev">requirement.verdict → 下一个环</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ 10 防护 ═══════════ -->
+<section id="guard">
+  <div class="sec-hd"><span class="no">10</span><h3>防护机制</h3><span class="tag">都是踩过坑后加的</span></div>
+  <table>
+    <tr><th style="width:170px">机制</th><th>防什么</th><th style="width:150px">现场</th></tr>
+    <tr><td><b>工具循环熔断</b></td><td>同一工具连发 4 次或一轮超 60 次调用 → 中止该轮</td><td>127 次 <code>echo .</code> 死循环</td></tr>
+    <tr><td><b>自唤醒限流</b></td><td>连醒 3 次没人说话就静默——自己的动作产生的事件不再唤醒自己</td><td>同上之夜</td></tr>
+    <tr><td><b>digest 补课</b></td><td>延迟的动态不丢：下次开口置顶捎带</td><td>归档批准后管家"不知道"</td></tr>
+    <tr><td><b>会话自愈</b></td><td>大脑会话 id 失效 → 自动重建，不把错误抛给主人</td><td>跨机器残留 state.json</td></tr>
+    <tr><td><b>幂等键</b></td><td>动作重试不重复执行（create/launch…）</td><td>设计即有</td></tr>
+    <tr><td><b>trace 只增不炸</b></td><td>trace 写失败不连累管家本体；单行 8KB 上限</td><td>设计即有</td></tr>
+  </table>
+</section>
+
+<!-- ═══════════ 11 边界与下一步 ═══════════ -->
+<section id="next">
+  <div class="sec-hd"><span class="no">11</span><h3>边界与下一步</h3><span class="tag">诚实清单</span></div>
+  <table>
+    <tr><th style="width:120px">状态</th><th>事项</th></tr>
+    <tr><td><span class="pill ok">已稳</span></td><td>事件管道与唤醒（去重/合并/补课）；审批闭环；卡片部件化；行为 trace；交付物直达；在跑实时</td></tr>
+    <tr><td><span class="pill record">观察期</span></td><td>摘要全文进 digest 的 token 代价（汇报很长时）；猫头鹰踱步在大段回复下的观感；Windows 终端命令（老会话存的还是 POSIX 命令，重新发起后更新）</td></tr>
+    <tr><td><span class="pill amber">设想</span></td><td><b>Agent 管理</b>：在跑的实时数据源（busy + 活会话表）已就位，可做催办（tell-session 定时）、闲置提醒、并发上限；<b>电子宠物</b>：点一下有反应、随机踱步、喂食——踱步已落地，其余未开工；<b>多机</b>：管家文件夹是本机的，跨设备同步未设计</td></tr>
+  </table>
+</section>
+
+<footer>
+  管家蓝图 · chinese-fork · 2026-11-29 · 与 doc/管家-事件机制设计.md（设计依据）互补；机制变动时同步更新本页。<br>
+  数据来源：packages/server/inbox-butler*.ts · packages/ai/context.ts · butler-skills/ · 真实 trace（编曲闭环）。
+</footer>
+</div>
+
+<script>
+/* 闭环演示：步进高亮 + 架构图联动 */
+const steps=[...document.querySelectorAll('.step')];
+const blocks=new Map([...document.querySelectorAll('.blk')].map(g=>[g.id,g]));
+let cur=-1,timer=null;
+function clearAll(){
+  steps.forEach(s=>s.classList.remove('on'));
+  blocks.forEach(g=>{g.classList.remove('lit');g.classList.add('dim');});
+}
+function show(i){
+  cur=i;
+  clearAll();
+  const s=steps[i]; if(!s)return;
+  s.classList.add('on');
+  (s.dataset.nodes||'').split(',').map(x=>x.trim()).filter(Boolean).forEach(id=>{
+    const g=blocks.get(id); if(g){g.classList.add('lit');g.classList.remove('dim');}
+  });
+  document.getElementById('stepno').textContent=(i+1)+' / '+steps.length;
+  s.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function play(){ stop(); clearAll(); let i=0; show(i); timer=setInterval(()=>{ i+=1; if(i>=steps.length){stop();return;} show(i); },2200); }
+function stop(){ if(timer){clearInterval(timer);timer=null;document.getElementById('play').textContent='▶ 播放';} }
+document.getElementById('play').addEventListener('click',()=>{ if(timer){stop();return;} document.getElementById('play').textContent='⏸ 停止'; play(); });
+document.getElementById('reset').addEventListener('click',()=>{ stop(); clearAll(); cur=-1; document.getElementById('stepno').textContent='0 / '+steps.length; blocks.forEach(g=>g.classList.remove('dim','lit')); });
+steps.forEach((s,i)=>s.addEventListener('click',()=>{stop();show(i);}));
+/* 初始全亮 */
+blocks.forEach(g=>g.classList.remove('dim'));
+</script>
+</body>
+</html>

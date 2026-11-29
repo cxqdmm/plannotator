@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管家工作流 · 实现解剖（事件×定时器×提示词×词表）</title>
+<!--
+  《管家工作流-spec》的实现解剖页（owner 2026-11-29「说说具体怎么实现的，画给我看」）。
+  与 doc/管家蓝图.html（全景）、doc/管家工作流-spec.md（契约）配套。
+  §2 五层承载图：流程的每一步点击后高亮承载它的层——"没有流程引擎"就是这个意思。
+  §4 判定真值表是 expectingEventOf 的行为规格（与单测一一对应）。
+-->
+<style>
+:root{
+  --ink:#17181A; --sub:#5B6169; --faint:#8E949C; --hair:#ECEDEF; --wash:#F7F8F9;
+  --accent:#3B6EF6; --amber:#C98A26; --ok:#1E8E5C;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#F4F5F6;color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased;padding-bottom:100px}
+.wrap{max-width:960px;margin:0 auto;padding:0 20px}
+header.top{position:sticky;top:0;z-index:20;background:rgba(244,245,246,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--hair)}
+.top-in{max-width:960px;margin:0 auto;padding:14px 20px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.top-in h1{margin:0;font-size:16px;font-weight:700}
+.top-in .sub{font-size:11px;color:var(--faint);font-family:var(--mono)}
+.hero{padding:40px 0 6px}
+.hero h2{margin:0 0 12px;font-size:25px;font-weight:700;line-height:1.45;letter-spacing:-.015em}
+.hero p{margin:0;font-size:13.5px;line-height:1.9;color:var(--sub);max-width:760px}
+.hero .creed{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.creed span{background:#fff;border-radius:999px;padding:5px 14px;font-size:12px;color:var(--ink);box-shadow:0 1px 2px rgba(16,18,22,.04)}
+.creed span b{color:var(--accent)}
+section{padding:32px 0 4px}
+.sec-hd{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.sec-hd .no{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:700}
+.sec-hd h3{margin:0;font-size:19px;font-weight:650;letter-spacing:-.01em}
+.sec-hd .tag{font-size:10.5px;color:var(--faint);font-family:var(--mono)}
+p.note{margin:6px 0 14px;font-size:12.5px;line-height:1.85;color:var(--sub);max-width:780px}
+.card{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);margin-bottom:10px}
+.card h4{margin:0 0 8px;font-size:13.5px;font-weight:650}
+.card p{margin:0;font-size:12.5px;line-height:1.8;color:var(--sub)}
+.file{font-family:var(--mono);font-size:11px;color:var(--accent)}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);margin:0 0 12px;font-size:12.5px}
+th{text-align:left;font-size:11px;font-weight:650;color:var(--faint);letter-spacing:.04em;padding:9px 14px;border-bottom:1px solid var(--hair);background:var(--wash)}
+td{padding:8px 14px;border-bottom:1px solid var(--hair);color:var(--sub);vertical-align:top;line-height:1.7}
+tr:last-child td{border-bottom:none}
+td b{color:var(--ink);font-weight:600}
+code{font-family:var(--mono);font-size:11px;background:var(--wash);border-radius:5px;padding:1px 6px;color:var(--ink)}
+pre{background:#17181A;color:#D6D9DD;border-radius:12px;padding:14px 16px;font-family:var(--mono);font-size:11.5px;line-height:1.75;overflow-x:auto;margin:0 0 10px}
+pre .k{color:#7FB3FF}
+pre .s{color:#9ECE8C}
+pre .c{color:#6B7078}
+
+/* 五层图 */
+.layers{background:#fff;border-radius:16px;padding:18px 20px 14px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);margin-bottom:8px}
+.layer{display:flex;gap:14px;align-items:stretch;padding:10px 0;border-top:1px solid var(--hair)}
+.layer:first-of-type{border-top:none}
+.layer .no{flex:none;width:34px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:15px;font-weight:700;color:var(--accent)}
+.layer .bd b{display:block;font-size:13.5px;font-weight:650}
+.layer .bd p{margin:3px 0 0;font-size:12px;line-height:1.75;color:var(--sub)}
+.layer .bd .carries{margin-top:5px;font-size:10.5px;color:var(--faint)}
+.layer[data-lit="1"]{background:color-mix(in oklab,var(--accent) 5%,transparent);border-radius:10px}
+.layer[data-lit="1"] .no{color:var(--ink)}
+.layers .cap{text-align:right;font-size:10.5px;color:var(--faint);padding-top:8px}
+
+/* 泳道流程 */
+.lanes{background:#fff;border-radius:16px;padding:16px 18px 14px;box-shadow:0 1px 2px rgba(16,18,22,.035),0 14px 34px -24px rgba(16,18,22,.22);margin-bottom:8px}
+.lane-head{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.lane-head .lg{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sub)}
+.lane-head .lg i{width:9px;height:9px;border-radius:999px;display:inline-block}
+.lane-head .lg.on{color:var(--ink);font-weight:650}
+.flowmode{display:flex;gap:6px;margin:0 0 14px}
+.flowmode button{border:1px solid var(--hair);border-radius:999px;background:#fff;font:inherit;font-size:11.5px;color:var(--sub);padding:4px 13px;cursor:pointer}
+.flowmode button[data-on]{border-color:var(--accent);color:var(--accent);font-weight:650}
+.flow{display:flex;flex-direction:column}
+.fstep{display:flex;gap:0;min-height:44px}
+.fstep .who{flex:none;width:118px;text-align:right;padding:10px 14px 0 0;font-size:11px;font-weight:650;letter-spacing:.03em}
+.fstep .who.owner{color:var(--ink)} .fstep .who.butler{color:var(--accent)} .fstep .who.agent{color:var(--ok)}
+.fstep .rail{flex:none;width:2px;background:var(--hair);position:relative}
+.fstep:last-child .rail{background:none}
+.fstep .dot{position:absolute;left:-4px;top:14px;width:10px;height:10px;border-radius:999px;background:#fff;border:2px solid var(--faint)}
+.fstep[data-layer] .dot{border-color:var(--ink);background:var(--ink)}
+.fstep .bd{padding:8px 0 12px 14px;min-width:0;flex:1}
+.fstep .bd b{font-size:13px;font-weight:600}
+.fstep .bd p{margin:3px 0 0;font-size:12px;line-height:1.75;color:var(--sub)}
+.fstep .bd .layers-tag{margin-top:5px;display:flex;gap:5px;flex-wrap:wrap}
+.ltag{font-size:10px;font-family:var(--mono);color:var(--faint);border:1px solid var(--hair);border-radius:6px;padding:1px 6px}
+.fstep.skip{opacity:.38}
+.fstep.skip .bd b::after{content:"（轻流程跳过）";font-size:10px;color:var(--faint);font-weight:400;margin-left:6px}
+.flow-cap{font-size:10.5px;color:var(--faint);padding:4px 2px 2px}
+
+/* 判定真值表 */
+.truth{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-bottom:10px}
+.truth .trow{background:#fff;border-radius:12px;padding:12px 15px;font-size:12px;line-height:1.7;box-shadow:0 1px 2px rgba(16,18,22,.035)}
+.truth .cond{font-family:var(--mono);font-size:11px;color:var(--sub)}
+.truth .res{margin-top:4px}
+.truth .res b.no{color:var(--accent)} .truth .res b.stop{color:var(--faint)} .truth .res b.warn{color:var(--amber)}
+footer{padding:36px 0 0;font-size:11px;color:var(--faint);line-height:1.8}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <h1>管家工作流 · 实现解剖</h1>
+  <span class="sub">spec 的落地版 · 2026-11-29</span>
+</div></header>
+
+<div class="wrap">
+<div class="hero">
+  <h2>没有流程引擎。<br>流程 = 期望（数据）× 定时器（事件源）× 提示词（决策）× 词表（动词），四层各管一段。</h2>
+  <p>工作流的每一步都能指认出"由哪一层承载"——这页把每一步拆开给您看：它发生在哪个文件、由什么触发、失败时怎么表现。层与层之间只靠事件和动作通道通信，任何一层都可以单独换掉。</p>
+  <div class="creed">
+    <span>层1 <b>期望</b>·数据</span>
+    <span>层2 <b>定时器</b>·事件源</span>
+    <span>层3 <b>事件管道</b>·现有</span>
+    <span>层4 <b>提示词</b>·决策</span>
+    <span>层5 <b>动词</b>·执行</span>
+  </div>
+</div>
+
+<!-- ═══ 1 五层承载 ═══ -->
+<section>
+  <div class="sec-hd"><span class="no">01</span><h3>五层各管什么</h3><span class="tag">点流程步骤（§3）会点亮承载层</span></div>
+  <div class="layers" id="layers">
+    <div class="layer" data-l="expect"><div class="no">1</div><div class="bd"><b>期望 · 阶段表里的一个字段</b><p><code>wants</code>：某阶段"应该有什么交付物"。design/design-review → 提案（spec），qa → <b>验收清单</b>（本轮新增的种类）。流程轻重不需要代码：轻流程只是不经过 design-review 阶段——期望自然就不同。</p><div class="carries">承载：spec→审、checklist→验收 两段的前提判定 ｜ <span class="file">requirements-types.ts</span></div></div></div>
+    <div class="layer" data-l="timer"><div class="no">2</div><div class="bd"><b>定时器 · 周期一次的纯函数判定（v2 会话驱动）</b><p>对每条活跃需求问一句："名下有活会话吗？全都闲着吗？闲置超阈值了吗？催过几次了？"四种回答：发第 1 次 / 冷却中不发 / 第 3 次带 stalled / 什么都不做。监控挂接点是会话工作——不看阶段、不看交付物种类。它<b>只产出事件，永不直接碰会话</b>——催谁（Agent 还是提醒主人）是管家看台账推理的决定。</p><div class="carries">承载：追办与升级的"发现" ｜ <span class="file">expectingEventOf · inbox-butler-events.ts</span></div></div></div>
+    <div class="layer" data-l="pipe"><div class="no">3</div><div class="bd"><b>事件管道 · 上一轮就有的观察面</b><p>去重（dedupe 键）、归属（thread→需求）、落账（trace + 台账）。本轮只教它认两个新事件：<code>requirement.expecting</code>（催办状态入账，sessions 键）和 <code>requirement.delivered</code> 的清零动作（任何交付物到达 → 催办状态整账清零开新一轮）。</p><div class="carries">承载：所有事件的去重/归属/留痕 ｜ <span class="file">ingest · applyEventToLedger</span></div></div></div>
+    <div class="layer" data-l="prompt"><div class="no">4</div><div class="bd"><b>提示词 · 管家的决策规则</b><p>人设新增「Working method」：事件→行动的编排（spec 好了→请审阅；批准→转开工；退回→转意见盯重交；验收清单→对照递上）、分诊规则（只答卡/台账/主人原话能答的，其余上报附上下文）、催办节奏。全部是行为约束，没有一行流程代码。</p><div class="carries">承载：审的递送、开工/重交的转达、升级的判断 ｜ <span class="file">context.ts · buildButlerPrompt</span></div></div></div>
+    <div class="layer" data-l="verb"><div class="no">5</div><div class="bd"><b>动词 · 动作通道词表</b><p>本轮新增 <code>set-stage</code>（验收批准后的机械推进，默认直接允许、可关）；现有动词继续用：launch / tell-session（传话+催）/ archive / create-requirement。每个动词自带幂等键、审计行、trace 记录。</p><div class="carries">承载：开工/重交/催办的执行、闭环的阶段推进 ｜ <span class="file">inbox-butler-actions.ts</span></div></div></div>
+    <div class="cap">派生视图：待审 / 执行中 / 待验收 这类"状态"不落库——由 阶段×期望×交付物×在跑 在读取时算出来</div>
+  </div>
+</section>
+
+<!-- ═══ 2 流程泳道 ═══ -->
+<section>
+  <div class="sec-hd"><span class="no">02</span><h3>标准流程泳道</h3><span class="tag">点步骤看承载层 · 右上切换轻流程</span></div>
+  <p class="note">三条泳道：主人（您）、管家、工作 Agent。每个节点右侧的小标签就是承载它的层——整页没有任何一步是"硬编码的流程"。</p>
+  <div class="lanes">
+    <div class="flowmode">
+      <button data-f="std" data-on>标准流程</button>
+      <button data-f="lite">轻流程</button>
+    </div>
+    <div class="flow" id="flow">
+      <div class="fstep" data-layer="prompt,verb"><div class="who butler">管家</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>建需求卡</b><p>把您的话整理成卡：目标 / 验收（<b>逐条可勾选</b>）/ 范围 / 约束 / 开放问题 / 流程（标准|轻量）。建卡走审批。</p><div class="layers-tag"><span class="ltag">层4 提示词</span><span class="ltag">层5 create-requirement</span><span class="ltag">技能 butler-requirement-card</span></div></div></div>
+      <div class="fstep" data-f="std" data-layer="verb"><div class="who butler">管家</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>launch：把卡交给工作 Agent</b><p>卡全文做开工词，会话落在需求的项目目录；审批（默认直接允许可改）。</p><div class="layers-tag"><span class="ltag">层5 launch-session</span></div></div></div>
+      <div class="fstep" data-f="std" data-layer="expect,prompt"><div class="who agent">Agent</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>理解需求，产出 spec</b><p>MCP deliver（design-doc）上报——"这个阶段该有提案"是层1 声明的期望；交付事件同时<b>重置催办计数</b>。</p><div class="layers-tag"><span class="ltag">层1 期望</span><span class="ltag">层3 delivered 事件</span></div></div></div>
+      <div class="fstep" data-f="std" data-layer="prompt"><div class="who butler">管家</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>递审："spec 好了，请审阅"</b><p>台账直达入口 + 工坊裁决流（已批准/已退回）是单一事实源；管家只递材料不代批。</p><div class="layers-tag"><span class="ltag">层4 提示词（转达编排）</span></div></div></div>
+      <div class="fstep" data-f="std" data-layer="prompt,verb"><div class="who owner">主人</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>裁决 spec</b><p>批准 → verdict(approved)；退回 → verdict(annotated) + 意见。裁决事件立刻唤醒管家。</p><div class="layers-tag"><span class="ltag">层3 verdict 事件</span></div></div></div>
+      <div class="fstep" data-f="std" data-layer="prompt,verb"><div class="who butler">管家</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>按裁决转达</b><p>批准 → 告诉 Agent 开工；退回 → 原样转达您的意见，并盯它改完重交（回到"产出 spec"步）。</p><div class="layers-tag"><span class="ltag">层4 提示词</span><span class="ltag">层5 tell-session</span></div></div></div>
+      <div class="fstep" data-layer="timer,prompt"><div class="who butler">管家</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>（开发期间）盯与催</b><p>会话忙 → 倒计时暂停；全部闲置超阈值 → 层2 发 expecting 事件 → 管家看台账判断球在谁手里：等主人裁决就提醒主人，Agent 真卡住就催一次；两轮没结果 → 上报"可能卡住了"。交付到达 → 催办状态整账清零。</p><div class="layers-tag"><span class="ltag">层2 定时器</span><span class="ltag">层4 催办节奏</span></div></div></div>
+      <div class="fstep" data-layer="expect,prompt"><div class="who agent">Agent</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>开发完成，交付验收清单</b><p>MCP deliver（checklist）——清单逐条对应卡上的验收节；管家递给您时两样并排，不用凭记忆验。</p><div class="layers-tag"><span class="ltag">层1 期望（qa→checklist）</span><span class="ltag">层4 对照递送</span></div></div></div>
+      <div class="fstep" data-layer="prompt,verb"><div class="who owner">主人</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>验收裁决</b><p>批准 → 闭环；退回 → 意见转达 Agent 调整后重交 checklist。</p><div class="layers-tag"><span class="ltag">层3 verdict 事件</span></div></div></div>
+      <div class="fstep" data-layer="verb,prompt"><div class="who butler">管家</div><div class="rail"><span class="dot"></span></div><div class="bd"><b>机械推进 + 建议归档</b><p>set-stage → done（默认直接允许）；随后开口建议归档——<b>归档仍要您点头</b>，闭环的最后一道人闸。</p><div class="layers-tag"><span class="ltag">层5 set-stage</span><span class="ltag">层4 建议归档</span></div></div></div>
+    </div>
+    <div class="flow-cap">轻流程：跳过 spec 三步（3/4/5 与一次返工循环），从 launch 直接进"开发完成"。跳过的判断在层1——路径不同，代码相同。</div>
+  </div>
+</section>
+
+<!-- ═══ 3 定时器判定真值表 ═══ -->
+<section>
+  <div class="sec-hd"><span class="no">03</span><h3>定时器判定真值表</h3><span class="tag">expectingEventOf · 与单测一一对应 · v2 会话驱动</span></div>
+  <p class="note">判定顺序即下表（从上到下第一个命中的行生效）。常量：闲置阈值 20 分钟、冷却 20 分钟、最多催 2 次（验证期临时 1 分钟，走 expecting-config）。v2（owner「只要还在干活就监控，就得催」）：监控挂接点从"阶段期望"改为"会话工作"——不看阶段、不看交付物种类。</p>
+  <div class="truth">
+    <div class="trow"><div class="cond">名下没有活会话</div><div class="res"><b class="stop">不发</b>——监控挂接点不在，无从催起</div></div>
+    <div class="trow"><div class="cond">任一会话在出活（busy）</div><div class="res"><b class="stop">不发</b>——需求在推进，不打扰</div></div>
+    <div class="trow"><div class="cond">全部闲置 &lt; 20 分钟（或闲置未知）</div><div class="res"><b class="stop">不发</b>——刚歇口气不算卡住</div></div>
+    <div class="trow"><div class="cond">已经 stalled（升级发过）</div><div class="res"><b class="stop">不发</b>——升级只发生一次</div></div>
+    <div class="trow"><div class="cond">冷却期内（上次催办 &lt; 20 分钟）</div><div class="res"><b class="stop">不发</b>——催要有节奏</div></div>
+    <div class="trow"><div class="cond">催过 0~1 次，其余条件都满足</div><div class="res"><b class="no">发第 N 次</b>——「会话已闲置 25 分钟」→ 管家先看台账判断球在谁手里，再决定催 Agent 还是提醒主人</div></div>
+    <div class="trow"><div class="cond">已催 2 次仍未达</div><div class="res"><b class="warn">发 stalled</b>——「可能卡住了——请您过目」→ 管家升级上报</div></div>
+  </div>
+  <div class="card"><h4>状态怎么记账（不落库原则的例外清单）</h4><p>唯一落库的是台账里的 <code>nags["sessions"] = {第几次, 上次时刻, stalled}</code>——它是判定函数的输入，必须跨重启存活。清零只由一个动作触发：<b>任何交付物到达</b>（delivered 事件，v2 不再看种类——整个清零开新一轮）。没有任何"任务状态字段"。</p></div>
+</section>
+
+<!-- ═══ 4 代码定位 ═══ -->
+<section>
+  <div class="sec-hd"><span class="no">04</span><h3>代码定位</h3><span class="tag">改动都在既有文件里，零新模块（除终端命令那笔）</span></div>
+  <table>
+    <tr><th style="width:280px">文件</th><th>承载</th></tr>
+    <tr><td><span class="file">core/requirements-types.ts</span></td><td><b>层1</b>：checklist 种类与标签；qa 阶段 wants=验收清单</td></tr>
+    <tr><td><span class="file">server/inbox-butler-events.ts</span></td><td><b>层2+3</b>：expectingEventOf 纯函数（v2 会话驱动：sessions/working/idleMs 聚合门）+ 常量（20min/冷却/2 次，验证期 1min）；规则表两条（expecting 记账在 sessions 键 / delivered 整账清零）；周期薄壳接线（节奏走 expecting-config）</td></tr>
+    <tr><td><span class="file">server/inbox-butler-actions.ts</span></td><td><b>层5</b>：set-stage 动词（prepare 校验阶段合法性、execute patch+审计、幂等、trace）；outcome 带 stage</td></tr>
+    <tr><td><span class="file">server/inbox-butler-preferences.ts</span></td><td><b>层5</b>：set-stage 默认直接允许（可关）</td></tr>
+    <tr><td><span class="file">server/inbox-mcp-requirements.ts</span></td><td>教工作 Agent：spec 交 design-doc、完工交 checklist、问题说给管家</td></tr>
+    <tr><td><span class="file">ai/context.ts</span></td><td><b>层4</b>：人设「Working method」——转达编排 / 分诊规则 / 催办节奏 / set-stage 用法；动作列表补 set-stage</td></tr>
+    <tr><td><span class="file">butler-skills/butler-requirement-card/</span></td><td>卡模板：验收段改逐条可勾选；新增「流程：标准/轻量」段</td></tr>
+    <tr><td><span class="file">inbox/components/ButlerApprovals.tsx + api.ts</span></td><td>配置面板加「推进阶段」开关（set-stage 的默认允许在表里缺席时显示为 auto）</td></tr>
+  </table>
+</section>
+
+<!-- ═══ 5 测试矩阵 ═══ -->
+<section>
+  <div class="sec-hd"><span class="no">05</span><h3>测试矩阵</h3><span class="tag">TDD 竖切 · 41/41 绿</span></div>
+  <table>
+    <tr><th style="width:220px">竖切</th><th>断言的行为</th></tr>
+    <tr><td>词表（core）</td><td>checklist 被接受、标签「验收清单」、qa.wants=验收清单</td></tr>
+    <tr><td>定时器判定（纯函数）</td><td>会话闲置超阈值→发第 1 次；忙/无会话/冷却→不发；第 3 次→stalled 一次；已 stalled→不再发</td></tr>
+    <tr><td>规则表</td><td>expecting 记账（sessions 键）；delivered 整账清零后第 1 轮重数</td></tr>
+    <tr><td>在跑规则（上轮）</td><td>working 记上跑、重复不刷屏、ended/failed 清掉</td></tr>
+    <tr><td>set-stage 动词</td><td>推进+审计行+幂等重放；坏阶段 validation_error；缺需求 requirement_not_found</td></tr>
+    <tr><td>不加测试的层</td><td>提示词/技能/MCP 教学——靠真实使用 + 行为 trace 复盘（观测期）</td></tr>
+  </table>
+</section>
+
+<footer>管家工作流 · 实现解剖 · 2026-11-29 · 配套：doc/管家工作流-spec.md（契约）、doc/管家蓝图.html（全景）· 未做：多任务拆解、预算、路由画像、聊天内审批</footer>
+</div>
+
+<script>
+/* 泳道：标准/轻流程切换 + 步骤点击点亮承载层 */
+const flowBtns=document.querySelectorAll('.flowmode button');
+const steps=[...document.querySelectorAll('#flow .fstep')];
+const layers=[...document.querySelectorAll('#layers .layer')];
+function setMode(f){
+  flowBtns.forEach(b=>b.toggleAttribute('data-on',b.dataset.f===f));
+  steps.forEach(s=>s.classList.toggle('skip', f==='lite' && s.dataset.f==='std'));
+}
+flowBtns.forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.f)));
+steps.forEach(s=>s.addEventListener('click',()=>{
+  const was=s.getAttribute('data-lit')==='1';
+  steps.forEach(x=>x.removeAttribute('data-lit'));
+  layers.forEach(l=>l.removeAttribute('data-lit'));
+  if(!was){ s.setAttribute('data-lit','1'); (s.dataset.layer||'').split(',').forEach(k=>{ document.querySelector(`.layer[data-l="${k}"]`)?.setAttribute('data-lit','1'); }); }
+}));
+</script>
+</body>
+</html>
