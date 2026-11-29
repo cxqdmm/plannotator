@@ -483,6 +483,18 @@ describe("在跑（on_session）——会话事件驱动", () => {
     applyEventToLedger(l, ev("session.working"));
     expect(l.nags).toEqual({});
   });
+
+  test("新回合连 handled 里的 expecting 去重键一起清（现场 2026-11-30：旧键不清，新一轮第 1 次被当重放吞掉）", () => {
+    const l = ledgerOf("r1", "编曲");
+    l.handled = [`expecting:r1:1`, `expecting:r1:2`, `msg:m9:agent`];
+    l.nags = { sessions: { count: 2, lastNagAt: 1, stalled: true } };
+    applyEventToLedger(l, ev("session.working"));
+    expect(l.handled).toEqual([`msg:m9:agent`]);
+    // 交付物到达同理
+    l.handled = [`expecting:r1:1`, `msg:m9:agent`];
+    applyEventToLedger(l, deliveredEvent("r1", "checklist"));
+    expect(l.handled).toEqual([`msg:m9:agent`]);
+  });
 });
 
 describe("需要你＝球权派生（owner 2026-11-29「只算最新的一个问题」）", () => {
@@ -588,6 +600,14 @@ describe("期望未达定时器（owner 2026-11-29 spec §4；v2 会话驱动）
     expect(nag({ blocked: false })?.kind).toBe("requirement.expecting");
   });
 
+  test("取号跳过已用编号（现场 2026-11-30：旧回合的 :1/:2 在 handled 里，新回合撞键被吞）", () => {
+    const e = nag({ usedNos: [1, 2] });
+    expect(e?.nag?.no).toBe(3);
+    expect(e?.dedupe).toBe(`expecting:${base.req}:3`);
+    // 干净台账照旧从 1 起
+    expect(nag({})?.nag?.no).toBe(1);
+  });
+
   test("已催 2 次仍未达 → 第 3 次带 stalled（升级信号）；stalled 已发过 → 不再发", () => {
     const e = nag({ nags: { count: 2, lastNagAt: base.now - 25 * 60_000, stalled: false } });
     expect(e?.nag?.stalled).toBe(true);
@@ -607,6 +627,26 @@ describe("期望未达定时器（owner 2026-11-29 spec §4；v2 会话驱动）
     expect(l.nags?.sessions).toBeUndefined();
     const again = expectingEventOf({ ...base, now: base.now + 2 * 25 * 60_000 } as Parameters<typeof expectingEventOf>[0]);
     expect(again?.nag?.no).toBe(1);
+  });
+
+  test("计数回合相对、编号全局递增（现场 2026-11-30：新回合继承旧编号会被立刻判满）", () => {
+    const l = ledgerOf("r1", "编曲");
+    // 旧回合用过 :1/:2；新回合第一催取号 3，但计数应从 1 起算
+    const e3 = nag({ usedNos: [1, 2] });
+    applyEventToLedger(l, e3!);
+    expect(e3?.nag?.no).toBe(3);
+    expect(l.nags?.sessions?.count).toBe(1);
+    // 第二催：取号 4，回合计数 2
+    const e4 = expectingEventOf({ ...base, usedNos: [1, 2, 3], nags: { count: 1, lastNagAt: base.now + 25 * 60_000, stalled: false }, now: base.now + 50 * 60_000 } as Parameters<typeof expectingEventOf>[0]);
+    applyEventToLedger(l, e4!);
+    expect(e4?.nag?.no).toBe(4);
+    expect(l.nags?.sessions?.count).toBe(2);
+    // 第三催：回合满 → stalled
+    const e5 = expectingEventOf({ ...base, usedNos: [1, 2, 3, 4], nags: { count: 2, lastNagAt: base.now + 50 * 60_000, stalled: false }, now: base.now + 75 * 60_000 } as Parameters<typeof expectingEventOf>[0]);
+    expect(e5?.nag?.stalled).toBe(true);
+    applyEventToLedger(l, e5!);
+    expect(l.nags?.sessions?.count).toBe(3);
+    expect(l.nags?.sessions?.stalled).toBe(true);
   });
 });
 

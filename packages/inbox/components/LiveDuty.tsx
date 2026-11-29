@@ -122,14 +122,13 @@ function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, o
           <span className="ib-butler-live-line-stage">{stageWord(row.stage)}</span>
           {d.fresh && <span className="ib-butler-live-tag fresh">新交付物</span>}
           {d.stalled && <span className="ib-butler-live-tag warn">已升级</span>}
-          {d.pending > 0 && (
-            <button type="button" className="ib-butler-live-tag warn as-btn" title="有待批事项，点击去审批" onClick={onOpenApprovals}>待批 {d.pending}</button>
-          )}
         </span>
-        {/* 卡片细分数字（owner 2026-11-29「区分问题和审阅代办」）：问题=阻塞球，审阅=待裁决交付物。 */}
-        <span className="ib-butler-live-line-counts" title="问题=等您答复的 · 审阅=等您裁决的交付物 · 会话=名下活会话">
+        {/* 卡片细分数字（owner 2026-11-30「需要你=审批和问题」）：问题=阻塞球，待批=审批面板里的送审/动作。 */}
+        <span className="ib-butler-live-line-counts" title="问题=等您答复的 · 待批=等您批准的（含交付物送审） · 会话=名下活会话">
           {(row.asks ?? 0) > 0 && <b className="ask">问题 {row.asks}</b>}
-          {(row.reviews ?? 0) > 0 && <span className="review">审阅 {row.reviews}</span>}
+          {d.pending > 0 && (
+            <button type="button" className="review as-btn" title="有待批事项，点击去审批" onClick={onOpenApprovals}>待批 {d.pending}</button>
+          )}
           <span className="sess">会话 {d.live.sessions}</span>
         </span>
       {/* 催办状态明细（owner 2026-11-29「实况上看不到催办的状态处理」）：阶段 + 余几次。 */}

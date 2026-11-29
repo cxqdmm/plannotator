@@ -386,6 +386,9 @@ export interface ExpectingInput {
   blocked?: boolean;
   /** 台账里的催办状态（count / lastNagAt(ms) / stalled）。 */
   nags: { count: number; lastNagAt: number; stalled: boolean };
+  /** 本需求已用过的去重编号（从台账 handled 扫出）：新回合第 N 次可能撞旧回合的键，
+   *  取号时跳过（现场 2026-11-30：撞键事件被当重放吞掉，已到点钉死不动）。 */
+  usedNos?: number[];
   now: number;
   /** 阈值（owner 2026-11-29「闲置 20 分钟要做成配置」）：缺省用代码常量。 */
   thresholds?: { idleMs?: number; cooldownMs?: number; maxNags?: number };
@@ -411,7 +414,11 @@ export function expectingEventOf(input: ExpectingInput): ButlerEvent | null {
   const lastNagAt = input.nags.lastNagAt || 0;
   if (input.nags.count > 0 && input.now - lastNagAt < cooldownMs) return null;
   const stalled = input.nags.count >= maxNags;
-  const no = input.nags.count + 1;
+  let no = input.nags.count + 1;
+  if (input.usedNos && input.usedNos.length > 0) {
+    const used = new Set(input.usedNos);
+    while (used.has(no)) no += 1;
+  }
   const idleMin = Math.round((session.idleMs ?? 0) / 60_000);
   const summary = stalled
     ? `《${input.title}》的会话已闲置 ${idleMin} 分钟且两轮催办无果，可能卡住了——请您过目`
@@ -687,13 +694,16 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       addTodo(ledger.todos.on_person, `审阅：${event.summary.replace(/^交付/, "").replace(/，等主人裁决$/, "")}`);
       addTodo(ledger.todos.on_butler, "盯着这份交付物的裁决；30 分钟没动静就提醒一次");
       // 交付物到达（收敛出口之一，v2）：新一轮——催办状态整个清零。
-      ledger.nags = {};
+      resetNagRound(ledger);
       break;
     case "requirement.expecting":
       // 定时器产出的期望未达：把第几次/时间记进台账（纯状态的转移，动作在管家提示词里）。
       if (event.nag) {
         ledger.nags ??= {};
-        ledger.nags[EXPECTING_NAG_KEY] = { count: event.nag.no, lastNagAt: Date.parse(event.at) || 0, stalled: event.nag.stalled };
+        // count 是回合相对的（本回合第几次），event.nag.no 是全局去重编号（跨回合递增）
+        // ——两者分家，不然新回合继承旧编号会被立刻判满升级（现场 2026-11-30）。
+        const prevNag = ledger.nags?.[EXPECTING_NAG_KEY];
+        ledger.nags[EXPECTING_NAG_KEY] = { count: (prevNag?.count ?? 0) + 1, lastNagAt: Date.parse(event.at) || 0, stalled: event.nag.stalled };
       }
       break;
     case "requirement.verdict":
@@ -740,6 +750,7 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       // Agent 恢复干活 = 新回合（owner 2026-11-29「恢复干活就重置次数」）：催办状态
       // 清零——busy 是暂停也是洗牌，下一次闲置从第 1 次重新数。
       if (ledger.nags && Object.keys(ledger.nags).length > 0) ledger.nags = {};
+      resetNagRound(ledger);
       break;
     case "session.ended":
       // 会话停了：这个需求不再有在跑的活。
@@ -759,6 +770,17 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
   ledger.updated_at = new Date().toISOString();
   if (event.kind === "requirement.archived") ledger.archived = true;
   if (event.kind === "requirement.unarchived") ledger.archived = false;
+}
+
+/** 新回合（交付到达 / Agent 恢复干活）：清催办状态，连 handled 里的 expecting 去重键
+ *  一起清——去重键含「第几次」，上一轮用过的 `:1`/`:2` 不清的话，新一轮的第 1 次
+ *  会被当重放吞掉，计数永远停在 0（现场 2026-11-30：已到点·余2次钉死几分钟不动）。 */
+function resetNagRound(ledger: ButlerLedger): void {
+  if (ledger.nags && Object.keys(ledger.nags).length > 0) ledger.nags = {};
+  const prefix = `expecting:${ledger.req}:`;
+  if (ledger.handled.some((key) => key.startsWith(prefix))) {
+    ledger.handled = ledger.handled.filter((key) => !key.startsWith(prefix));
+  }
 }
 
 /** The human-readable view of a ledger (§6.1): the butler reads this one. */
@@ -1153,6 +1175,15 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     const balls = ballsNow();
     for (const ledger of ledgers.values()) {
       if (ledger.archived || ledger.tombstone) continue;
+      // 已用编号：从 handled 扫出本需求用过的 expecting 次数——新回合取号跳过，
+      // 不然新一轮的第 1 次撞上旧键被当重放吞掉（现场 2026-11-30）。
+      const nagPrefix = `expecting:${ledger.req}:`;
+      const usedNos: number[] = [];
+      for (const key of ledger.handled) {
+        if (!key.startsWith(nagPrefix)) continue;
+        const no = Number.parseInt(key.slice(nagPrefix.length), 10);
+        if (Number.isFinite(no) && no > 0) usedNos.push(no);
+      }
       const event = expectingEventOf({
         req: ledger.req,
         title: ledger.title,
@@ -1160,6 +1191,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
         // v2.1（owner 2026-11-29）：需求正拿着问题等主人答复 → 阻塞，暂停催办。
         blocked: balls.has(ledger.req),
         nags: ledger.nags?.[EXPECTING_NAG_KEY] ?? { count: 0, lastNagAt: 0, stalled: false },
+        usedNos,
         now: at,
         thresholds,
       });
@@ -1376,11 +1408,11 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
             const delivered = record?.deliverables.map((entry) => entry.created_at).sort() ?? [];
             const live = liveByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null as number | null };
             const nag = ledger.nags?.[EXPECTING_NAG_KEY];
-            // 台账待办里只有非问题类（审阅/看批注/失败处理）继续算「需要你」；
-            // 问题类由球权顶替——历史问题不再淹没数字。
+            // 需要你＝问题球（owner 2026-11-30「只有需要审批的才算是，需要你=审批和问题」）：
+            // 交付物裁决走 request-review 进审批面板的「待批」，不再单独算「审阅」；
+            // 台账待办里的审阅条目留作管家读侧记忆，不进数字。
             const ball = balls.get(ledger.req);
-            const standing = ledger.todos.on_person.filter((t) => !t.startsWith("回答："));
-            const waitingItems = [...(ball ? [`回答：${ball.prompt.length > 80 ? `${ball.prompt.slice(0, 80)}…` : ball.prompt}`] : []), ...standing];
+            const waitingItems = ball ? [`回答：${ball.prompt.length > 80 ? `${ball.prompt.slice(0, 80)}…` : ball.prompt}`] : [];
             // 实况的可回答问题卡（owner 2026-11-29「问题直接在实况展示」）：球在，就把
             // wire 问题（choices/revision）一并给——作答走与线程同一个 picks 端点。
             let ballCard: { thread: string; message_id: string; key: string; question: InboxQuestion } | null = null;
@@ -1395,12 +1427,10 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
               stage: ledger.stage,
               archived: ledger.archived,
               next_action: ledger.next_action,
-              // 需要你＝球权（最新问题球 0/1）+ 非问题类待办（审阅等，事件生命周期自理）；
-              // asks/reviews 是卡片上的细分数字（owner 2026-11-29「区分问题和审阅代办」）。
+              // 需要你＝问题球（0/1）；待批（审批面板）在客户端按 approvals 另算。
               waiting: waitingItems.length,
               waiting_items: waitingItems,
               asks: ball ? 1 : 0,
-              reviews: standing.length,
               // 球的问题卡（null = 没有球或问题已不在最新一条上）：实况行就地作答用。
               question: ballCard,
               running: live.sessions,

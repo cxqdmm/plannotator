@@ -2419,9 +2419,8 @@ export interface InboxButlerLedgerRow {
   expecting?: { count: number; lastNagAtMs: number | null; stalled: boolean; blocked: boolean } | null;
   /** 球的问题卡（实况就地作答用；null=没有球或问题已不在最新一条上）。 */
   question?: { thread: string; message_id: string; key: string; question: InboxQuestion } | null;
-  /** 卡片细分数字（owner 2026-11-29「区分问题和审阅代办」）：问题球 0/1；审阅等非问题待办数。 */
+  /** 卡片细分数字（owner 2026-11-30「需要你=审批和问题」）：问题球 0/1；待批走客户端 approvals。 */
   asks?: number;
-  reviews?: number;
   /** 交付物（工坊同源）：计数 + 最新一笔时间（「新」标记与台账按钮徽标用）。 */
   deliverables?: number;
   deliverable_at?: string | null;

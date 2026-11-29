@@ -210,6 +210,8 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-live-line-counts { flex: none; display: flex; gap: 10px; align-items: baseline; font-size: 12px; color: color-mix(in oklch, var(--foreground) 72%, transparent); }
 .ib-butler-live-line-counts b.ask { color: var(--primary, #3B6EF6); font-weight: 800; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .ib-butler-live-line-counts .review { color: var(--warning, #C98A26); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ib-butler-live-line-counts .review.as-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ib-butler-live-line-counts .review.as-btn:hover { color: var(--primary, #3B6EF6); }
 .ib-butler-live-line-counts .sess { color: color-mix(in oklch, var(--foreground) 60%, transparent); font-variant-numeric: tabular-nums; }
 .ib-butler-live-tag { flex: none; padding: 0 7px; border-radius: 999px; font-size: 9.5px; font-weight: 650; line-height: 16px; }
 .ib-butler-live-tag.fresh { background: color-mix(in oklab, var(--success, #1E8E5C) 13%, transparent); color: var(--success, #1E8E5C); }
