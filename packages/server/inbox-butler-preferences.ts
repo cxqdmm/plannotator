@@ -18,6 +18,8 @@ export interface ButlerPreferences {
   l3: Record<string, { granted_at: string }>;
   /** The actions allowed without approval. Absent/false: every call needs approval. */
   auto: Record<string, boolean>;
+  /** 期望未达定时器的节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）；缺省用代码常量。 */
+  expecting?: { idleMinutes?: number; cooldownMinutes?: number; maxNags?: number };
   updated_at: string | null;
 }
 
@@ -31,10 +33,12 @@ export function readButlerPreferences(dir: string): ButlerPreferences {
   }
   const l3 = parsed && typeof parsed.l3 === "object" && parsed.l3 !== null && !Array.isArray(parsed.l3) ? (parsed.l3 as ButlerPreferences["l3"]) : {};
   const auto = parsed && typeof parsed.auto === "object" && parsed.auto !== null && !Array.isArray(parsed.auto) ? (parsed.auto as Record<string, boolean>) : {};
+  const expecting = parsed && typeof parsed.expecting === "object" && parsed.expecting !== null && !Array.isArray(parsed.expecting) ? (parsed.expecting as ButlerPreferences["expecting"]) : {};
   return {
     v: 1,
     l3,
     auto,
+    expecting,
     updated_at: typeof parsed?.updated_at === "string" ? parsed.updated_at : null,
   };
 }

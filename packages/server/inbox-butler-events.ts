@@ -34,8 +34,10 @@ import {
   type InboxQuestionRecord,
 } from "@plannotator/core/inbox-types";
 import { INBOX_PERMISSION_SESSION_PREFIX } from "@plannotator/core/inbox-permission";
+import { readButlerPreferences } from "./inbox-butler-preferences";
 import {
   DELIVERABLE_KIND_LABELS,
+  REQUIREMENT_STAGES,
   requirementStageLabel,
   type DeliverableKind,
   type Requirement,
@@ -71,6 +73,10 @@ export interface ButlerEvent {
   source?: string;
   /** Idempotency key: the same fact arriving twice is handled once. */
   dedupe: string;
+  /** 期望未达催办（requirement.expecting）携带：种类 / 第几次 / 是否升级（stalled）。 */
+  nag?: { kind: string; no: number; stalled: boolean };
+  /** requirement.delivered 携带的交付物种类（规则表重置催办状态用）。 */
+  expectKind?: string;
   level: "record" | "notify" | "act";
 }
 
@@ -105,6 +111,9 @@ export interface ButlerLedger {
   cursor: { lastEventId: string | null };
   /** Dedupe keys this ledger has handled (the projection's own idempotency). */
   handled: string[];
+  /** 期望未达的催办状态（owner 2026-11-29 spec 管家工作流）：按期望交付物种类记账——
+   *  第几次、上次催办时刻（ms）、stalled 是否已升级。交付物到达即重置（删条目）。 */
+  nags?: Record<string, { count: number; lastNagAt: number; stalled: boolean }>;
   updated_at: string;
 }
 
@@ -128,6 +137,8 @@ export interface ButlerSessionNow {
   label: string | null;
   startedAt: number;
   root: string | null;
+  /** 闲置起点（ms；null = 未知）——期望未达定时器用它判断"卡住"（live.allLive 提供）。 */
+  idleSince?: number | null;
 }
 
 /** The requirements module, as far as this projector needs it. */
@@ -157,6 +168,8 @@ export interface ButlerEventsOptions {
   /** Live sessions now (`live.allLive`); absent: no session events. */
   sessions?: (() => ButlerSessionNow[]) | null;
   now?: () => number;
+  /** 期望未达检查的周期（spec §4，默认 5 分钟；测试可调小）。 */
+  expectingEveryMs?: number;
   /** How long events settle before one wake (§5.5's merge). Default 2 s. */
   wakeDelayMs?: number;
   /** How often the live sessions are compared. Default 5 s. */
@@ -256,11 +269,14 @@ export function projectRequirementEvent(event: RequirementEvent, record: Require
       // Delivery: from = deliverable id, to = kind, note = title or ref (idempotent id = the deliverable).
       if (event.from && event.from.startsWith("dlv_")) {
         const kind = event.to && event.to in DELIVERABLE_KIND_LABELS ? DELIVERABLE_KIND_LABELS[event.to as DeliverableKind] : "交付物";
+        const kindId = event.to && event.to in DELIVERABLE_KIND_LABELS ? event.to : null;
         return requirementEvent(event.at, "requirement.delivered", `交付${kind}《${deliverableName(event)}》，等主人裁决`, subject, {
           ...base,
           id: `be_${event.id}`,
           level: "notify",
           ref: { kind: "deliverable", id: event.from },
+          // 期望种类的交付物到了 → 台账重置该种类的催办计数（spec §4）。
+          ...(kindId ? { expectKind: kindId } : {}),
         });
       }
       return requirementEvent(event.at, "requirement.deliverable_removed", `撤下交付物：${(event.note ?? "").replace(/^removed:\s*/, "")}`, subject, { ...base, level: "record" });
@@ -304,6 +320,82 @@ function firstLine(text: string): string {
  * 管家只好让主人自己去线程里看）。摘要进 trace、台账进展和唤醒 digest，是管家
  * 转述的唯一依据，必须完整；汇报低频，全量进 prompt 的代价可以接受。
  */
+/* ── 期望未达定时器（owner 2026-11-29 spec 管家工作流 §4）──────────────────────
+ * 阶段声明期望（wants），定时器把"期望未达"变成事件，管家按提示词决定催或上报。
+ * 判定是纯函数：输入需求快照 × 会话闲置 × 催办状态 × 时钟，产出事件或 null；
+ * 它永不直接碰会话。去重键 = 需求×种类×第几次，重启后天然去重。 */
+
+/** 阶段 → 期望的交付物种类（design/design-review 等 spec；qa 等验收清单）。 */
+const EXPECTED_KIND_BY_STAGE: Readonly<Record<string, string>> = {
+  design: "design-doc",
+  "design-review": "design-doc",
+  qa: "checklist",
+};
+
+/** 阈值常量（spec Further Notes：先这么定，跑两周再调）。 */
+export const EXPECTING_IDLE_MS = 20 * 60_000;
+export const EXPECTING_COOLDOWN_MS = 20 * 60_000;
+export const EXPECTING_MAX_NAGS = 2;
+
+export interface ExpectingInput {
+  req: string;
+  title: string;
+  stage: string;
+  /** 该需求名下是否已有某类交付物。 */
+  hasKind: (kind: string) => boolean;
+  /** 名下最新会话的闲置时长（ms）；null = 没有会话（无从催起）。 */
+  session: { idleMs: number | null } | null;
+  /** 台账里的催办状态（count / lastNagAt(ms) / stalled）。 */
+  nags: { count: number; lastNagAt: number; stalled: boolean };
+  now: number;
+  /** 阈值（owner 2026-11-29「闲置 20 分钟要做成配置」）：缺省用代码常量。 */
+  thresholds?: { idleMs?: number; cooldownMs?: number; maxNags?: number };
+}
+
+/** 判定一次：该不该为这条需求发「期望未达」。纯函数，不发指令。 */
+export function expectingEventOf(input: ExpectingInput): ButlerEvent | null {
+  const kind = EXPECTED_KIND_BY_STAGE[input.stage];
+  if (!kind) return null;
+  if (input.hasKind(kind)) return null;
+  const idleMs = input.thresholds?.idleMs ?? EXPECTING_IDLE_MS;
+  const cooldownMs = input.thresholds?.cooldownMs ?? EXPECTING_COOLDOWN_MS;
+  const maxNags = input.thresholds?.maxNags ?? EXPECTING_MAX_NAGS;
+  if (!input.session || input.session.idleMs === null) return null;
+  if (input.session.idleMs < idleMs) return null;
+  if (input.nags.stalled) return null;
+  const lastNagAt = input.nags.lastNagAt || 0;
+  if (input.nags.count > 0 && input.now - lastNagAt < cooldownMs) return null;
+  const stalled = input.nags.count >= maxNags;
+  const no = input.nags.count + 1;
+  const label = requirementStageWants(input.stage) ?? "材料";
+  const idleMin = Math.round(input.session.idleMs / 60_000);
+  const summary = stalled
+    ? `《${input.title}》等${label}已超两轮催办（会话闲置 ${idleMin} 分钟），可能卡住了——请您过目`
+    : `《${input.title}》还在等${label}（会话已闲置 ${idleMin} 分钟）`;
+  return {
+    id: `be_exp_${input.req}_${kind}_${no}${stalled ? "_stalled" : ""}`,
+    at: new Date(input.now).toISOString(),
+    domain: "requirement",
+    kind: "requirement.expecting",
+    subject: { requirement: input.req },
+    actor: "system",
+    summary,
+    dedupe: `expecting:${input.req}:${kind}:${no}${stalled ? ":stalled" : ""}`,
+    level: "notify",
+    nag: { kind, no, stalled },
+  };
+}
+
+/** 阶段表里 wants 的显示文案（给人看的"等什么"）。 */
+function requirementStageWants(stage: string): string | null {
+  return REQUIREMENT_STAGES.find((entry) => entry.id === stage)?.wants ?? null;
+}
+
+/** 阶段 → 期望种类（checkExpecting 取台账催办状态用；与 EXPECTED_KIND_BY_STAGE 同源）。 */
+function expectedKindOfStage(stage: string): string | null {
+  return EXPECTED_KIND_BY_STAGE[stage] ?? null;
+}
+
 export function agentReportBrief(text: string): string {
   return (
     text
@@ -485,6 +577,7 @@ function readLedger(path: string): ButlerLedger | null {
       next_action: parsed.next_action ?? null,
       cursor: { lastEventId: parsed.cursor?.lastEventId ?? null },
       handled: Array.isArray(parsed.handled) ? parsed.handled : [],
+      nags: typeof parsed.nags === "object" && parsed.nags ? (parsed.nags as ButlerLedger["nags"]) : {},
       updated_at: typeof parsed.updated_at === "string" ? parsed.updated_at : new Date().toISOString(),
     };
   } catch {
@@ -559,6 +652,15 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
     case "requirement.delivered":
       addTodo(ledger.todos.on_person, `审阅：${event.summary.replace(/^交付/, "").replace(/，等主人裁决$/, "")}`);
       addTodo(ledger.todos.on_butler, "盯着这份交付物的裁决；30 分钟没动静就提醒一次");
+      // 期望未达的催办状态重置（spec §4）：等的东西到了，就从下一轮重新数。
+      if (event.expectKind) delete ledger.nags?.[event.expectKind];
+      break;
+    case "requirement.expecting":
+      // 定时器产出的期望未达：把第几次/时间记进台账（纯状态的转移，动作在管家提示词里）。
+      if (event.nag) {
+        ledger.nags ??= {};
+        ledger.nags[event.nag.kind] = { count: event.nag.no, lastNagAt: Date.parse(event.at) || 0, stalled: event.nag.stalled };
+      }
       break;
     case "requirement.verdict":
       dropTodosStarting(ledger.todos.on_person, "审阅：");
@@ -582,13 +684,24 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       // The reason alone: the todo must not read "处理失败的会话：…会话失败：…".
       const reason = event.summary.replace(/^.*?的会话失败：/, "");
       addTodo(ledger.todos.on_person, `处理失败的会话：${reason}`);
+      // 会话崩了：在跑清掉，等人的事由上面的条目承担。
+      dropTodosStarting(ledger.todos.on_session, `${title}：`);
       break;
     }
     case "thread.agent_question":
     case "session.waiting_person":
       addTodo(ledger.todos.on_person, `回答：${event.summary.replace(/^.*?在等主人(?:回答|批准一个操作)：/, "")}`);
       break;
+    case "session.started":
+    case "session.working":
+      // 在跑的来源（owner 2026-11-29「在跑没啥用」现场：会话在干活、在跑却是 0——
+      // 此前的规则表没有任何一条往 on_session 加，只有裁决通过才加一次）。文本固定，
+      // addTodo 按整串去重，反复的 working 不会刷屏。
+      addTodo(ledger.todos.on_session, `${title}：会话正在干活`);
+      break;
     case "session.ended":
+      // 会话停了：这个需求不再有在跑的活。
+      dropTodosStarting(ledger.todos.on_session, `${title}：`);
       addTodo(ledger.todos.on_butler, "看看会话结束时，手上的事有没有交代清楚");
       break;
     case "requirement.stage":
@@ -716,6 +829,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
   let cursor: ButlerCursorFile = { v: 1, requirement: null, thread: 0, delivered_at: null, at: null };
   let started = false;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let expectingTimer: ReturnType<typeof setInterval> | null = null;
   let wakeTimer: ReturnType<typeof setTimeout> | null = null;
   let previousSessions = new Map<string, ButlerSessionNow>();
 
@@ -946,6 +1060,46 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     if (line.seq > cursor.thread) cursor.thread = line.seq;
   };
 
+  /** 期望未达检查（spec §4 薄壳）：需求快照 × 名下最新会话闲置 × 台账催办状态 → 纯函数 → ingest。
+   *  阈值来自偏好文件（owner 2026-11-29「闲置 20 分钟要做成配置」），缺省用代码常量。 */
+  const checkExpecting = () => {
+    const live = options.sessions?.() ?? [];
+    const prefs = readButlerPreferences(dir).expecting ?? {};
+    const thresholds = {
+      idleMs: (prefs.idleMinutes ?? EXPECTING_IDLE_MS / 60_000) * 60_000,
+      cooldownMs: (prefs.cooldownMinutes ?? EXPECTING_COOLDOWN_MS / 60_000) * 60_000,
+      maxNags: prefs.maxNags ?? EXPECTING_MAX_NAGS,
+    };
+    // 需求 → 名下最新会话的闲置时长（取闲置最短的那个 = 最近还动过的）。
+    const idleByReq = new Map<string, number | null>();
+    for (const session of live) {
+      const thread = options.inbox?.threadOfSession?.(session.session) ?? null;
+      const req = thread ? requirementOfThread(thread) : null;
+      if (!req) continue;
+      const idle = typeof session.idleSince === "number" ? Math.max(0, now() - session.idleSince) : null;
+      const known = idleByReq.get(req);
+      if (known === undefined || idle === null || (known !== null && idle < known)) idleByReq.set(req, idle);
+    }
+    const at = now();
+    for (const ledger of ledgers.values()) {
+      if (ledger.archived || ledger.tombstone) continue;
+      const idleMs = idleByReq.get(ledger.req) ?? null;
+      const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
+      const kinds = new Set<string>((record?.deliverables ?? []).map((entry) => entry.kind as string));
+      const event = expectingEventOf({
+        req: ledger.req,
+        title: ledger.title,
+        stage: ledger.stage,
+        hasKind: (kind) => kinds.has(kind),
+        session: { idleMs },
+        nags: ledger.nags?.[expectedKindOfStage(ledger.stage) ?? ""] ?? { count: 0, lastNagAt: 0, stalled: false },
+        now: at,
+        thresholds,
+      });
+      if (event) ingest(event);
+    }
+  };
+
   const pollSessions = () => {
     if (!options.sessions) return;
     let list: ButlerSessionNow[];
@@ -1020,6 +1174,12 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       (pollTimer as { unref?: () => void }).unref?.();
     }
 
+    // 期望未达定时器（owner 2026-11-29 spec 管家工作流）：周期把"阶段想要交付物而没等到、
+    // 会话又闲置着"变成 requirement.expecting 事件。判定是纯函数（expectingEventOf），
+    // 这里只是薄壳：收集输入 → ingest。它永不直接碰会话；催与上报是管家的决定。
+    expectingTimer = setInterval(checkExpecting, options.expectingEveryMs ?? 5 * 60_000);
+    (expectingTimer as { unref?: () => void }).unref?.();
+
     if (firstAttach) {
       systemNotes.push({ at: iso(), text: "我是刚接上的：以前的事我不在，只能从现在开始看" });
       recent.push({
@@ -1055,8 +1215,10 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
   const stop = () => {
     started = false;
     if (pollTimer) clearInterval(pollTimer);
+    if (expectingTimer) clearInterval(expectingTimer);
     if (wakeTimer) clearTimeout(wakeTimer);
     pollTimer = null;
+    expectingTimer = null;
     wakeTimer = null;
     for (const cleanup of cleanups.splice(0)) {
       try {
@@ -1119,6 +1281,18 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
         return Response.json({ brief: brief() });
       }
       if (url.pathname === "/api/inbox/butler/ledger" && req.method === "GET") {
+        // 在跑＝实时（owner 2026-11-29「要的是工作中的状态，像工坊」）：活会话按
+        // thread→需求 归属，busy !== false（正在出活）的计入。事件驱动的
+        // todos.on_session 仍留着——那是管家自己的清单（brief/等会话节），不再是「在跑」。
+        const liveByReq = new Map<string, number>();
+        for (const live of options.sessions?.() ?? []) {
+          const thread = options.inbox?.threadOfSession?.(live.session) ?? null;
+          if (!thread) continue;
+          const req = requirementOfThread(thread);
+          if (!req) continue;
+          if (live.busy === false) continue;
+          liveByReq.set(req, (liveByReq.get(req) ?? 0) + 1);
+        }
         return Response.json({
           ledgers: [...ledgers.values()].map((ledger) => {
             syncLedger(ledger);
@@ -1133,7 +1307,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
               waiting: ledger.todos.on_person.length,
               // 等你清单（owner 2026-11-28「都不知道什么含义」）：要主人做的事，原文列出。
               waiting_items: ledger.todos.on_person,
-              running: ledger.todos.on_session.length,
+              running: liveByReq.get(ledger.req) ?? 0,
               // 交付物同源（owner 2026-11-28「台账加产物模块」）：工坊需求记录的交付物，
               // 行上带计数与最新一笔时间（前端「新」标记与台账按钮徽标用）。
               deliverables: record?.deliverables.length ?? 0,

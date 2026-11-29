@@ -2403,6 +2403,7 @@ export interface InboxButlerLedgerRow {
   waiting: number;
   /** 等你清单（owner 2026-11-28）：要主人做的事，原文。 */
   waiting_items?: string[];
+  /** 在跑＝实时：名下活着且正在出活（busy !== false）的会话数，读取时计算（不依赖事件落账）。 */
   running: number;
   /** 交付物（工坊同源）：计数 + 最新一笔时间（「新」标记与台账按钮徽标用）。 */
   deliverables?: number;

@@ -11,13 +11,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InboxLine, InboxMessage, InboxQuestionRecord } from "@plannotator/core/inbox-types";
-import { createBunRequirementRoutes } from "./requirements";
-import {
+import { createBunRequirementRoutes } from "./requirements";import {
+  applyEventToLedger,
   createButlerEvents,
+  expectingEventOf,
   projectInboxLine,
   projectRequirementEvent,
   projectSessionChanges,
   type ButlerEvent,
+  type ButlerLedger,
   type ButlerSessionNow,
 } from "./inbox-butler-events";
 
@@ -430,3 +432,138 @@ const _shape: ButlerEvent = {
   level: "record",
 };
 void _shape;
+
+describe("在跑（on_session）——会话事件驱动", () => {
+  const ledger = () =>
+    ({
+      req: "r1",
+      title: "测试需求",
+      stage: "dev",
+      archived: false,
+      tombstone: false,
+      timeline: [],
+      todos: { on_person: [], on_session: [], on_butler: [] },
+      background: { why: null, constraints: [], decisions: [], links: [] },
+      next_action: null,
+      updated_at: "2026-11-29T00:00:00.000Z",
+      handled: [],
+      cursor: { lastEventId: "e0" },
+    }) as unknown as Parameters<typeof applyEventToLedger>[0];
+  const ev = (kind: string) =>
+    ({
+      id: `e_${kind}`,
+      at: "2026-11-29T00:00:00.000Z",
+      domain: "session",
+      kind,
+      subject: { requirement: "r1", thread: "t1", session: "s1" },
+      actor: "agent",
+      summary: "在干活",
+      dedupe: `d_${kind}`,
+      level: "record",
+    }) as ButlerEvent;
+
+  test("session.working 记上在跑；重复不刷屏；ended/failed 清掉", () => {
+    const l = ledger();
+    applyEventToLedger(l, ev("session.working"));
+    expect(l.todos.on_session).toEqual(["测试需求：会话正在干活"]);
+    applyEventToLedger(l, ev("session.working"));
+    expect(l.todos.on_session.length).toBe(1);
+    applyEventToLedger(l, ev("session.ended"));
+    expect(l.todos.on_session).toEqual([]);
+    applyEventToLedger(l, ev("session.working"));
+    expect(l.todos.on_session.length).toBe(1);
+    applyEventToLedger(l, ev("session.failed"));
+    expect(l.todos.on_session).toEqual([]);
+  });
+});
+
+describe("期望未达定时器（owner 2026-11-29 spec：管家工作流）——判定是纯函数，只产事件不动作", () => {
+  const base = {
+    req: "r1",
+    title: "编曲",
+    stage: "design-review",
+    hasKind: (_kind: string) => false,
+    session: { idleMs: 25 * 60_000 },
+    nags: { count: 0, lastNagAt: 0, stalled: false },
+    now: 1_000_000_000,
+  };
+  const nag = (over: Partial<typeof base>) => expectingEventOf({ ...base, ...over } as Parameters<typeof expectingEventOf>[0]);
+
+  test("期望未达 + 会话闲置超阈值 → 产出 requirement.expecting（第 1 次）", () => {
+    const e = nag({});
+    expect(e?.kind).toBe("requirement.expecting");
+    expect(e?.level).toBe("notify");
+    expect(e?.nag?.no).toBe(1);
+    expect(e?.summary).toContain("设计文档");
+    expect(e?.summary).toContain("闲置");
+  });
+
+  test("会话还活着（闲置未超 20 分钟）→ 不发", () => {
+    expect(nag({ session: { idleMs: 5 * 60_000 } })).toBeNull();
+  });
+
+  test("冷却期内（上次催办不到 20 分钟）→ 不发；过了 → 发第 2 次", () => {
+    expect(nag({ nags: { count: 1, lastNagAt: base.now - 10 * 60_000, stalled: false } })).toBeNull();
+    const e = nag({ nags: { count: 1, lastNagAt: base.now - 25 * 60_000, stalled: false } });
+    expect(e?.nag?.no).toBe(2);
+    expect(e?.nag?.stalled).toBeFalsy();
+  });
+
+  test("已催 2 次仍未达 → 第 3 次带 stalled（升级信号）；stalled 已发过 → 不再发", () => {
+    const e = nag({ nags: { count: 2, lastNagAt: base.now - 25 * 60_000, stalled: false } });
+    expect(e?.nag?.stalled).toBe(true);
+    expect(e?.summary).toContain("卡住");
+    expect(nag({ nags: { count: 2, lastNagAt: base.now - 25 * 60_000, stalled: true } })).toBeNull();
+  });
+
+  test("期望的交付物已到达 → 不发；qa 阶段期望的是验收清单（checklist）", () => {
+    expect(nag({ hasKind: () => true })).toBeNull();
+    const qa = nag({ stage: "qa", hasKind: (k) => k === "design-doc" });
+    expect(qa?.summary).toContain("验收清单");
+  });
+
+  test("规则表：expecting 落台账催办状态；期望种类的交付物到达 → 状态重置（下一轮从第 1 次重新数）", () => {
+    const l = ledgerOf("r1", "编曲");
+    const e1 = nag({});
+    applyEventToLedger(l, e1!);
+    const e2 = nag({ nags: { count: 1, lastNagAt: base.now, stalled: false }, now: base.now + 25 * 60_000 });
+    applyEventToLedger(l, e2!);
+    // 交付物到达（spec=design-doc）→ 重置
+    applyEventToLedger(l, deliveredEvent("r1", "design-doc"));
+    const again = expectingEventOf({ ...base, now: base.now + 2 * 25 * 60_000, session: { idleMs: 25 * 60_000 } } as Parameters<typeof expectingEventOf>[0]);
+    expect(again?.nag?.no).toBe(1);
+  });
+});
+
+function ledgerOf(req: string, title: string): ButlerLedger {
+  return {
+    req,
+    title,
+    stage: "design-review",
+    archived: false,
+    tombstone: false,
+    timeline: [],
+    todos: { on_person: [], on_session: [], on_butler: [] },
+    background: { why: null, constraints: [], decisions: [], links: [] },
+    next_action: null,
+    updated_at: "2026-11-29T00:00:00.000Z",
+    handled: [],
+    cursor: { lastEventId: "e0" },
+    nags: {},
+  } as unknown as ButlerLedger;
+}
+
+function deliveredEvent(req: string, kind: string): ButlerEvent {
+  return {
+    id: `be_dlv_${req}_${kind}`,
+    at: "2026-11-29T00:00:00.000Z",
+    domain: "requirement",
+    kind: "requirement.delivered",
+    subject: { requirement: req },
+    actor: "agent",
+    summary: `交付提案《spec》`,
+    dedupe: `dlv:${req}:${kind}`,
+    level: "notify",
+    expectKind: kind,
+  } as ButlerEvent;
+}
