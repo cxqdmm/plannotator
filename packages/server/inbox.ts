@@ -4992,6 +4992,10 @@ data: {}\n\n`)) : () => {};
       message: (id) => store.message(id),
       threadSubject: (threadId) => store.thread(threadId)?.subject ?? null,
       threadOfSession: (session) => store.threadOwnedBy(session),
+      // 需要你＝球权派生（owner 2026-11-29「只算最新的一个问题」）的读侧来源。
+      thread: (threadId) => store.thread(threadId),
+      questionRecords: () => store.allQuestionRecords(),
+      messageWire: (id) => store.messageWire(id),
     },
     sessions: () => live.allLive(),
     // 事件唤醒（§8.1）：only speaks when the owner already has a butler session; otherwise the

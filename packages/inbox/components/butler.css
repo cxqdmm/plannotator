@@ -182,10 +182,23 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-live-sum-num.as-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 11px; color: var(--muted-foreground); cursor: pointer; }
 .ib-butler-live-sum-num.as-btn:hover b { color: var(--primary, #3B6EF6); }
 .ib-butler-live-sheet { border: 1px solid var(--ib-hair, var(--border)); border-radius: 12px; background: color-mix(in oklch, var(--foreground) 2.5%, transparent); overflow: hidden; }
-.ib-butler-live-line { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-top: 1px solid var(--ib-hair, var(--border)); position: relative; }
+.ib-butler-live-line { display: flex; flex-direction: column; padding: 9px 12px; border-top: 1px solid var(--ib-hair, var(--border)); position: relative; }
 .ib-butler-live-line:first-child { border-top: none; }
 .ib-butler-live-line:hover { background: color-mix(in oklch, var(--foreground) 4%, transparent); }
 .ib-butler-live-line[data-state="stall"] { box-shadow: inset 2px 0 0 var(--warning, #C98A26); }
+
+/* 有问题的行 = 独立小卡 + 贪吃蛇光段沿边框转圈（owner 2026-11-29「显眼一点」）：
+   淡蓝底打底；边框只由 SVG 一套画（轨道 faint + 光段跑圈，几何对齐不成两圈）；
+   stall 的琥珀左条与琥珀灯在球行退场（阻塞是蓝色语言，不与卡住混色）。 */
+.ib-butler-live-line[data-ball] { margin: 7px 8px 8px; border-radius: 12px; border: none; border-top: none; box-shadow: none; background: color-mix(in oklab, var(--primary, #3B6EF6) 3%, transparent); }
+.ib-butler-live-line[data-ball] + .ib-butler-live-line[data-ball] { border-top: none; }
+.ib-butler-live-line[data-ball] .ib-butler-live-dot { background: var(--primary, #3B6EF6); animation: ib-butler-live-breath 2.4s ease-in-out infinite; }
+.ib-butler-live-snake { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--primary, #3B6EF6); overflow: visible; }
+.ib-butler-live-snake-track { opacity: .3; }
+.ib-butler-live-snake-run { filter: drop-shadow(0 0 3px color-mix(in oklab, var(--primary, #3B6EF6) 45%, transparent)); animation: ib-live-run 3s linear infinite; }
+@keyframes ib-live-run { to { stroke-dashoffset: -100; } }
+@media (prefers-reduced-motion: reduce) { .ib-butler-live-snake-run { animation: none; opacity: .55; } }
+.ib-butler-live-line-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .ib-butler-live-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: color-mix(in oklch, var(--foreground) 22%, transparent); }
 .ib-butler-live-line[data-state="busy"] .ib-butler-live-dot { background: var(--success, #1E8E5C); animation: ib-butler-live-breath 1.6s ease-in-out infinite; }
 .ib-butler-live-line[data-state="idle"] .ib-butler-live-dot { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--foreground) 35%, transparent); }
@@ -194,17 +207,40 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-live-line-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
 .ib-butler-live-line-title { min-width: 0; font-size: 12px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-butler-live-line-stage { flex: none; font-size: 10px; color: var(--muted-foreground); }
+.ib-butler-live-line-counts { flex: none; display: flex; gap: 10px; align-items: baseline; font-size: 12px; color: color-mix(in oklch, var(--foreground) 72%, transparent); }
+.ib-butler-live-line-counts b.ask { color: var(--primary, #3B6EF6); font-weight: 800; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.ib-butler-live-line-counts .review { color: var(--warning, #C98A26); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ib-butler-live-line-counts .sess { color: color-mix(in oklch, var(--foreground) 60%, transparent); font-variant-numeric: tabular-nums; }
 .ib-butler-live-tag { flex: none; padding: 0 7px; border-radius: 999px; font-size: 9.5px; font-weight: 650; line-height: 16px; }
 .ib-butler-live-tag.fresh { background: color-mix(in oklab, var(--success, #1E8E5C) 13%, transparent); color: var(--success, #1E8E5C); }
 .ib-butler-live-tag.warn { background: color-mix(in oklab, var(--warning, #C98A26) 15%, transparent); color: var(--warning, #C98A26); }
 .ib-butler-live-tag.as-btn { border: 0; font: inherit; font-size: 9.5px; font-weight: 650; line-height: 16px; padding: 0 7px; border-radius: 999px; cursor: pointer; }
 .ib-butler-live-line-cd { flex: none; }
-.ib-butler-live-line-cd-v { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; color: color-mix(in oklch, var(--foreground) 78%, transparent); }
-.ib-butler-live-line-cd-v.busy { color: var(--success, #1E8E5C); font-family: inherit; font-size: 10.5px; }
+.ib-butler-live-line-cd-v { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: color-mix(in oklch, var(--foreground) 82%, transparent); }
+.ib-butler-live-line-cd-v.busy { color: var(--success, #1E8E5C); font-family: inherit; font-size: 12px; font-weight: 650; }
 .ib-butler-live-line-cd-v.due { color: var(--warning, #C98A26); }
+.ib-butler-live-line-cd-v.warn { color: var(--warning, #C98A26); font-family: inherit; font-size: 12px; font-weight: 650; }
+.ib-butler-live-line-cd-v.hold { color: var(--primary, #3B6EF6); font-family: inherit; font-size: 12px; font-weight: 700; }
 .ib-butler-live-line-cd-v.cool { color: color-mix(in oklch, var(--foreground) 55%, transparent); font-weight: 550; }
 .ib-butler-live-line-cd-v.off { color: color-mix(in oklch, var(--foreground) 45%, transparent); font-weight: 550; }
 .ib-butler-live-line-acts { flex: none; display: none; gap: 5px; }
 .ib-butler-live-line:hover .ib-butler-live-line-acts, .ib-butler-live-line:focus-within .ib-butler-live-line-acts { display: inline-flex; }
+
+/* 实况就地作答卡（球在主人手里的问题，:::question 同形）：行下方独立展开，题面 + 选项按钮。 */
+.ib-butler-live-ball { display: flex; flex-direction: column; gap: 7px; border-top: 1px dashed var(--ib-hair, var(--border)); margin-top: 8px; padding: 9px 0 3px 17px; }
+.ib-butler-live-ball[data-done] { flex-direction: row; align-items: center; gap: 8px; }
+.ib-butler-live-ball-q { font-size: 13px; line-height: 1.65; color: var(--foreground); font-weight: 650; }
+.ib-butler-live-ball-done { font-size: 11.5px; color: var(--success, #1E8E5C); font-weight: 650; }
+.ib-butler-live-ball-opts { display: flex; flex-wrap: wrap; gap: 7px; }
+.ib-butler-live-ball-opt { border: 1px solid var(--ib-hair, var(--border)); border-radius: 9px; background: none; font: inherit; font-size: 12px; font-weight: 600; color: color-mix(in oklch, var(--foreground) 85%, transparent); padding: 5px 13px; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; text-align: left; }
+.ib-butler-live-ball-opt:hover { color: var(--primary, #3B6EF6); border-color: color-mix(in oklch, var(--primary, #3B6EF6) 45%, transparent); }
+.ib-butler-live-ball-opt[data-on] { color: var(--primary, #3B6EF6); border-color: var(--primary, #3B6EF6); background: color-mix(in oklab, var(--primary, #3B6EF6) 8%, transparent); }
+.ib-butler-live-ball-opt.as-submit { background: var(--primary, #3B6EF6); border-color: var(--primary, #3B6EF6); color: #fff; font-weight: 650; }
+.ib-butler-live-ball-opt.as-submit:disabled { opacity: .45; cursor: default; }
+.ib-butler-live-ball-rec { color: var(--primary, #3B6EF6); font-weight: 750; margin-right: 6px; font-size: 11px; }
+.ib-butler-live-ball-text { display: flex; gap: 7px; }
+.ib-butler-live-ball-text input { flex: 1; min-width: 0; border: 1px solid var(--ib-hair, var(--border)); border-radius: 8px; background: none; font: inherit; font-size: 12.5px; color: var(--foreground); padding: 5px 11px; }
+.ib-butler-live-ball-text input:focus { outline: none; border-color: color-mix(in oklch, var(--primary, #3B6EF6) 50%, transparent); }
+.ib-butler-live-ball-err { font-size: 10.5px; color: var(--warning, #C98A26); }
 .ib-butler-live-act { border: 1px solid var(--ib-hair, var(--border)); border-radius: 7px; background: none; font: inherit; font-size: 10.5px; font-weight: 550; color: color-mix(in oklch, var(--foreground) 72%, transparent); padding: 2px 9px; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
 .ib-butler-live-act:hover { color: var(--primary, #3B6EF6); border-color: color-mix(in oklch, var(--primary, #3B6EF6) 45%, transparent); }

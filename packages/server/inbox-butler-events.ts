@@ -31,6 +31,7 @@ import {
   ulid,
   type InboxLine,
   type InboxMessage,
+  type InboxQuestion,
   type InboxQuestionRecord,
 } from "@plannotator/core/inbox-types";
 import { INBOX_PERMISSION_SESSION_PREFIX } from "@plannotator/core/inbox-permission";
@@ -159,6 +160,45 @@ export interface ButlerInboxSource {
   threadSubject?(threadId: string): string | null;
   /** An agent session's thread (the newest one it owns): a session fact's way into a requirement's ledger. */
   threadOfSession?(session: string): string | null;
+  /** 线程只读视图（球权派生用）：消息按序，最新在末尾。缺了 = 需要你退回台账待办口径。 */
+  thread?(threadId: string): { messages: { id: string; created_at: string }[] } | null;
+  /** 全部问题记录（球权派生用）。缺了同上。 */
+  questionRecords?(): Iterable<InboxQuestionRecord>;
+  /** 消息的窗口视图（问题卡取 choices/revision 用）。缺了 = 实况只显问题原文，不出作答卡。 */
+  messageWire?(id: string): { questions?: InboxQuestion[] } | null;
+}
+
+export interface QuestionBall {
+  prompt: string;
+  at: string;
+  thread: string;
+  /** 球所在的消息与问题键：实况的可回答卡片凭它取 wire 问题、发作答。 */
+  messageId: string;
+  key: string;
+}
+
+/** 球权派生（owner 2026-11-29「需要你只算最新的一个问题」）：一条线程的最新一条消息
+ *  带着未回答的问题 → 球在主人手里（记 prompt）；被更新的任何消息盖过去 → 该问题
+ *  成了历史，退出需要你。每条需求只留最新的一颗球。纯函数：访问器注入，可测。 */
+export function questionBalls(
+  questions: Iterable<Pick<InboxQuestionRecord, "message_id" | "key" | "kind" | "prompt" | "answer" | "superseded_by" | "set_aside">>,
+  messageOf: (id: string) => { thread_id?: string; author?: { kind?: string }; created_at?: string } | null | undefined,
+  latestMessageIdOf: (threadId: string) => string | null,
+  requirementOf: (threadId: string) => string | null,
+): Map<string, QuestionBall> {
+  const balls = new Map<string, QuestionBall>();
+  for (const q of questions) {
+    if (q.kind === "action" || q.answer || q.superseded_by || q.set_aside) continue;
+    const message = messageOf(q.message_id);
+    if (!message || message.author?.kind !== "agent" || !message.thread_id) continue;
+    if (latestMessageIdOf(message.thread_id) !== q.message_id) continue;
+    const req = requirementOf(message.thread_id);
+    if (!req) continue;
+    const at = message.created_at ?? "";
+    const prev = balls.get(req);
+    if (!prev || prev.at < at) balls.set(req, { prompt: q.prompt, at, thread: message.thread_id, messageId: q.message_id, key: q.key });
+  }
+  return balls;
 }
 
 export interface ButlerEventsOptions {
@@ -342,6 +382,8 @@ export interface ExpectingInput {
   title: string;
   /** 名下活会话状态：working=有会话在出活（不催）；idleMs=最短闲置时长。 */
   session: { working: boolean; idleMs: number | null; sessions: number } | null;
+  /** 球在主人手里（线程最新一条消息带着未回答的问题 = 需求在等主人答复）：暂停催办。 */
+  blocked?: boolean;
   /** 台账里的催办状态（count / lastNagAt(ms) / stalled）。 */
   nags: { count: number; lastNagAt: number; stalled: boolean };
   now: number;
@@ -353,12 +395,14 @@ export interface ExpectingInput {
  * 判定一次：该不该为这条需求发「期望未达」。纯函数，不发指令。
  * v2（owner 2026-11-29「只要还在干活就监控，就得催」）：判定改为**会话工作驱动**——
  * 阶段/交付物种类门整个退役；名下有活会话且全部闲置超阈值才算真卡住（任一会话在
- * 出活 = 需求在推进）。
+ * 出活 = 需求在推进）。v2.1（owner 2026-11-29「等主人答复要暂停；恢复干活重置次数」）：
+ * 球在主人手里 → 暂停（这不是卡住，是阻塞，催不得）；次数重置在规则表（working 清零）。
  */
 export function expectingEventOf(input: ExpectingInput): ButlerEvent | null {
   const session = input.session;
   if (!session || session.sessions === 0) return null;
   if (session.working) return null;
+  if (input.blocked) return null;
   const idleLimit = input.thresholds?.idleMs ?? EXPECTING_IDLE_MS;
   if ((session.idleMs ?? 0) < idleLimit) return null; // 闲置还没到阈值：不算卡住
   const cooldownMs = input.thresholds?.cooldownMs ?? EXPECTING_COOLDOWN_MS;
@@ -678,6 +722,11 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       dropTodosStarting(ledger.todos.on_session, `${title}：`);
       break;
     }
+    case "thread.person_message":
+      // 主人在线程里开了口 = 球回到 Agent 手里（owner 2026-11-29「需要你只算最新的
+      // 一个问题」）：回答类待办随之退场——问题已被更新的消息盖过去，成了历史。
+      dropTodosStarting(ledger.todos.on_person, "回答：");
+      break;
     case "thread.agent_question":
     case "session.waiting_person":
       addTodo(ledger.todos.on_person, `回答：${event.summary.replace(/^.*?在等主人(?:回答|批准一个操作)：/, "")}`);
@@ -688,6 +737,9 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       // 此前的规则表没有任何一条往 on_session 加，只有裁决通过才加一次）。文本固定，
       // addTodo 按整串去重，反复的 working 不会刷屏。
       addTodo(ledger.todos.on_session, `${title}：会话正在干活`);
+      // Agent 恢复干活 = 新回合（owner 2026-11-29「恢复干活就重置次数」）：催办状态
+      // 清零——busy 是暂停也是洗牌，下一次闲置从第 1 次重新数。
+      if (ledger.nags && Object.keys(ledger.nags).length > 0) ledger.nags = {};
       break;
     case "session.ended":
       // 会话停了：这个需求不再有在跑的活。
@@ -927,6 +979,21 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     return null;
   };
 
+  /** 球权现算（owner 2026-11-29「只算最新的一个问题」）：需求 → 最新未答问题球。
+   *  账本路由（需要你数字）与催办定时器（等主人答复即暂停）共用同一份派生。 */
+  const ballsNow = (): Map<string, QuestionBall> =>
+    options.inbox?.questionRecords && options.inbox?.thread
+      ? questionBalls(
+          options.inbox.questionRecords(),
+          (id) => options.inbox!.message(id),
+          (threadId) => {
+            const messages = options.inbox!.thread!(threadId)?.messages ?? [];
+            return messages.length ? messages[messages.length - 1]!.id : null;
+          },
+          (threadId) => requirementOfThread(threadId),
+        )
+      : new Map<string, QuestionBall>();
+
   /** Ingest one semantic event: dedupe, fold, ledger, wake. */
   const ingest = (incoming: ButlerEvent) => {
     // A session or message fact names its thread; the ledger that thread belongs to is the one
@@ -1083,12 +1150,15 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       aggByReq.set(req, entry);
     }
     const at = now();
+    const balls = ballsNow();
     for (const ledger of ledgers.values()) {
       if (ledger.archived || ledger.tombstone) continue;
       const event = expectingEventOf({
         req: ledger.req,
         title: ledger.title,
         session: aggByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null },
+        // v2.1（owner 2026-11-29）：需求正拿着问题等主人答复 → 阻塞，暂停催办。
+        blocked: balls.has(ledger.req),
         nags: ledger.nags?.[EXPECTING_NAG_KEY] ?? { count: 0, lastNagAt: 0, stalled: false },
         now: at,
         thresholds,
@@ -1295,6 +1365,10 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
           liveByReq.set(req, entry);
         }
         const nowMs = Date.now();
+        // 需要你＝球权（owner 2026-11-29「只算最新的一个问题」）：线程最新一条消息
+        // 带着未回答的问题才算球；被任何更新消息盖过（主人回了、管家转达了、Agent
+        // 又汇报了）→ 历史。每次读账现算，不落库。
+        const balls = ballsNow();
         return Response.json({
           ledgers: [...ledgers.values()].map((ledger) => {
             syncLedger(ledger);
@@ -1302,22 +1376,41 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
             const delivered = record?.deliverables.map((entry) => entry.created_at).sort() ?? [];
             const live = liveByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null as number | null };
             const nag = ledger.nags?.[EXPECTING_NAG_KEY];
+            // 台账待办里只有非问题类（审阅/看批注/失败处理）继续算「需要你」；
+            // 问题类由球权顶替——历史问题不再淹没数字。
+            const ball = balls.get(ledger.req);
+            const standing = ledger.todos.on_person.filter((t) => !t.startsWith("回答："));
+            const waitingItems = [...(ball ? [`回答：${ball.prompt.length > 80 ? `${ball.prompt.slice(0, 80)}…` : ball.prompt}`] : []), ...standing];
+            // 实况的可回答问题卡（owner 2026-11-29「问题直接在实况展示」）：球在，就把
+            // wire 问题（choices/revision）一并给——作答走与线程同一个 picks 端点。
+            let ballCard: { thread: string; message_id: string; key: string; question: InboxQuestion } | null = null;
+            if (ball) {
+              const wire = options.inbox?.messageWire?.(ball.messageId);
+              const wireQuestion = wire?.questions?.find((entry) => entry.key === ball.key && entry.state === "open");
+              if (wireQuestion) ballCard = { thread: ball.thread, message_id: ball.messageId, key: ball.key, question: wireQuestion };
+            }
             return {
               req: ledger.req,
               title: ledger.title,
               stage: ledger.stage,
               archived: ledger.archived,
               next_action: ledger.next_action,
-              waiting: ledger.todos.on_person.length,
-              // 等你清单（owner 2026-11-28「都不知道什么含义」）：要主人做的事，原文列出。
-              waiting_items: ledger.todos.on_person,
+              // 需要你＝球权（最新问题球 0/1）+ 非问题类待办（审阅等，事件生命周期自理）；
+              // asks/reviews 是卡片上的细分数字（owner 2026-11-29「区分问题和审阅代办」）。
+              waiting: waitingItems.length,
+              waiting_items: waitingItems,
+              asks: ball ? 1 : 0,
+              reviews: standing.length,
+              // 球的问题卡（null = 没有球或问题已不在最新一条上）：实况行就地作答用。
+              question: ballCard,
               running: live.sessions,
               // 实况（owner 2026-11-29「实时了解工作状态」）：名下活会话数与闲置时长
               //（working=true = 有会话正在出活，倒计时暂停；idleMs=null = 刚起还没报过状态）。
               live: { sessions: live.sessions, working: live.working, idleMs: live.idleMs },
-              // 期望未达的催办状态（v2 会话驱动）：已催几次、上次时刻、是否升级。
+              // 期望未达的催办状态（v2 会话驱动）：已催几次、上次时刻、是否升级；
+              // blocked = 球在主人手里（最新未答问题），催办暂停。
               // （倒计时不在服务端算——实况卡按 live.working/idleMs 本地走秒。）
-              expecting: { count: nag?.count ?? 0, lastNagAtMs: nag?.lastNagAt ?? null, stalled: nag?.stalled ?? false },
+              expecting: { count: nag?.count ?? 0, lastNagAtMs: nag?.lastNagAt ?? null, stalled: nag?.stalled ?? false, blocked: balls.has(ledger.req) },
               // 交付物同源（owner 2026-11-28「台账加产物模块」）：工坊需求记录的交付物，
               // 行上带计数与最新一笔时间（前端「新」标记与台账按钮徽标用）。
               deliverables: record?.deliverables.length ?? 0,

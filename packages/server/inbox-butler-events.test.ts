@@ -18,6 +18,7 @@ import { createBunRequirementRoutes } from "./requirements";import {
   projectInboxLine,
   projectRequirementEvent,
   projectSessionChanges,
+  questionBalls,
   type ButlerEvent,
   type ButlerLedger,
   type ButlerSessionNow,
@@ -475,6 +476,72 @@ describe("在跑（on_session）——会话事件驱动", () => {
     applyEventToLedger(l, ev("session.failed"));
     expect(l.todos.on_session).toEqual([]);
   });
+
+  test("v2.1：Agent 恢复干活 → 催办次数清零（新回合），stalled 也一并解除", () => {
+    const l = ledger();
+    l.nags = { sessions: { count: 2, lastNagAt: 1, stalled: true } };
+    applyEventToLedger(l, ev("session.working"));
+    expect(l.nags).toEqual({});
+  });
+});
+
+describe("需要你＝球权派生（owner 2026-11-29「只算最新的一个问题」）", () => {
+  const q = (id: string, message_id: string, over: Record<string, unknown> = {}) =>
+    ({ id, message_id, kind: "single", prompt: `问 ${id}`, answer: null, superseded_by: null, set_aside: null, ...over });
+  const msg = (id: string, thread_id: string, authorKind: string, created_at: string) =>
+    ({ id, thread_id, author: { kind: authorKind }, created_at });
+
+  test("线程最新一条消息带着未回答的问题 → 球在主人手里；每需求只留最新的", () => {
+    const ball = questionBalls(
+      [q("q1", "m1"), q("q2", "m2")],
+      (id) => (id === "m1" ? msg("m1", "t1", "agent", "2026-01-01T00:00:00Z") : msg("m2", "t2", "agent", "2026-01-02T00:00:00Z")),
+      (threadId) => (threadId === "t1" ? "m1" : "m2"),
+      (threadId) => (threadId === "t1" ? "req_a" : "req_a"),
+    );
+    expect(ball.get("req_a")?.prompt).toBe("问 q2");
+  });
+
+  test("问题被更新的消息盖过去（主人回了 / Agent 又汇报了）→ 历史，无球", () => {
+    const ball = questionBalls(
+      [q("q1", "m1")],
+      (id) => msg(id, "t1", "agent", "2026-01-01T00:00:00Z"),
+      () => "m9", // 线程最新一条是别的消息
+      () => "req_a",
+    );
+    expect(ball.size).toBe(0);
+  });
+
+  test("已回答 / action 项 / 被替换 / 已搁置的问题不算球；人发言和未知归属也不算", () => {
+    const ball = questionBalls(
+      [q("qa", "m1", { answer: { kind: "single", value: "A" } }), q("qact", "m2", { kind: "action" }), q("qsup", "m3", { superseded_by: { id: "x" } }), q("qaside", "m4", { set_aside: true }), q("q5", "m5")],
+      (id) => (id === "m5" ? msg("m5", "t5", "person", "2026-01-01T00:00:00Z") : msg(id, `t_${id}`, "agent", "2026-01-01T00:00:00Z")),
+      (threadId) => `t_${threadId}`,
+      () => null,
+    );
+    expect(ball.size).toBe(0);
+  });
+});
+
+describe("回答类待办的退场（球权语义的台账侧）", () => {
+  test("主人在线程开口 → 「回答：」待办清掉；审阅类不动", () => {
+    const l = ledgerOf("r1", "编曲");
+    l.todos.on_person = ["回答：眉纹是否到位？", "审阅：提案已交付"];
+    applyEventToLedger(
+      l,
+      {
+        id: "be_p1",
+        at: "2026-11-29T00:00:00.000Z",
+        domain: "thread",
+        kind: "thread.person_message",
+        subject: { thread: "t1" },
+        actor: "person",
+        summary: "主人在说话",
+        dedupe: "d1",
+        level: "record",
+      } as ButlerEvent,
+    );
+    expect(l.todos.on_person).toEqual(["审阅：提案已交付"]);
+  });
 });
 
 describe("期望未达定时器（owner 2026-11-29 spec §4；v2 会话驱动）——判定是纯函数，只产事件不动作", () => {
@@ -513,6 +580,12 @@ describe("期望未达定时器（owner 2026-11-29 spec §4；v2 会话驱动）
     const e = nag({ nags: { count: 1, lastNagAt: base.now - 25 * 60_000, stalled: false } });
     expect(e?.nag?.no).toBe(2);
     expect(e?.nag?.stalled).toBeFalsy();
+  });
+
+  test("v2.1 阻塞门：球在主人手里（需求在等主人答复）→ 不发——阻塞不是卡住", () => {
+    expect(nag({ blocked: true })).toBeNull();
+    // 球一交回（问题被盖过），同样的闲置立刻恢复判定
+    expect(nag({ blocked: false })?.kind).toBe("requirement.expecting");
   });
 
   test("已催 2 次仍未达 → 第 3 次带 stalled（升级信号）；stalled 已发过 → 不再发", () => {

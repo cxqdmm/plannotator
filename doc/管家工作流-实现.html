@@ -161,14 +161,15 @@ footer{padding:36px 0 0;font-size:11px;color:var(--faint);line-height:1.8}
   <p class="note">判定顺序即下表（从上到下第一个命中的行生效）。常量：闲置阈值 20 分钟、冷却 20 分钟、最多催 2 次（验证期临时 1 分钟，走 expecting-config）。v2（owner「只要还在干活就监控，就得催」）：监控挂接点从"阶段期望"改为"会话工作"——不看阶段、不看交付物种类。</p>
   <div class="truth">
     <div class="trow"><div class="cond">名下没有活会话</div><div class="res"><b class="stop">不发</b>——监控挂接点不在，无从催起</div></div>
-    <div class="trow"><div class="cond">任一会话在出活（busy）</div><div class="res"><b class="stop">不发</b>——需求在推进，不打扰</div></div>
+    <div class="trow"><div class="cond">任一会话在出活（busy）</div><div class="res"><b class="stop">不发</b>——需求在推进，不打扰；<b>催办次数清零</b>（恢复干活=新回合）</div></div>
+    <div class="trow"><div class="cond">球在主人手里（最新未答问题）</div><div class="res"><b class="stop">不发</b>——阻塞不是卡住，催的对象错了（v2.1）</div></div>
     <div class="trow"><div class="cond">全部闲置 &lt; 20 分钟（或闲置未知）</div><div class="res"><b class="stop">不发</b>——刚歇口气不算卡住</div></div>
     <div class="trow"><div class="cond">已经 stalled（升级发过）</div><div class="res"><b class="stop">不发</b>——升级只发生一次</div></div>
     <div class="trow"><div class="cond">冷却期内（上次催办 &lt; 20 分钟）</div><div class="res"><b class="stop">不发</b>——催要有节奏</div></div>
     <div class="trow"><div class="cond">催过 0~1 次，其余条件都满足</div><div class="res"><b class="no">发第 N 次</b>——「会话已闲置 25 分钟」→ 管家先看台账判断球在谁手里，再决定催 Agent 还是提醒主人</div></div>
     <div class="trow"><div class="cond">已催 2 次仍未达</div><div class="res"><b class="warn">发 stalled</b>——「可能卡住了——请您过目」→ 管家升级上报</div></div>
   </div>
-  <div class="card"><h4>状态怎么记账（不落库原则的例外清单）</h4><p>唯一落库的是台账里的 <code>nags["sessions"] = {第几次, 上次时刻, stalled}</code>——它是判定函数的输入，必须跨重启存活。清零只由一个动作触发：<b>任何交付物到达</b>（delivered 事件，v2 不再看种类——整个清零开新一轮）。没有任何"任务状态字段"。</p></div>
+  <div class="card"><h4>状态怎么记账（不落库原则的例外清单）</h4><p>唯一落库的是台账里的 <code>nags["sessions"] = {第几次, 上次时刻, stalled}</code>——它是判定函数的输入，必须跨重启存活。清零的触发：<b>任何交付物到达</b>（delivered 事件）或 <b>Agent 恢复干活</b>（session.working，v2.1）——都是开新一轮。没有任何"任务状态字段"。</p></div>
 </section>
 
 <!-- ═══ 4 代码定位 ═══ -->
