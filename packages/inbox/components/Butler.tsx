@@ -11,11 +11,11 @@ import { isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
 import { Tip } from '@plannotator/ui/components/inbox-thread/Tip';
 import { Icon } from '../icons';
 import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerLedgerRow } from '../api';
-import { requirementStageLabel, type RequirementStage } from '@plannotator/core/requirements-types';
+
 import { ButlerApprovals, ButlerAuthSettings } from './ButlerApprovals';
 import { ButlerLedger } from './ButlerLedger';
 import { ButlerTrace } from './ButlerTrace';
-import { ButlerWaiting } from './ButlerWaiting';
+import { LiveDuty } from './LiveDuty';
 import { ButlerCharacter, type ButlerMood } from './ButlerCharacter';
 import { ButlerRichText } from './ButlerCards';
 import { cardReplyOf } from './butler-card-protocol';
@@ -70,7 +70,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
   const [live, setLive] = useState<{ reasoning: string; tools: ButlerToolCall[] }>({ reasoning: '', tools: [] });
   const listRef = useRef<HTMLDivElement>(null);
   /** 概览列的计数（owner 2026-11-27 选定 B 布局：三块 + 前三件需求；行带完整台账行）。 */
-  const [bstats, setBstats] = useState<{ waiting: number; running: number; rows: InboxButlerLedgerRow[] } | null>(null);
   /** 全量活跃台账行（等你清单与新交付物徽标的数据源；概览行点击定位台账用）。 */
   const [ledgerRows, setLedgerRows] = useState<InboxButlerLedgerRow[]>([]);
   // 台账抽屉的定位（owner 2026-11-28 联动）：点概览行直达详情。
@@ -98,7 +97,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
    * 区域」）：`section` 是菜单选中的一栏——对话、审批、台账；配置是菜单底部的一个入口，
    * 点开内容区整体换成配置。对话常驻为默认一栏。
    */
-  const [section, setSection] = useState<'chat' | 'approvals' | 'ledger' | 'waiting' | 'trace' | 'config'>('chat');
+  const [section, setSection] = useState<'chat' | 'approvals' | 'ledger' | 'trace' | 'live' | 'config'>('chat');
   const [approvalsModel, setApprovalsModel] = useState<InboxButlerApprovalsModel | null>(null);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
   /** The Inbox's projects, for the card's project picker in the approval tab. */
@@ -213,13 +212,8 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
         .then((answer) => {
           const active = (answer?.ledgers ?? []).filter((row) => !row.archived);
           setLedgerRows(active);
-          setBstats({
-            waiting: active.reduce((sum, row) => sum + row.waiting, 0),
-            running: active.reduce((sum, row) => sum + row.running, 0),
-            rows: active.slice(0, 3),
-          });
         })
-        .catch(() => setBstats(null));
+        .catch(() => {});
     };
     load();
     const timer = setInterval(load, 5000);
@@ -366,9 +360,13 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
 
   /** 打断管家正在流式的回复（owner 2026-11-27「类似 interrupt 功能」）：服务端 abort，
    *  SSE 会以 done+stopped 帧收尾，已生成的部分保留在对话里。 */
+  // 实况面板顶部的全局三数（概览列收敛后由实况承担）。
+
+
   const stopStream = () => {
     void inboxApi.butlerStop().catch(() => {});
   };
+
 
   // 猫头鹰的形态（owner 2026-11-28）：睁眼立在枝头=在线；闲满 10 分钟趴下打盹=空闲；
   // 会话探活失败=不在枝头（不可用）。说话时扑翅（working），复制命令的欢呼（happy）
@@ -386,10 +384,14 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
         : '管家在线';
   // 待批按需求归属（owner 2026-11-28「状态也要体现到需求卡上」）：审批单自带目标需求。
   const pendingByReq = new Map<string, number>();
+  const totalsNeedYou = ledgerRows.reduce((sum, row) => sum + row.waiting, 0);
+  const totalsRunning = ledgerRows.reduce((sum, row) => sum + (row.live?.sessions ?? 0), 0);
+  const totalsPending = approvalsPending;
   for (const approval of approvalsModel?.approvals.pending ?? []) {
     const req = approval.detail.requirement;
     if (req) pendingByReq.set(req, (pendingByReq.get(req) ?? 0) + 1);
   }
+  const pendingByReqRecord = Object.fromEntries(pendingByReq);
 
   return (
     <>
@@ -413,39 +415,10 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                 <Icon name="map" size={15} />
                 行为
               </button>
-            </div>
-            <div className="ib-butler-nav-stats" aria-label="概览">
-              <div className="ib-butler-bstats-tiles">
-                <button type="button" className="ib-butler-bstat" title="所有需求里等您做的事（含待批的审批）" onClick={() => setSection('waiting')}>
-                  <b>{bstats?.waiting ?? '—'}</b><span>需要你</span>
-                </button>
-                <button type="button" className="ib-butler-bstat" title="Agent 会话正在做的事" onClick={() => openLedgerOf(null)}>
-                  <b>{bstats?.running ?? '—'}</b><span>在跑</span>
-                </button>
-                <button type="button" className="ib-butler-bstat" title="管家的动作等您批准" onClick={() => setSection('approvals')}>
-                  <b>{approvalsPending}</b><span>待批</span>
-                </button>
-              </div>
-              <div className="ib-butler-bstats-list">
-                {(bstats?.rows ?? []).map((row) => (
-                  <button key={row.req} type="button" className="ib-butler-bstat-row" title="打开这份需求的台账" onClick={() => openLedgerOf(row.req)}>
-                    <span className="ib-butler-bstat-top">
-                      <span className="ib-butler-bstat-title">{row.title}</span>
-                      <span className="ib-butler-stagetext">{stageWord(row.stage)}</span>
-                    </span>
-                    <span className="ib-butler-bstat-side">
-                      {(row.deliverables ?? 0) > 0 && row.deliverable_at && (!delivSeen || row.deliverable_at > delivSeen) && <span className="ib-butler-freshdot" title="有新交付物" />}
-                      {row.waiting > 0 && <span className="ib-butler-holdchip">需要你 {row.waiting}</span>}
-                      {(pendingByReq.get(row.req) ?? 0) > 0 && <span className="ib-butler-holdchip">待批 {pendingByReq.get(row.req)}</span>}
-                      {row.running > 0 && <span className="ib-butler-runchip">在跑 {row.running}</span>}
-                    </span>
-                    {row.next_action?.text && <span className="ib-butler-bstat-next">{row.next_action.text}</span>}
-                  </button>
-                ))}
-                <button type="button" className="ib-butler-bstat-more" onClick={() => openLedgerOf(null)}>
-                  查看全部 · 台账
-                </button>
-              </div>
+              <button type="button" className="ib-butler-navbtn" role="tab" aria-selected={section === 'live'} data-on={section === 'live'} onClick={() => setSection(section === 'live' ? 'chat' : 'live')}>
+                <Icon name="play" size={15} />
+                实况
+              </button>
             </div>
             <div className="ib-butler-nav-foot">
               <button
@@ -622,11 +595,11 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                   />
                 </div>
               </div>
-              <aside className="ib-butler-side" data-open={section !== 'chat'} aria-hidden={section === 'chat'} aria-label={section === 'config' ? '配置' : section === 'waiting' ? '等你的事' : section === 'trace' ? '行为' : section === 'ledger' ? '台账' : '审批'}>
+              <aside className="ib-butler-side" data-open={section !== 'chat'} aria-hidden={section === 'chat'} aria-label={section === 'config' ? '配置' : section === 'trace' ? '行为' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '审批'}>
                 <div className="ib-butler-side-inner">
                   <header className="ib-butler-side-head">
                     <div>
-                      {section !== 'trace' && section !== 'ledger' && <span className="ib-butler-side-kicker">{section === 'config' ? 'SETTINGS' : section === 'waiting' ? 'WAITING' : 'APPROVALS'}</span>}
+                      {section !== 'trace' && section !== 'ledger' && section !== 'live' && <span className="ib-butler-side-kicker">{section === 'config' ? 'SETTINGS' : 'APPROVALS'}</span>}
                       {/* 台账详情：返回箭头进大标题（owner 2026-11-28「放 header 大标题前面加个返回箭头」）。 */}
                       {section === 'ledger' && ledgerPick ? (
                         <h2 className="is-back">
@@ -636,7 +609,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                           <span>{ledgerRows.find((row) => row.req === ledgerPick)?.title ?? '台账'}</span>
                         </h2>
                       ) : (
-                        <h2>{section === 'config' ? '配置' : section === 'waiting' ? '等你的事' : section === 'trace' ? '行为' : section === 'ledger' ? '台账' : '待批事项'}</h2>
+                        <h2>{section === 'config' ? '配置' : section === 'trace' ? '行为' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '待批事项'}</h2>
                       )}
                     </div>
                     <div className="ib-butler-side-acts">
@@ -667,15 +640,8 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                         onRefresh={loadApprovals}
                       />
                     )}
-                    {section === 'waiting' && (
-                      <ButlerWaiting
-                        rows={ledgerRows}
-                        approvalsPending={approvalsPending}
-                        onApprovals={() => setSection('approvals')}
-                        onOpenReq={openLedgerOf}
-                      />
-                    )}
                     {section === 'trace' && <ButlerTrace open={section === 'trace'} rows={ledgerRows} />}
+                    {section === 'live' && <LiveDuty rows={ledgerRows} totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }} pendingByReq={pendingByReqRecord} delivSeen={delivSeen} onOpenReq={openLedgerOf} onOpenApprovals={() => setSection('approvals')} />}
                     {section === 'ledger' && (
                       <ButlerLedger
                         open={section === 'ledger'}
@@ -755,15 +721,6 @@ function butlerToolArg(input: Record<string, unknown>): string {
 }
 
 /** 时辰问候：管家开口的第一句。 */
-/** 需求阶段的中文标签（概览行、台账都用；认不出的串原样回退）。 */
-function stageWord(stage: string): string {
-  try {
-    return requirementStageLabel(stage as RequirementStage);
-  } catch {
-    return stage;
-  }
-}
-
 function butlerGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 5) return '夜深了，管家在。';

@@ -272,49 +272,71 @@ export function ButlerAuthSettings({
  * 存管家偏好文件，跨会话生效；改动即存。
  */
 export function ExpectingConfig() {
-  const [, setCfg] = useState<{ idleMinutes: number; cooldownMinutes: number; maxNags: number } | null>(null);
-  const [draft, setDraft] = useState('');
+  const fields = [
+    { key: 'idleMinutes' as const, label: '闲置阈值', hint: '会话闲置超过这么多分钟，管家去催（1–720）' },
+    { key: 'cooldownMinutes' as const, label: '催办冷却', hint: '两次催办的最小间隔分钟（1–720）' },
+    { key: 'maxNags' as const, label: '最多催办', hint: '超过这次数升级给主人（1–10）' },
+    { key: 'everyMinutes' as const, label: '检查间隔', hint: '多久检查一次期望是否达成（1–60）' },
+  ];
+  const [values, setValues] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     void inboxApi.butlerExpectingConfig().then((answer) => {
-      setCfg(answer);
-      setDraft(String(answer.idleMinutes));
+      setValues({
+        idleMinutes: String(answer.idleMinutes),
+        cooldownMinutes: String(answer.cooldownMinutes),
+        maxNags: String(answer.maxNags),
+        everyMinutes: String(answer.everyMinutes),
+      });
     }).catch(() => {});
   }, []);
 
   const save = () => {
-    const minutes = Number.parseInt(draft, 10);
-    if (!Number.isFinite(minutes)) return;
-    void inboxApi.butlerExpectingConfigSave({ idleMinutes: minutes }).then(() => {
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1600);
-    });
+    const num = (k: string, fallback: number) => {
+      const parsed = Number.parseInt(values[k] ?? '', 10);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    };
+    void inboxApi
+      .butlerExpectingConfigSave({
+        idleMinutes: num('idleMinutes', 20),
+        cooldownMinutes: num('cooldownMinutes', 20),
+        maxNags: num('maxNags', 2),
+        everyMinutes: num('everyMinutes', 1),
+      })
+      .then(() => {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1600);
+      });
   };
 
   return (
     <div className="ib-butler-switch" aria-label="催办节奏">
       <div className="ib-butler-switch-head">
         <b>催办节奏</b>
-        <span>Agent 闲置多久算卡住</span>
+        <span>期望未达定时器的四档阈值</span>
       </div>
-      <div className="ib-butler-switch-row">
-        <span className="ib-butler-switch-name">
-          闲置阈值
-          <small>会话闲置超过这么多分钟，管家去催（1–720）</small>
-        </span>
-        <div className="ib-blp-pacing">
-          <input
-            type="number"
-            min={1}
-            max={720}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            aria-label="闲置分钟数"
-          />
-          <span>分钟</span>
-          <button type="button" onClick={save} disabled={saved}>{saved ? '已保存' : '保存'}</button>
+      {fields.map(({ key, label, hint }) => (
+        <div key={key} className="ib-butler-switch-row">
+          <span className="ib-butler-switch-name">
+            {label}
+            <small>{hint}</small>
+          </span>
+          <div className="ib-blp-pacing">
+            <input
+              type="number"
+              value={values[key] ?? ''}
+              onChange={(event) => setValues((current) => ({ ...current, [key]: event.target.value }))}
+              aria-label={label}
+            />
+            <span>分钟</span>
+          </div>
         </div>
+      ))}
+      <div className="ib-butler-switch-row">
+        <button type="button" className="ib-blp-pacing-save" onClick={save} disabled={saved}>
+          {saved ? '已保存' : '保存节奏'}
+        </button>
       </div>
     </div>
   );

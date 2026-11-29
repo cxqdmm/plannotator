@@ -168,3 +168,43 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-blp-pacing span { font-size: 11px; color: var(--muted-foreground); }
 .ib-blp-pacing button { border: 0; border-radius: 8px; background: color-mix(in oklch, var(--foreground) 6%, transparent); color: var(--foreground); font: inherit; font-size: 11.5px; font-weight: 550; padding: 5px 11px; cursor: pointer; }
 .ib-blp-pacing button:hover { background: color-mix(in oklch, var(--foreground) 10%, transparent); }
+
+.ib-blp-pacing-save { border: 0; border-radius: 8px; background: var(--accent, #3B6EF6); color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; padding: 6px 14px; cursor: pointer; }
+.ib-blp-pacing-save:hover { filter: brightness(1.06); }
+.ib-blp-pacing-save:disabled { opacity: 0.6; }
+
+/* ── 实况面板 · 值班单（owner 2026-11-29 选型拍板 A）：一块单据、一需求一行——
+   状态灯 + 标题·阶段 + 徽语 + 右侧等宽倒计时；动作悬停浮现；顶部三数细条。
+   （旧实况卡样式与三方案原型已随选型移除。） */
+.ib-butler-live { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.ib-butler-live-sum { display: flex; gap: 14px; align-items: baseline; padding: 2px 2px 0; font-size: 11px; color: var(--muted-foreground); }
+.ib-butler-live-sum-num b { font-size: 13px; font-weight: 700; color: var(--foreground); font-variant-numeric: tabular-nums; margin-left: 2px; }
+.ib-butler-live-sum-num.as-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 11px; color: var(--muted-foreground); cursor: pointer; }
+.ib-butler-live-sum-num.as-btn:hover b { color: var(--primary, #3B6EF6); }
+.ib-butler-live-sheet { border: 1px solid var(--ib-hair, var(--border)); border-radius: 12px; background: color-mix(in oklch, var(--foreground) 2.5%, transparent); overflow: hidden; }
+.ib-butler-live-line { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-top: 1px solid var(--ib-hair, var(--border)); position: relative; }
+.ib-butler-live-line:first-child { border-top: none; }
+.ib-butler-live-line:hover { background: color-mix(in oklch, var(--foreground) 4%, transparent); }
+.ib-butler-live-line[data-state="stall"] { box-shadow: inset 2px 0 0 var(--warning, #C98A26); }
+.ib-butler-live-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: color-mix(in oklch, var(--foreground) 22%, transparent); }
+.ib-butler-live-line[data-state="busy"] .ib-butler-live-dot { background: var(--success, #1E8E5C); animation: ib-butler-live-breath 1.6s ease-in-out infinite; }
+.ib-butler-live-line[data-state="idle"] .ib-butler-live-dot { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--foreground) 35%, transparent); }
+.ib-butler-live-line[data-state="stall"] .ib-butler-live-dot { background: var(--warning, #C98A26); box-shadow: 0 0 0 3px color-mix(in oklab, var(--warning, #C98A26) 22%, transparent); }
+@keyframes ib-butler-live-breath { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+.ib-butler-live-line-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+.ib-butler-live-line-title { min-width: 0; font-size: 12px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-butler-live-line-stage { flex: none; font-size: 10px; color: var(--muted-foreground); }
+.ib-butler-live-tag { flex: none; padding: 0 7px; border-radius: 999px; font-size: 9.5px; font-weight: 650; line-height: 16px; }
+.ib-butler-live-tag.fresh { background: color-mix(in oklab, var(--success, #1E8E5C) 13%, transparent); color: var(--success, #1E8E5C); }
+.ib-butler-live-tag.warn { background: color-mix(in oklab, var(--warning, #C98A26) 15%, transparent); color: var(--warning, #C98A26); }
+.ib-butler-live-tag.as-btn { border: 0; font: inherit; font-size: 9.5px; font-weight: 650; line-height: 16px; padding: 0 7px; border-radius: 999px; cursor: pointer; }
+.ib-butler-live-line-cd { flex: none; }
+.ib-butler-live-line-cd-v { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; color: color-mix(in oklch, var(--foreground) 78%, transparent); }
+.ib-butler-live-line-cd-v.busy { color: var(--success, #1E8E5C); font-family: inherit; font-size: 10.5px; }
+.ib-butler-live-line-cd-v.due { color: var(--warning, #C98A26); }
+.ib-butler-live-line-cd-v.cool { color: color-mix(in oklch, var(--foreground) 55%, transparent); font-weight: 550; }
+.ib-butler-live-line-cd-v.off { color: color-mix(in oklch, var(--foreground) 45%, transparent); font-weight: 550; }
+.ib-butler-live-line-acts { flex: none; display: none; gap: 5px; }
+.ib-butler-live-line:hover .ib-butler-live-line-acts, .ib-butler-live-line:focus-within .ib-butler-live-line-acts { display: inline-flex; }
+.ib-butler-live-act { border: 1px solid var(--ib-hair, var(--border)); border-radius: 7px; background: none; font: inherit; font-size: 10.5px; font-weight: 550; color: color-mix(in oklch, var(--foreground) 72%, transparent); padding: 2px 9px; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
+.ib-butler-live-act:hover { color: var(--primary, #3B6EF6); border-color: color-mix(in oklch, var(--primary, #3B6EF6) 45%, transparent); }

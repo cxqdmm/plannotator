@@ -18,6 +18,7 @@ import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { DELIVERABLE_KIND_LABELS, requirementStageLabel } from '@plannotator/core/requirements-types';
 import type { RequirementStage } from '@plannotator/core/requirements-types';
 import { inboxApi, type InboxButlerLedgerRow, type InboxDeliverableRef } from '../api';
+import { annotateDeliverable } from '../requirements/api';
 import { Icon } from '../icons';
 
 function stageWord(stage: string): string {
@@ -236,7 +237,7 @@ export function ButlerLedger({
           <div className="ib-butler-ap-empty">正在读台账…</div>
         ) : detail ? (
           <>
-            <DeliverablesBlock deliverables={detail.deliverables} />
+            <DeliverablesBlock deliverables={detail.deliverables} requirement={detail.row.req} />
             <div className="ib-butler-led-tabs" role="tablist" aria-label="台账分节">
               <button type="button" role="tab" aria-selected={tab === '__all'} data-on={tab === '__all'} onClick={() => setTab('__all')}>全部</button>
               {sections.map((section) => (
@@ -297,18 +298,31 @@ export function ButlerLedger({
 }
 
 /** 交付物区块（owner 2026-11-28）：工坊交付物同源直达。点条目系统默认程序打开，「显示」回资源管理器定位。 */
-function DeliverablesBlock({ deliverables }: { deliverables: InboxDeliverableRef[] }) {
+function DeliverablesBlock({ deliverables, requirement }: { deliverables: InboxDeliverableRef[]; requirement: string }) {
+  const [notice, setNotice] = useState<string | null>(null);
   if (deliverables.length === 0) {
     return (
       <div className="ib-butler-dlv is-empty">还没有交付物——执行会话交付后会出现在这里。</div>
     );
   }
+  const review = (entry: InboxDeliverableRef) => {
+    // 单弹窗原则：annotate 子进程不自开浏览器，窗口负责打开返回的评审页地址（工坊同款）。
+    void annotateDeliverable(requirement, entry.id).then((outcome) => {
+      if (!outcome.ok) { setNotice(`审阅没能打开：${outcome.error ?? '未知原因'}`); return; }
+      if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
+    }).catch((cause: unknown) => setNotice(cause instanceof Error ? cause.message : String(cause)));
+  };
+
   const open = (entry: InboxDeliverableRef, reveal: boolean) => {
-    void inboxApi.butlerOpen(entry.ref, reveal).catch(() => {});
+    void inboxApi
+      .butlerOpen(entry.ref, reveal, requirement)
+      .then((answer) => { if (answer.error) setNotice(answer.error); })
+      .catch((cause: unknown) => setNotice(cause instanceof Error ? cause.message : String(cause)));
   };
   return (
     <div className="ib-butler-dlv">
       <div className="ib-butler-dlv-hh">交付物 · {deliverables.length} 件</div>
+      {notice && <p className="ib-butler-ap-error" role="alert">{notice}</p>}
       <div className="ib-butler-dlv-list">
         {deliverables.map((entry) => (
           <div key={entry.id} className="ib-butler-dlv-row">
@@ -320,6 +334,11 @@ function DeliverablesBlock({ deliverables }: { deliverables: InboxDeliverableRef
             </span>
             <span className="ib-butler-dlv-when">{timeWord(entry.created_at)}</span>
             <span className="ib-butler-dlv-acts">
+              {(entry.kind === "design-doc" || entry.kind === "checklist") && (
+                <button type="button" className="ib-butler-dlv-review" title="去审阅：在评审页批注并裁决" onClick={() => review(entry)}>
+                  审阅
+                </button>
+              )}
               {!/^https?:\/\//i.test(entry.ref) && (
                 <button type="button" className="ib-butler-dlv-act" title="在文件夹中显示" onClick={() => open(entry, true)}>
                   <Icon name="folder" size={12} />

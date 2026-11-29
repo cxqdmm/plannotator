@@ -2328,13 +2328,15 @@ export const inboxApi = {
   butlerLedgerOf: (req: string) =>
     get<{ ledger: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[] }>(inboxUrl(`/butler/ledger/${encodeURIComponent(req)}`)),
   /** 交付物直达：系统默认程序打开一个交付物（reveal: 回资源管理器定位）。 */
-  butlerOpen: (ref: string, reveal?: boolean) => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/open'), { ref, ...(reveal ? { reveal: true } : {}) }),
+  butlerOpen: (ref: string, reveal?: boolean, requirement?: string) => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/open'), { ref, ...(reveal ? { reveal: true } : {}), ...(requirement ? { requirement } : {}) }),
   /** 管家行为 trace：事件入账、唤醒处置、开口、动作与结果、熔断自愈（14 天/2000 条）。 */
   butlerTrace: () => get<{ entries: InboxButlerTraceEntry[] }>(inboxUrl('/butler/trace')),
   /** 期望未达定时器的节奏（分钟）：闲置阈值 / 冷却 / 最多催几次。 */
-  butlerExpectingConfig: () => get<{ idleMinutes: number; cooldownMinutes: number; maxNags: number }>(inboxUrl('/butler/expecting-config')),
-  butlerExpectingConfigSave: (config: { idleMinutes: number; cooldownMinutes?: number; maxNags?: number }) =>
+  butlerExpectingConfig: () => get<{ idleMinutes: number; cooldownMinutes: number; maxNags: number; everyMinutes: number }>(inboxUrl('/butler/expecting-config')),
+  butlerExpectingConfigSave: (config: { idleMinutes: number; cooldownMinutes?: number; maxNags?: number; everyMinutes?: number }) =>
     post<{ ok: boolean; error?: string }>(inboxUrl('/butler/expecting-config'), config),
+  /** 动作通道直通（POST /butler/act）：实况面板的「现在就催」等场景。 */
+  butlerAct: (body: Record<string, unknown>) => post<Record<string, unknown>>(inboxUrl('/butler/act'), body),
   /** The Inbox's projects (id / name / root), for the requirement card's project picker. */
   projectsList: () => get<{ projects: { id: string; name: string; root: string }[] }>(inboxUrl('/projects')),
   /**
@@ -2409,6 +2411,10 @@ export interface InboxButlerLedgerRow {
   waiting_items?: string[];
   /** 在跑＝实时：名下活着且正在出活（busy !== false）的会话数，读取时计算（不依赖事件落账）。 */
   running: number;
+  /** 实况（owner 2026-11-29）：名下活会话数、是否在出活、闲置时长（null=刚起没报过状态）。 */
+  live?: { sessions: number; working: boolean; idleMs: number | null };
+  /** 期望未达状态（spec 管家工作流 §4）：等什么、已催几次、上次时刻、是否升级。 */
+  expecting?: { count: number; lastNagAtMs: number | null; stalled: boolean } | null;
   /** 交付物（工坊同源）：计数 + 最新一笔时间（「新」标记与台账按钮徽标用）。 */
   deliverables?: number;
   deliverable_at?: string | null;
@@ -2429,7 +2435,7 @@ export interface InboxButlerTraceEntry {
 
 export interface InboxDeliverableRef {
   id: string;
-  kind: 'design-doc' | 'test-report' | 'link' | 'file';
+  kind: 'design-doc' | 'test-report' | 'checklist' | 'link' | 'file';
   ref: string;
   title?: string;
   by?: string | null;
