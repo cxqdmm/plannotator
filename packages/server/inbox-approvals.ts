@@ -23,7 +23,7 @@ import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionM
 import { butlerAuto, setButlerAuto } from "./inbox-butler-preferences";
 import type { ButlerEvent } from "./inbox-butler-events";
 
-export type InboxApprovalAction = "create-requirement" | "launch-session" | "archive-requirement" | "stop-session";
+export type InboxApprovalAction = "create-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage";
 export type InboxApprovalStatus = "pending" | "approved" | "denied" | "failed";
 
 /** What the executor answers; only this reaches the approval record and the window. */

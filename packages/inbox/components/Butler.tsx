@@ -151,7 +151,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
     }
   };
 
-  const setApprovalMode = async (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session', mode: 'ask' | 'auto') => {
+  const setApprovalMode = async (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage', mode: 'ask' | 'auto') => {
     setApprovalsError(null);
     try {
       await inboxApi.butlerApprovalSettings(action, mode);

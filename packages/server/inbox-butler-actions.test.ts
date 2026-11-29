@@ -338,4 +338,30 @@ describe("the endpoint and its files", () => {
     const response = await api.route(new Request("http://127.0.0.1:53998/api/inbox/butler/brief"), new URL("http://127.0.0.1:53998/api/inbox/butler/brief"));
     expect(response).toBeNull();
   });
+});
+
+describe("set-stage（owner 2026-11-29 spec 管家工作流：checklist 批准后的机械推进）", () => {
+  test("推进阶段并落审计行；坏阶段被拒；幂等键重放", async () => {
+    const api = actions();
+    const made = await act(api, { action: "create-requirement", title: "工坊编排", notes: "背景：x", idempotency_key: "k-c" });
+    const id = (made.data.requirement as { id: string }).id;
+
+    const moved = await act(api, { action: "set-stage", requirement: id, stage: "done", idempotency_key: "k-s1" });
+    expect(moved.status).toBe(200);
+    expect(routes.store.get(id)!.requirement.stage).toBe("done");
+    expect(sayNotes(id).some((note) => note.startsWith("管家:") && note.includes("已完成"))).toBe(true);
+
+    const replay = await act(api, { action: "set-stage", requirement: id, stage: "done", idempotency_key: "k-s1" });
+    expect(replay.data.replayed).toBe(true);
+
+    const bad = await act(api, { action: "set-stage", requirement: id, stage: "神阶段", idempotency_key: "k-s2" });
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    expect(bad.data.code).toBe("validation_error");
+  });
+
+  test("不存在的需求：requirement_not_found", async () => {
+    const api = actions();
+    const miss = await act(api, { action: "set-stage", requirement: "req_none", stage: "done", idempotency_key: "k-s3" });
+    expect(miss.data.code).toBe("requirement_not_found");
+  });
 });

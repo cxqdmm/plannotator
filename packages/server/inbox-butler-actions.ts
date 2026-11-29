@@ -36,7 +36,7 @@ import { butlerTraceOf } from "./inbox-butler-trace";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ulid } from "@plannotator/core/inbox-types";
-import { isRequirementPriority, type Requirement, type RequirementContext, type RequirementPriority, type RequirementProject } from "@plannotator/core/requirements-types";
+import { isRequirementPriority, isRequirementStage, requirementStageLabel, type Requirement, type RequirementContext, type RequirementPriority, type RequirementProject, type RequirementStage } from "@plannotator/core/requirements-types";
 import { missingRequirementCardSections, renderRequirementCard } from "@plannotator/core/requirement-card";
 import { INBOX_CROSS_SITE_BODY, isCrossSiteRequest } from "./inbox-cross-site";
 import type { ButlerEvent } from "./inbox-butler-events";
@@ -45,7 +45,7 @@ import { RequirementStoreError, type RequirementStore } from "./requirements";
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
-export type ButlerActionName = "create-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind";
+export type ButlerActionName = "create-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage";
 
 export interface ButlerActionLaunchInput {
   agent: string;
@@ -75,7 +75,7 @@ export interface ButlerActionStopInput {
 
 /** What an action answers. `ok: false` is always safe to repeat to the owner. */
 export type ButlerActionOutcome =
-  | { ok: true; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean }
+  | { ok: true; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean }
   | { ok: false; code: string; error: string; status?: number };
 
 /**
@@ -98,7 +98,7 @@ export interface ButlerApprovalGate {
     result: { ok: boolean; requirement_id?: string; thread_id?: string; message_id?: string; session?: string; warnings?: string[]; error?: string; code?: string } | null;
   } | null;
   request(input: {
-    action: "create-requirement" | "launch-session" | "archive-requirement" | "stop-session";
+    action: "create-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage";
     title: string;
     summary: string;
     detail: Record<string, unknown>;
@@ -147,7 +147,7 @@ export interface ButlerActions {
   execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome>;
 }
 
-const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind"];
+const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage"];
 const ACTION_RESULTS_KEEP = 200;
 
 interface ActionResultsFile {
@@ -618,6 +618,37 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     return result;
   };
 
+  /**
+   * set-stage（owner 2026-11-29 spec 管家工作流 §8）：checklist 裁决批准后，管家做的机械阶段推进——
+   * 裁决是人的行为，这里只执行；审计行照写。默认"直接允许"，主人可改回每次审批。
+   */
+  const prepareSetStage = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    const requirement = text(body.requirement, "requirement", 100);
+    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
+    const stage = text(body.stage, "stage", 30);
+    if ("error" in stage) return { error: failure("validation_error", stage.error, 422) };
+    if (!isRequirementStage(stage.value)) return { error: failure("validation_error", `stage: ${stage.value} 不是已知阶段。`, 422) };
+    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
+    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
+    const payload = { requirement: requirement.value, stage: stage.value, idempotency_key: key };
+    return {
+      title: `推进阶段：${record.title}`,
+      summary: `把《${record.title}》推进到 ${requirementStageLabel(stage.value)}`,
+      detail: { requirement: requirement.value, stage: stage.value },
+      payload,
+    };
+  };
+
+  const executeSetStage = async (payload: { requirement: string; stage: string; idempotency_key: string }, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    const record = deps.requirements.get(payload.requirement)?.requirement ?? null;
+    if (!record) return failure("requirement_not_found", `没有需求 ${payload.requirement}。`, 404);
+    const moved = deps.requirements.patch(payload.requirement, { stage: payload.stage as Requirement["stage"] });
+    audit(payload.requirement, `推进到${requirementStageLabel(payload.stage as RequirementStage)}`, null, meta.eventId ?? null);
+    const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, stage: moved.stage ?? payload.stage };
+    remember(meta.idempotencyKey ?? payload.idempotency_key, "set-stage", result);
+    return result;
+  };
+
   const tellSession = async (body: Record<string, unknown>, key: string, eventId: string | null): Promise<ButlerActionOutcome> => {
     const requirement = text(body.requirement, "requirement", 100);
     if ("error" in requirement) return failure("validation_error", requirement.error, 422);
@@ -753,6 +784,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (action === "create-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeCreate(payload as unknown as CardPayload, meta));
     if (action === "launch-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeLaunch(payload as unknown as LaunchPayload, meta));
     if (action === "archive-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeArchive(payload as unknown as ArchivePayload, meta));
+    if (action === "set-stage") return await traceAction(action, payload, meta.eventId ?? null, () => executeSetStage(payload as unknown as { requirement: string; stage: string; idempotency_key: string }, meta));
     if (action === "stop-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeStop(payload as unknown as StopPayload, meta));
     return failure("unsupported", `审批执行暂不支持 ${action}。`, 400);
   };
@@ -799,8 +831,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       }
 
       const name = action as ButlerActionName;
-      if (name === "create-requirement" || name === "launch-session" || name === "archive-requirement" || name === "stop-session") {
-        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "archive-requirement" ? prepareArchive(body, key, event) : prepareStop(body, key, event);
+      if (name === "create-requirement" || name === "launch-session" || name === "archive-requirement" || name === "stop-session" || name === "set-stage") {
+        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "archive-requirement" ? prepareArchive(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : prepareStop(body, key, event);
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
         if (deps.approvals) {
           const existing = deps.approvals.byKey(key);

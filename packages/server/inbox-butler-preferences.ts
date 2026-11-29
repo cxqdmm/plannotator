@@ -62,7 +62,11 @@ export function butlerAuto(dir: string, action: string): boolean {
   const preferences = readButlerPreferences(dir);
   // An M2 one-time L3 grant reads as "直接允许" in the Phase 2 switch, so an owner who
   // already said yes is not asked again.
-  return preferences.auto[action] === true || Object.hasOwn(preferences.l3, action);
+  if (preferences.auto[action] !== undefined) return preferences.auto[action] === true;
+  if (Object.hasOwn(preferences.l3, action)) return true;
+  // set-stage（owner 2026-11-29 spec 管家工作流 §8）：裁决批准后的机械推进，默认直接允许——主人可关。
+  if (action === "set-stage") return true;
+  return false;
 }
 
 /** Set one action's switch; returns the updated preferences (also when the write failed — callers can read again). */
