@@ -73,9 +73,9 @@ export interface ButlerEvent {
   source?: string;
   /** Idempotency key: the same fact arriving twice is handled once. */
   dedupe: string;
-  /** 期望未达催办（requirement.expecting）携带：种类 / 第几次 / 是否升级（stalled）。 */
-  nag?: { kind: string; no: number; stalled: boolean };
-  /** requirement.delivered 携带的交付物种类（规则表重置催办状态用）。 */
+  /** 期望未达催办（requirement.expecting）携带：第几次 / 是否升级（stalled）。v2 已不带种类。 */
+  nag?: { no: number; stalled: boolean };
+  /** requirement.delivered 携带的交付物种类（留痕用；v2 催办重置不看它——任何交付都清零）。 */
   expectKind?: string;
   level: "record" | "notify" | "act";
 }
@@ -111,8 +111,9 @@ export interface ButlerLedger {
   cursor: { lastEventId: string | null };
   /** Dedupe keys this ledger has handled (the projection's own idempotency). */
   handled: string[];
-  /** 期望未达的催办状态（owner 2026-11-29 spec 管家工作流）：按期望交付物种类记账——
-   *  第几次、上次催办时刻（ms）、stalled 是否已升级。交付物到达即重置（删条目）。 */
+  /** 期望未达的催办状态（owner 2026-11-29 spec 管家工作流；v2 会话驱动，统一记
+   *  在 `sessions` 键下）：第几次、上次催办时刻（ms）、stalled 是否已升级。
+   *  交付物到达即整账清零（新一轮），归档/删除则不再问。 */
   nags?: Record<string, { count: number; lastNagAt: number; stalled: boolean }>;
   updated_at: string;
 }
@@ -320,31 +321,27 @@ function firstLine(text: string): string {
  * 管家只好让主人自己去线程里看）。摘要进 trace、台账进展和唤醒 digest，是管家
  * 转述的唯一依据，必须完整；汇报低频，全量进 prompt 的代价可以接受。
  */
-/* ── 期望未达定时器（owner 2026-11-29 spec 管家工作流 §4）──────────────────────
- * 阶段声明期望（wants），定时器把"期望未达"变成事件，管家按提示词决定催或上报。
- * 判定是纯函数：输入需求快照 × 会话闲置 × 催办状态 × 时钟，产出事件或 null；
- * 它永不直接碰会话。去重键 = 需求×种类×第几次，重启后天然去重。 */
+/* ── 期望未达定时器（owner 2026-11-29 spec 管家工作流 §4；v2 会话驱动重构）─────
+ * v2：判定不再看阶段期望——名下有活会话就监控，会话全部闲置超阈值才算真卡住。
+ * 定时器把"卡住"变成事件，管家按提示词决定催或上报。判定是纯函数：输入需求 ×
+ * 会话聚合 × 催办状态 × 时钟，产出事件或 null；它永不直接碰会话。
+ * 去重键 = 需求×第几次，重启后天然去重。 */
 
-/** 阶段 → 期望的交付物种类（design/design-review 等 spec；qa 等验收清单）。 */
-const EXPECTED_KIND_BY_STAGE: Readonly<Record<string, string>> = {
-  design: "design-doc",
-  "design-review": "design-doc",
-  qa: "checklist",
-};
+/** v2 台账催办状态的记账键（不再按交付物种类分账——催的是"会话卡住"这件事）。 */
+const EXPECTING_NAG_KEY = "sessions";
 
-/** 阈值常量（spec Further Notes：先这么定，跑两周再调）。 */
-export const EXPECTING_IDLE_MS = 20 * 60_000;
-export const EXPECTING_COOLDOWN_MS = 20 * 60_000;
+/** 阈值常量（spec Further Notes：先这么定，跑两周再调）。
+ *  ⚠ 验证期临时值（owner 2026-11-29「闲置 1 分钟就去催办」）：闲置 1 分钟 / 冷却 1 分钟，
+ *  便于观察催办全流程；验证完成后改回 20 分钟，或走 expecting-config 按需设置。 */
+export const EXPECTING_IDLE_MS = 60_000;
+export const EXPECTING_COOLDOWN_MS = 60_000;
 export const EXPECTING_MAX_NAGS = 2;
 
 export interface ExpectingInput {
   req: string;
   title: string;
-  stage: string;
-  /** 该需求名下是否已有某类交付物。 */
-  hasKind: (kind: string) => boolean;
-  /** 名下最新会话的闲置时长（ms）；null = 没有会话（无从催起）。 */
-  session: { idleMs: number | null } | null;
+  /** 名下活会话状态：working=有会话在出活（不催）；idleMs=最短闲置时长。 */
+  session: { working: boolean; idleMs: number | null; sessions: number } | null;
   /** 台账里的催办状态（count / lastNagAt(ms) / stalled）。 */
   nags: { count: number; lastNagAt: number; stalled: boolean };
   now: number;
@@ -352,48 +349,41 @@ export interface ExpectingInput {
   thresholds?: { idleMs?: number; cooldownMs?: number; maxNags?: number };
 }
 
-/** 判定一次：该不该为这条需求发「期望未达」。纯函数，不发指令。 */
+/**
+ * 判定一次：该不该为这条需求发「期望未达」。纯函数，不发指令。
+ * v2（owner 2026-11-29「只要还在干活就监控，就得催」）：判定改为**会话工作驱动**——
+ * 阶段/交付物种类门整个退役；名下有活会话且全部闲置超阈值才算真卡住（任一会话在
+ * 出活 = 需求在推进）。
+ */
 export function expectingEventOf(input: ExpectingInput): ButlerEvent | null {
-  const kind = EXPECTED_KIND_BY_STAGE[input.stage];
-  if (!kind) return null;
-  if (input.hasKind(kind)) return null;
-  const idleMs = input.thresholds?.idleMs ?? EXPECTING_IDLE_MS;
+  const session = input.session;
+  if (!session || session.sessions === 0) return null;
+  if (session.working) return null;
+  const idleLimit = input.thresholds?.idleMs ?? EXPECTING_IDLE_MS;
+  if ((session.idleMs ?? 0) < idleLimit) return null; // 闲置还没到阈值：不算卡住
   const cooldownMs = input.thresholds?.cooldownMs ?? EXPECTING_COOLDOWN_MS;
   const maxNags = input.thresholds?.maxNags ?? EXPECTING_MAX_NAGS;
-  if (!input.session || input.session.idleMs === null) return null;
-  if (input.session.idleMs < idleMs) return null;
   if (input.nags.stalled) return null;
   const lastNagAt = input.nags.lastNagAt || 0;
   if (input.nags.count > 0 && input.now - lastNagAt < cooldownMs) return null;
   const stalled = input.nags.count >= maxNags;
   const no = input.nags.count + 1;
-  const label = requirementStageWants(input.stage) ?? "材料";
-  const idleMin = Math.round(input.session.idleMs / 60_000);
+  const idleMin = Math.round((session.idleMs ?? 0) / 60_000);
   const summary = stalled
-    ? `《${input.title}》等${label}已超两轮催办（会话闲置 ${idleMin} 分钟），可能卡住了——请您过目`
-    : `《${input.title}》还在等${label}（会话已闲置 ${idleMin} 分钟）`;
+    ? `《${input.title}》的会话已闲置 ${idleMin} 分钟且两轮催办无果，可能卡住了——请您过目`
+    : `《${input.title}》的会话已闲置 ${idleMin} 分钟`;
   return {
-    id: `be_exp_${input.req}_${kind}_${no}${stalled ? "_stalled" : ""}`,
+    id: `be_exp_${input.req}_${no}${stalled ? "_stalled" : ""}`,
     at: new Date(input.now).toISOString(),
     domain: "requirement",
     kind: "requirement.expecting",
     subject: { requirement: input.req },
     actor: "system",
     summary,
-    dedupe: `expecting:${input.req}:${kind}:${no}${stalled ? ":stalled" : ""}`,
+    dedupe: `expecting:${input.req}:${no}${stalled ? ":stalled" : ""}`,
     level: "notify",
-    nag: { kind, no, stalled },
+    nag: { no, stalled },
   };
-}
-
-/** 阶段表里 wants 的显示文案（给人看的"等什么"）。 */
-function requirementStageWants(stage: string): string | null {
-  return REQUIREMENT_STAGES.find((entry) => entry.id === stage)?.wants ?? null;
-}
-
-/** 阶段 → 期望种类（checkExpecting 取台账催办状态用；与 EXPECTED_KIND_BY_STAGE 同源）。 */
-function expectedKindOfStage(stage: string): string | null {
-  return EXPECTED_KIND_BY_STAGE[stage] ?? null;
 }
 
 export function agentReportBrief(text: string): string {
@@ -652,14 +642,14 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
     case "requirement.delivered":
       addTodo(ledger.todos.on_person, `审阅：${event.summary.replace(/^交付/, "").replace(/，等主人裁决$/, "")}`);
       addTodo(ledger.todos.on_butler, "盯着这份交付物的裁决；30 分钟没动静就提醒一次");
-      // 期望未达的催办状态重置（spec §4）：等的东西到了，就从下一轮重新数。
-      if (event.expectKind) delete ledger.nags?.[event.expectKind];
+      // 交付物到达（收敛出口之一，v2）：新一轮——催办状态整个清零。
+      ledger.nags = {};
       break;
     case "requirement.expecting":
       // 定时器产出的期望未达：把第几次/时间记进台账（纯状态的转移，动作在管家提示词里）。
       if (event.nag) {
         ledger.nags ??= {};
-        ledger.nags[event.nag.kind] = { count: event.nag.no, lastNagAt: Date.parse(event.at) || 0, stalled: event.nag.stalled };
+        ledger.nags[EXPECTING_NAG_KEY] = { count: event.nag.no, lastNagAt: Date.parse(event.at) || 0, stalled: event.nag.stalled };
       }
       break;
     case "requirement.verdict":
@@ -1062,37 +1052,44 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
 
   /** 期望未达检查（spec §4 薄壳）：需求快照 × 名下最新会话闲置 × 台账催办状态 → 纯函数 → ingest。
    *  阈值来自偏好文件（owner 2026-11-29「闲置 20 分钟要做成配置」），缺省用代码常量。 */
+  let lastExpectingCheckAt = 0;
   const checkExpecting = () => {
     const live = options.sessions?.() ?? [];
     const prefs = readButlerPreferences(dir).expecting ?? {};
+    const everyMs = (prefs.everyMinutes ?? 1) * 60_000;
+    const at0 = now();
+    if (at0 - lastExpectingCheckAt < everyMs) return; // 检查周期可配置：心跳固定 60s，节奏按偏好
+    lastExpectingCheckAt = at0;
     const thresholds = {
       idleMs: (prefs.idleMinutes ?? EXPECTING_IDLE_MS / 60_000) * 60_000,
       cooldownMs: (prefs.cooldownMinutes ?? EXPECTING_COOLDOWN_MS / 60_000) * 60_000,
       maxNags: prefs.maxNags ?? EXPECTING_MAX_NAGS,
     };
-    // 需求 → 名下最新会话的闲置时长（取闲置最短的那个 = 最近还动过的）。
-    const idleByReq = new Map<string, number | null>();
+    // v2 会话驱动（owner 2026-11-29「只要还在干活就监控，就得催」）：需求 → 名下活会话
+    // 聚合 {sessions, working, idleMs}——working=任一会话在出活（busy !== false，不催）；
+    // idleMs=非 busy 会话的最短闲置（busy / 刚起未报状态的不计入，无 = null）。
+    const aggByReq = new Map<string, { sessions: number; working: boolean; idleMs: number | null }>();
     for (const session of live) {
       const thread = options.inbox?.threadOfSession?.(session.session) ?? null;
       const req = thread ? requirementOfThread(thread) : null;
       if (!req) continue;
-      const idle = typeof session.idleSince === "number" ? Math.max(0, now() - session.idleSince) : null;
-      const known = idleByReq.get(req);
-      if (known === undefined || idle === null || (known !== null && idle < known)) idleByReq.set(req, idle);
+      const entry = aggByReq.get(req) ?? { sessions: 0, working: false, idleMs: null as number | null };
+      entry.sessions += 1;
+      if (session.busy !== false) entry.working = true;
+      else if (typeof session.idleSince === "number") {
+        const idle = Math.max(0, now() - session.idleSince);
+        entry.idleMs = entry.idleMs === null ? idle : Math.min(entry.idleMs, idle);
+      }
+      aggByReq.set(req, entry);
     }
     const at = now();
     for (const ledger of ledgers.values()) {
       if (ledger.archived || ledger.tombstone) continue;
-      const idleMs = idleByReq.get(ledger.req) ?? null;
-      const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
-      const kinds = new Set<string>((record?.deliverables ?? []).map((entry) => entry.kind as string));
       const event = expectingEventOf({
         req: ledger.req,
         title: ledger.title,
-        stage: ledger.stage,
-        hasKind: (kind) => kinds.has(kind),
-        session: { idleMs },
-        nags: ledger.nags?.[expectedKindOfStage(ledger.stage) ?? ""] ?? { count: 0, lastNagAt: 0, stalled: false },
+        session: aggByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null },
+        nags: ledger.nags?.[EXPECTING_NAG_KEY] ?? { count: 0, lastNagAt: 0, stalled: false },
         now: at,
         thresholds,
       });
@@ -1177,7 +1174,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     // 期望未达定时器（owner 2026-11-29 spec 管家工作流）：周期把"阶段想要交付物而没等到、
     // 会话又闲置着"变成 requirement.expecting 事件。判定是纯函数（expectingEventOf），
     // 这里只是薄壳：收集输入 → ingest。它永不直接碰会话；催与上报是管家的决定。
-    expectingTimer = setInterval(checkExpecting, options.expectingEveryMs ?? 5 * 60_000);
+    expectingTimer = setInterval(checkExpecting, options.expectingEveryMs ?? 60_000); // 验证期：每分钟查一次
     (expectingTimer as { unref?: () => void }).unref?.();
 
     if (firstAttach) {
@@ -1284,20 +1281,27 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
         // 在跑＝实时（owner 2026-11-29「要的是工作中的状态，像工坊」）：活会话按
         // thread→需求 归属，busy !== false（正在出活）的计入。事件驱动的
         // todos.on_session 仍留着——那是管家自己的清单（brief/等会话节），不再是「在跑」。
-        const liveByReq = new Map<string, number>();
+        const liveByReq = new Map<string, { sessions: number; working: boolean; idleMs: number | null }>();
         for (const live of options.sessions?.() ?? []) {
           const thread = options.inbox?.threadOfSession?.(live.session) ?? null;
           if (!thread) continue;
           const req = requirementOfThread(thread);
           if (!req) continue;
-          if (live.busy === false) continue;
-          liveByReq.set(req, (liveByReq.get(req) ?? 0) + 1);
+          const entry = liveByReq.get(req) ?? { sessions: 0, working: false, idleMs: null as number | null };
+          entry.sessions += 1;
+          const idle = typeof live.idleSince === "number" ? Math.max(0, Date.now() - live.idleSince) : null;
+          if (live.busy !== false) entry.working = true;
+          else if (idle !== null) entry.idleMs = entry.idleMs === null ? idle : Math.min(entry.idleMs, idle);
+          liveByReq.set(req, entry);
         }
+        const nowMs = Date.now();
         return Response.json({
           ledgers: [...ledgers.values()].map((ledger) => {
             syncLedger(ledger);
             const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
             const delivered = record?.deliverables.map((entry) => entry.created_at).sort() ?? [];
+            const live = liveByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null as number | null };
+            const nag = ledger.nags?.[EXPECTING_NAG_KEY];
             return {
               req: ledger.req,
               title: ledger.title,
@@ -1307,11 +1311,18 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
               waiting: ledger.todos.on_person.length,
               // 等你清单（owner 2026-11-28「都不知道什么含义」）：要主人做的事，原文列出。
               waiting_items: ledger.todos.on_person,
-              running: liveByReq.get(ledger.req) ?? 0,
+              running: live.sessions,
+              // 实况（owner 2026-11-29「实时了解工作状态」）：名下活会话数与闲置时长
+              //（working=true = 有会话正在出活，倒计时暂停；idleMs=null = 刚起还没报过状态）。
+              live: { sessions: live.sessions, working: live.working, idleMs: live.idleMs },
+              // 期望未达的催办状态（v2 会话驱动）：已催几次、上次时刻、是否升级。
+              // （倒计时不在服务端算——实况卡按 live.working/idleMs 本地走秒。）
+              expecting: { count: nag?.count ?? 0, lastNagAtMs: nag?.lastNagAt ?? null, stalled: nag?.stalled ?? false },
               // 交付物同源（owner 2026-11-28「台账加产物模块」）：工坊需求记录的交付物，
               // 行上带计数与最新一笔时间（前端「新」标记与台账按钮徽标用）。
               deliverables: record?.deliverables.length ?? 0,
               deliverable_at: delivered.length ? delivered[delivered.length - 1]! : null,
+              nowMs,
             };
           }),
         });
@@ -1333,23 +1344,44 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       // 用系统默认方式打开，「显示」则回资源管理器定位；http(s) 交给系统浏览器。窗口
       // 自己的点击（same-origin），路径只拿来打开，不做别的。
       if (url.pathname === "/api/inbox/butler/open" && req.method === "POST") {
-        const body = await req.json().catch(() => ({})) as { ref?: unknown; reveal?: unknown };
+        const body = await req.json().catch(() => ({})) as { ref?: unknown; reveal?: unknown; requirement?: unknown };
         const ref = typeof body.ref === "string" ? body.ref.trim() : "";
         const reveal = body.reveal === true;
+        const requirement = typeof body.requirement === "string" ? body.requirement : null;
         if (!ref || ref.length > 500) return Response.json({ error: "没有要打开的交付物地址。" }, { status: 422 });
         const isUrl = /^https?:\/\//i.test(ref);
         const isWin = process.platform === "win32";
+        // 相对交付物（agent 在它的项目目录里相对交付，如 SPEC.md）：按归属需求的名下
+        // 活会话工作目录逐个解析，第一个真实存在的胜出；都不存在则报给主人。
+        let target = ref;
+        if (!isUrl && !/^[a-zA-Z]:[\\/]/.test(ref) && !ref.startsWith("/") && requirement) {
+          const tried: string[] = [];
+          for (const live of options.sessions?.() ?? []) {
+            const thread = options.inbox?.threadOfSession?.(live.session) ?? null;
+            if (!thread || requirementOfThread(thread) !== requirement) continue;
+            if (!live.root) continue;
+            const resolved = join(live.root, ref);
+            if (!tried.includes(resolved)) tried.push(resolved);
+            if (existsSync(resolved)) { target = resolved; break; }
+          }
+          if (target === ref && tried.length > 0) {
+            return Response.json({ error: `定位不到交付物文件，试过：${tried.join(" ; ")}` }, { status: 404 });
+          }
+          if (target === ref && tried.length === 0) {
+            return Response.json({ error: "该需求的会话不在线，无法定位相对路径的交付物。" }, { status: 404 });
+          }
+        }
         try {
           if (isUrl) {
-            spawn(isWin ? "cmd.exe" : process.platform === "darwin" ? "open" : "xdg-open", isWin ? ["/c", "start", "", ref] : [ref], { stdio: "ignore", windowsHide: true, detached: true }).unref();
+            spawn(isWin ? "cmd.exe" : process.platform === "darwin" ? "open" : "xdg-open", isWin ? ["/c", "start", "", target] : [target], { stdio: "ignore", windowsHide: true, detached: true }).unref();
           } else if (isWin) {
-            const backslash = ref.replaceAll("/", "\\");
+            const backslash = target.replaceAll("/", "\\");
             if (reveal) spawn("explorer.exe", ["/select,", backslash], { stdio: "ignore", windowsHide: true, detached: true }).unref();
             else spawn("cmd.exe", ["/c", "start", "", backslash], { stdio: "ignore", windowsHide: true, detached: true }).unref();
           } else if (process.platform === "darwin") {
-            spawn("open", reveal ? ["-R", ref] : [ref], { stdio: "ignore", detached: true }).unref();
+            spawn("open", reveal ? ["-R", target] : [target], { stdio: "ignore", detached: true }).unref();
           } else {
-            spawn("xdg-open", [ref], { stdio: "ignore", detached: true }).unref();
+            spawn("xdg-open", [target], { stdio: "ignore", detached: true }).unref();
           }
           return Response.json({ ok: true });
         } catch (error) {
