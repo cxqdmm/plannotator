@@ -95,6 +95,8 @@ export interface InboxApprovals {
   readonly request: (input: InboxApprovalRequest) => InboxApproval;
   /** The approval a key already made (pending or decided), for the action channel's replay. */
   readonly byKey: (key: string) => InboxApproval | null;
+  /** 待审稿刷新：同 key 重发的新 title/summary/detail 覆盖还在等批准的那张；已裁决的返回 false。 */
+  readonly refresh: (key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }) => boolean;
   readonly auto: (action: string) => boolean;
   readonly setAuto: (action: string, on: boolean) => void;
   readonly list: () => { pending: InboxApproval[]; decided: InboxApproval[]; auto: Record<string, boolean> };
@@ -187,6 +189,22 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     const wanted = key.trim();
     if (!wanted) return null;
     return file.approvals.find((entry) => entry.idempotency_key === wanted) ?? null;
+  };
+
+  /** 待审稿的刷新（owner 2026-11-30「主人没批之前管家都可以改」）：同 key 重发时，
+   *  用新准备的 title/summary/detail 覆盖**还在等批准**的那张——审批里看到的永远是
+   *  最新稿。已裁决的（approved/denied）不可变：重放照旧返回原结果。 */
+  const refresh = (key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }): boolean => {
+    const wanted = key.trim();
+    if (!wanted) return false;
+    const entry = file.approvals.find((item) => item.idempotency_key === wanted);
+    if (!entry || entry.status !== "pending") return false;
+    entry.title = patch.title;
+    entry.summary = patch.summary;
+    entry.detail = patch.detail;
+    entry.requested_at = new Date().toISOString();
+    save();
+    return true;
   };
 
   const request = (input: InboxApprovalRequest): InboxApproval => {
@@ -344,6 +362,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
   return {
     request,
     byKey,
+    refresh,
     auto,
     setAuto,
     list,

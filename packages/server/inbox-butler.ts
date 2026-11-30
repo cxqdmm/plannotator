@@ -95,7 +95,13 @@ export function ensureButlerDir(cardsDir?: string): string {
     for (const id of readdirSync(skillsSrc)) {
       const skillDir = join(skillsSrc, id);
       if (!existsSync(join(skillDir, "SKILL.md"))) continue;
-      cpSync(skillDir, join(dir, ".opencode", "skills", id), { recursive: true, force: true });
+      const dest = join(dir, ".opencode", "skills", id);
+      cpSync(skillDir, dest, { recursive: true, force: true });
+      // Windows 编辑器常把 SKILL.md 写成 CRLF：opencode 的 YAML 前言解析认 LF，
+      // CRLF 会让整份技能加载失败（现场 2026-11-30 butler-requirement-card）。
+      // 部署时行尾归一，仓库源不再背这个锅。
+      const md = join(dest, "SKILL.md");
+      writeFileSync(md, readFileSync(md, "utf8").replace(/\r\n/g, "\n"));
     }
   } catch {
     // 白名单写失败不阻断：会话照常能开，只是技能面退回环境默认（下轮启动再试）。

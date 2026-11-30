@@ -537,8 +537,10 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         ? `设计文档「${title}」已批准`
         : `设计文档「${title}」被退回${annotationCount !== null ? `（批注 ${annotationCount} 条）` : ""}`;
       recordEvent(id, "say", { field: "审阅裁决", from: deliverableId, to: decision, note });
-      // 卡片锁（草稿区模式）：送审上锁；裁决退回解锁（管家继续改草稿）；批准保持锁。
-      if (decision === "annotated") record.cardLocked = false;
+      // 卡片锁改为「批准才锁」（owner 2026-11-30「主人没批之前管家都可以改」）：
+      // 批准（approved）= 定稿上锁，草稿不再能悄悄改掉已批的版本；退回（annotated）
+      // 保持解锁，管家照批复改稿重送。送审本身不再上锁（inbox-butler-actions.requestReview）。
+      record.cardLocked = decision === "approved" ? true : false;
       touch(record);
       save([id]);
     },

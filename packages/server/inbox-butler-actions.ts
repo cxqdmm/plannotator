@@ -98,6 +98,8 @@ export interface ButlerApprovalGate {
     status: string;
     result: { ok: boolean; requirement_id?: string; thread_id?: string; message_id?: string; session?: string; warnings?: string[]; error?: string; code?: string } | null;
   } | null;
+  /** 待审稿刷新（owner 2026-11-30「主人没批之前管家都可以改」）：同 key 重发覆盖待审内容。 */
+  refresh?(key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }): boolean;
   request(input: {
     action: "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review";
     title: string;
@@ -788,6 +790,12 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if ("error" in prepared) return { ...prepared.error, action: "request-review", replayed: false } as unknown as ButlerActionOutcome;
     if (!deps.approvals) return failure("approvals_unavailable", "审批通道不可用。", 500);
     const existing = deps.approvals.byKey(String(prepared.payload.idempotency_key ?? key));
+    // 待审稿刷新（owner 2026-11-30）：材料有修订时同 key 重发即覆盖待审内容。
+    if (existing && existing.status === "pending") {
+      const refreshed = deps.approvals.refresh?.(String(prepared.payload.idempotency_key ?? key), { title: prepared.title, summary: prepared.summary, detail: prepared.detail });
+      butlerTraceOf(deps.dir).append({ at: iso(), type: "action", summary: `request-review：重发${refreshed ? "已刷新待审稿" : "未刷新"}`, detail: String(prepared.payload.idempotency_key ?? key), outcome: refreshed ? "pending" : "replayed" });
+      return { ok: false, code: "pending_approval", error: "送审稿已更新为最新版，还在等主人裁决。", action: "request-review", approval_id: existing.id, status: 202, replayed: true } as unknown as ButlerActionOutcome;
+    }
     if (existing) return { ok: false, code: "pending_approval", error: "决策请求已在审批里（重放）。", action: "request-review", approval_id: existing.id, status: 202, replayed: true } as unknown as ButlerActionOutcome;
     const approval = deps.approvals.request({
       action: "request-review",
@@ -798,10 +806,9 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       idempotency_key: String(prepared.payload.idempotency_key),
       event_id: eventId,
     });
-    // 卡片锁（草稿区模式）：送审即锁——主人正在裁决的版本不能被草稿悄悄改掉。
-    // 退回解锁（reviewVerdict），批准保持锁；解锁期间管家直接写卡片文件，锁后改卡走 update-requirement。
-    const reqId = String((prepared.payload as { requirement?: string }).requirement ?? "");
-    if (reqId) deps.requirements.patch(reqId, { cardLocked: true });
+    // 卡片锁改为「批准才锁」（owner 2026-11-30「主人没批之前管家都可以改」）：
+    // 送审不再上锁——主人可能边聊边让管家改卡，待审稿随同 key 重发刷新；
+    // 批准（verdict approved）才上锁定稿，退回保持解锁。锁的读写见 requirements.reviewVerdict。
     butlerTraceOf(deps.dir).append({
       at: iso(),
       type: "action",
@@ -1005,6 +1012,15 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
         if (deps.approvals) {
           const existing = deps.approvals.byKey(key);
+          // 待审稿刷新（owner 2026-11-30「主人没批之前管家都可以改」）：同 key 重发 =
+          // 用新稿覆盖还在等批准的那张——审批里永远看到最新版；已裁决的不可变。
+          if (existing && existing.status === "pending" && (name === "create-requirement" || name === "update-requirement")) {
+            const refreshed = deps.approvals.refresh?.(key, { title: prepared.title, summary: prepared.summary, detail: prepared.detail });
+            // 行为 trace：重发要么刷新了稿、要么被挡，都得留痕——不然「说重发了」查无实据（现场 2026-11-30）。
+            butlerTraceOf(deps.dir).append({ at: iso(), type: "action", summary: `${name}：重发${refreshed ? "已刷新待审稿" : "未刷新（非待审或通道不支持）"}`, detail: key, outcome: refreshed ? "pending" : "replayed" });
+          } else if (existing) {
+            butlerTraceOf(deps.dir).append({ at: iso(), type: "action", summary: `${name}：重放被挡（${existing.status}）`, detail: key, outcome: "replayed" });
+          }
           if (existing) return approvalResponse(existing, name);
           if (!deps.approvals.auto(name)) {
             const approval = deps.approvals.request({
@@ -1015,6 +1031,16 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
               payload: prepared.payload as Record<string, unknown>,
               idempotency_key: key,
               event_id: event,
+            });
+            // 行为 trace：提交审批本身也要留痕（现场 2026-11-30：送审没记录，主人以为的
+            // 重发和真实的提交对不上账）。
+            butlerTraceOf(deps.dir).append({
+              at: iso(),
+              type: "action",
+              summary: `${name}：提交审批（待主人裁决）`,
+              detail: key,
+              outcome: "pending",
+              ...(event ? { cause: event } : {}),
             });
             return answer(
               {
