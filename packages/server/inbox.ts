@@ -4870,6 +4870,21 @@ data: {}\n\n`)) : () => {};
     startedOverSsh: process.platform === "darwin" && !!process.env.SSH_CONNECTION,
     machineName: () => phones?.machineDoor.computerName() ?? null,
     displayFolder: (path) => displayPath(path, agentEnvironment) ?? path,
+    // 首启失败 → 管家行为流（现场 2026-11-30：信任门挡住的会话从未存在，管家与催办
+    // 都感知不到）。session.failed 是 notify 级：落「处理失败的会话」待办并唤醒管家转告。
+    onStartFailure: ({ threadId, code, text }) => {
+      butlerEvents.record({
+        id: `be_launchfail_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        at: new Date().toISOString(),
+        domain: "session",
+        kind: "session.failed",
+        subject: { thread: threadId },
+        actor: "agent",
+        summary: `启动执行会话的会话失败：${text}`,
+        dedupe: `launchfail:${threadId}:${code}:${Date.now()}`,
+        level: "notify",
+      });
+    },
     readBody: (req) => readBody(req),
     json,
     onChange: () => {
@@ -5122,6 +5137,9 @@ data: {}\n\n`)) : () => {};
       auto: (action) => approvals.auto(action),
       byKey: (key) => approvals.byKey(key),
       request: (input) => approvals.request(input as InboxApprovalRequest),
+      // 待审稿刷新（owner 2026-11-30「主人没批之前管家都可以改」）：漏接的话重发
+      // 会被静默跳过刷新（trace 里显示「未刷新——通道不支持」）。
+      refresh: (key, patch) => approvals.refresh(key, patch),
     },
     linkThread: (requirement, thread) => {
       requirements.store.link(requirement, thread, "管家");

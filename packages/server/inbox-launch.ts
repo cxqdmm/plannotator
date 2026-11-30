@@ -227,6 +227,9 @@ export function createInboxLaunch(options: {
   displayFolder: (path: string) => string;
   readBody: (req: Request) => Promise<Record<string, unknown>>;
   json: (body: unknown, status?: number) => Response;
+  /** 首启失败（未信任文件夹/启动报错，现场 2026-11-30）：投给管家的行为流——
+   *  没有它，被信任门挡住的会话从未存在，管家和催办都感知不到。 */
+  onStartFailure?: (info: { threadId: string; code: string; text: string }) => void;
   /** The windows should read the list and open thread again (a start settled, a stop). */
   onChange: () => void;
   /** The argv that runs this Plannotator (the permission hook's command): the Inbox's own `selfCommand`. */
@@ -830,12 +833,18 @@ export function createInboxLaunch(options: {
         return;
       }
       if (result.ok) store.settleLaunch(root.id, { to: { host: launch.agent, session: result.session }, session_ref: result.ref });
-      else store.settleLaunch(root.id, { error: { code: result.code, text: result.text, at: new Date(now()).toISOString() } });
+      else {
+        store.settleLaunch(root.id, { error: { code: result.code, text: result.text, at: new Date(now()).toISOString() } });
+        options.onStartFailure?.({ threadId: root.id, code: result.code, text: result.text });
+      }
       log(`Inbox launch ${launch.id}: ${result.ok ? `started ${result.ref}` : `did not start (${result.code})`}`);
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       startLog(launch.id, `error: ${text}`);
-      if (!store.message(root.id)?.launch?.deleted_at) store.settleLaunch(root.id, { error: { code: "failed", text, at: new Date(now()).toISOString() } });
+      if (!store.message(root.id)?.launch?.deleted_at) {
+        store.settleLaunch(root.id, { error: { code: "failed", text, at: new Date(now()).toISOString() } });
+        options.onStartFailure?.({ threadId: root.id, code: "failed", text });
+      }
     } finally {
       starting.delete(launch.id);
       stateOf(host).view = null;
