@@ -2339,6 +2339,9 @@ export const inboxApi = {
     post<{ ok: boolean; error?: string }>(inboxUrl('/butler/expecting-config'), config),
   /** 动作通道直通（POST /butler/act）：实况面板的「现在就催」等场景。 */
   butlerAct: (body: Record<string, unknown>) => post<Record<string, unknown>>(inboxUrl('/butler/act'), body),
+  /** 多题一次落（实况作答，owner 2026-11-30「发送永远只有一个」）：同一份稿的全部答案一次 POST。 */
+  picksBatch: (messageId: string, entries: { key: string; revision: number; answer: QuestionAnswer | null }[]) =>
+    post<{ questions: InboxQuestion[] }>(messageUrl(messageId, `/picks`), { questions: entries }).then((result) => ({ ...result, questions: questionsOnly(result.questions) })),
   /** The Inbox's projects (id / name / root), for the requirement card's project picker. */
   projectsList: () => get<{ projects: { id: string; name: string; root: string }[] }>(inboxUrl('/projects')),
   /**
@@ -2417,8 +2420,8 @@ export interface InboxButlerLedgerRow {
   live?: { sessions: number; working: boolean; idleMs: number | null };
   /** 期望未达状态（spec 管家工作流 §4）：已催几次、上次时刻、是否升级；blocked=球在主人手里，催办暂停。 */
   expecting?: { count: number; lastNagAtMs: number | null; stalled: boolean; blocked: boolean } | null;
-  /** 球的问题卡（实况就地作答用；null=没有球或问题已不在最新一条上）。 */
-  question?: { thread: string; message_id: string; key: string; question: InboxQuestion } | null;
+  /** 活球的问题卡（实况就地作答用；同稿多问全算；空=没有活球）。 */
+  questions?: { thread: string; message_id: string; key: string; question: InboxQuestion }[] | null;
   /** 卡片细分数字（owner 2026-11-30「需要你=审批和问题」）：问题球 0/1；待批走客户端 approvals。 */
   asks?: number;
   /** 交付物（工坊同源）：计数 + 最新一笔时间（「新」标记与台账按钮徽标用）。 */

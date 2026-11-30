@@ -114,7 +114,7 @@ function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, o
   const d = deriveRow(row, thresholds, delivSeen, pendingByReq);
   const state = d.stalled || d.due ? 'stall' : d.working ? 'busy' : d.counting ? 'idle' : 'off';
   return (
-    <div className="ib-butler-live-line" data-state={state} data-ball={row.question ? '' : undefined}>
+    <div className="ib-butler-live-line" data-state={state} data-ball={(row.questions ?? []).length > 0 ? '' : undefined}>
       <div className="ib-butler-live-line-row">
         <span className="ib-butler-live-dot" aria-hidden />
         <span className="ib-butler-live-line-main">
@@ -158,11 +158,11 @@ function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, o
           <button type="button" className="ib-butler-live-act" onClick={() => nudgeNow(row)}>催</button>
         </span>
       </div>
-      {/* 问题卡在行下方独立展开（owner 2026-11-29「不破坏之前的布局」）：行还是原来的行。 */}
-      {row.question && <BallCard card={row.question} />}
+      {/* 问题卡在行下方逐题展开 + 行级一次发送（owner 2026-11-30「发送永远只有一个」）。 */}
+      {(row.questions ?? []).length > 0 && <LiveAnswer cards={row.questions!} />}
       {/* 贪吃蛇光段（owner 2026-11-29「像贪吃蛇一样沿 border 转动的光」）：轨道与光段
           同一 SVG（几何完全对齐，不与 CSS border 叠成两圈）；pathLength=100 归一化周长。 */}
-      {row.question && (
+      {(row.questions ?? []).length > 0 && (
         <svg className="ib-butler-live-snake" aria-hidden="true">
           <rect className="ib-butler-live-snake-track" pathLength={100} x="1.5" y="1.5" rx="10.5" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ width: 'calc(100% - 3px)', height: 'calc(100% - 3px)' }} />
           <rect className="ib-butler-live-snake-run" pathLength={100} x="1.5" y="1.5" rx="10.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeDasharray="13 87" style={{ width: 'calc(100% - 3px)', height: 'calc(100% - 3px)' }} />
@@ -172,34 +172,60 @@ function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, o
   );
 }
 
-/** 实况就地作答卡（owner 2026-11-29「问题直接在实况展示，形式与 :::question 一致」）：
- *  题面 + 选项按钮（单选点即答 / 多选勾完提交 / 文本输入提交），Recommended 星标，
- *  走与线程同一个 picks 端点——答完球即交回，需要你和催办暂停自动解除。 */
-function BallCard({ card }: { card: NonNullable<InboxButlerLedgerRow['question']> }) {
-  const q = card.question;
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [text, setText] = useState('');
-  const kind: 'single' | 'multi' | 'text' = q.kind === 'multi' || q.kind === 'text' ? q.kind : 'single';
-  const cap = (value: string): string => (value.length > 200 ? `${value.slice(0, 200)}…` : value);
+/** 实况就地作答区（owner 2026-11-29「问题直接在实况展示」；2026-11-30「发送永远只有
+ *  一个」）：同一份稿的问题逐题展示、共享一次发送——点选暂存，底部一个发送框，
+ *  一次 /picks 携带全部答案 + 一条 reply 投递（线程同款两步）。答完球交回，
+ *  需要你和催办暂停自动解除。 */
+type BallCardEntry = NonNullable<InboxButlerLedgerRow['questions']>[number];
+interface BallDraft {
+  selected: string[];
+  text: string;
+}
+const ballKind = (kind: string): 'single' | 'multi' | 'text' => (kind === 'multi' || kind === 'text' ? (kind as 'multi' | 'text') : 'single');
+const ballCap = (value: string): string => (value.length > 200 ? `${value.slice(0, 200)}…` : value);
 
-  const save = async (answer: { selected?: string[]; text?: string }) => {
+function LiveAnswer({ cards }: { cards: BallCardEntry[] }) {
+  const [drafts, setDrafts] = useState<Record<string, BallDraft>>({});
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [doneKeys, setDoneKeys] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const stage = (key: string, patch: Partial<BallDraft>) =>
+    setDrafts((current) => ({ ...current, [key]: { selected: current[key]?.selected ?? [], text: current[key]?.text ?? '', ...patch } }));
+  const hasContent = (card: BallCardEntry): boolean => {
+    const d = drafts[card.key];
+    if (!d) return false;
+    return ballKind(card.question.kind) === 'text' ? d.text.trim().length > 0 : d.selected.length > 0;
+  };
+  const staged = cards.filter(hasContent);
+  const doneCount = cards.filter((card) => doneKeys.includes(card.key)).length;
+  const allDone = doneCount >= cards.length;
+
+  const send = async () => {
+    if (busy || staged.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      // 两步 = 线程同款投递（owner 2026-11-29 查链路补的缺口）：pick 落答案，
-      // reply 空文字携带该问题——答案作为一条线程回复送到 Agent（只落店不发的话，
-      // 结束回合的 Agent 看不见）。reply 的 revision 用 pick 返回的新值。
-      const saved = await inboxApi.pick(card.message_id, card.key, q.revision, { v: 1, key: card.key, kind, prompt: cap(q.prompt), selected: answer.selected ?? [], ...(answer.text !== undefined ? { text: answer.text } : {}) });
-      const savedQuestion = saved.questions.find((entry) => entry.key === card.key);
-      await inboxApi.reply(card.message_id, {
-        idempotency_key: `ball_${card.message_id}_${card.key}_${savedQuestion?.revision ?? q.revision + 1}`,
-        words: '',
-        questions: [{ key: card.key, revision: savedQuestion?.revision ?? q.revision + 1 }],
+      // 线程同款两步：一次 /picks 落全部答案，reply 空文字（可带补充话术）一次性携带
+      // 全部问题投递——Agent 收到一条完整回复，而不是逐题连发。
+      const entries = staged.map((card) => {
+        const d = drafts[card.key]!;
+        const kind = ballKind(card.question.kind);
+        return {
+          key: card.key,
+          revision: card.question.revision,
+          answer: { v: 1 as const, key: card.key, kind, prompt: ballCap(card.question.prompt), selected: d.selected, ...(d.text.trim() ? { text: d.text.trim() } : {}) },
+        };
       });
-      setDone(true);
+      const saved = await inboxApi.picksBatch(cards[0]!.message_id, entries);
+      await inboxApi.reply(cards[0]!.message_id, {
+        idempotency_key: `ball_${cards[0]!.message_id}_${Date.now()}`,
+        words: note.trim(),
+        questions: saved.questions.map((q) => ({ key: q.key, revision: q.revision })),
+      });
+      setDoneKeys((keys) => [...keys, ...saved.questions.map((q) => q.key)]);
+      setDrafts({});
+      setNote('');
     } catch {
       setError('没有答上；请到会话里回答。');
     } finally {
@@ -207,63 +233,66 @@ function BallCard({ card }: { card: NonNullable<InboxButlerLedgerRow['question']
     }
   };
 
-  if (done) {
-    return (
-      <div className="ib-butler-live-ball" data-done="">
-        <span className="ib-butler-live-ball-q">{q.prompt.length > 60 ? `${q.prompt.slice(0, 60)}…` : q.prompt}</span>
-        <span className="ib-butler-live-ball-done">已答复，球交回 Agent 了</span>
-      </div>
-    );
-  }
-  const submitFree = () => {
-    if (busy) return;
-    const words = text.trim();
-    // 兜底输入：单选=纯文字意见；多选=勾选+文字（都空不发）。
-    if (kind === 'multi' && picked.length > 0) void save({ selected: picked, ...(words ? { text: words } : {}) });
-    else if (words) void save({ text: words });
-  };
   return (
-    <div className="ib-butler-live-ball">
-      <div className="ib-butler-live-ball-q">{q.prompt}</div>
-      {(kind === 'single' || kind === 'multi') && (
-        <div className="ib-butler-live-ball-opts">
-          {q.choices.map((choice) => (
-            <button
-              key={choice.label}
-              type="button"
-              className="ib-butler-live-ball-opt"
-              data-on={picked.includes(choice.label) || undefined}
-              disabled={busy}
-              onClick={() => {
-                if (kind === 'single') void save({ selected: [choice.label] });
-                else setPicked((list) => (list.includes(choice.label) ? list.filter((x) => x !== choice.label) : [...list, choice.label]));
-              }}
-            >
-              {choice.recommended && <span className="ib-butler-live-ball-rec">★推荐</span>}
-              {choice.label}
-            </button>
-          ))}
-          {kind === 'multi' && picked.length > 0 && (
-            <button type="button" className="ib-butler-live-ball-opt as-submit" disabled={busy} onClick={() => void save({ selected: picked, ...(text.trim() ? { text: text.trim() } : {}) })}>
-              提交勾选
-            </button>
-          )}
+    <div className="ib-butler-live-ball" data-answer="">
+      {cards.map((card) => {
+        const done = doneKeys.includes(card.key);
+        const kind = ballKind(card.question.kind);
+        const d = drafts[card.key];
+        return (
+          <div key={card.key} className="ib-butler-live-ball-item" data-done={done || undefined}>
+            <div className="ib-butler-live-ball-q">{card.question.prompt}</div>
+            {done ? (
+              <span className="ib-butler-live-ball-done">已答复</span>
+            ) : (
+              <>
+                {(kind === 'single' || kind === 'multi') && (
+                  <div className="ib-butler-live-ball-opts">
+                    {card.question.choices.map((choice) => (
+                      <button
+                        key={choice.label}
+                        type="button"
+                        className="ib-butler-live-ball-opt"
+                        data-on={(d?.selected ?? []).includes(choice.label) || undefined}
+                        disabled={busy}
+                        onClick={() => {
+                          const current = d?.selected ?? [];
+                          stage(card.key, { selected: kind === 'single' ? [choice.label] : current.includes(choice.label) ? current.filter((x) => x !== choice.label) : [...current, choice.label] });
+                        }}
+                      >
+                        {choice.recommended && <span className="ib-butler-live-ball-rec">★推荐</span>}
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {kind === 'text' && (
+                  <div className="ib-butler-live-ball-text">
+                    <input value={d?.text ?? ''} placeholder="用一句话答复" disabled={busy} onChange={(event) => stage(card.key, { text: event.target.value })} />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
+      {!allDone && (
+        <div className="ib-butler-live-ball-text">
+          <input
+            value={note}
+            placeholder={staged.length > 0 ? '补充说明（可选），随答复一起发送' : '选择答案或直接输入您的意见'}
+            disabled={busy}
+            onChange={(event) => setNote(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void send();
+            }}
+          />
+          <button type="button" className="ib-butler-live-ball-opt as-submit" disabled={busy || staged.length === 0} onClick={() => void send()}>
+            发送{staged.length > 0 && cards.length > 1 ? `（${staged.length}/${cards.length}）` : ''}
+          </button>
         </div>
       )}
-      {/* 兜底输入（owner 2026-11-29「都有输出框，输入和选项不同的意见再发送」）：所有题型都有。 */}
-      <div className="ib-butler-live-ball-text">
-        <input
-          value={text}
-          placeholder={kind === 'text' ? '用一句话答复' : '或有不同意见，直接输入再发送'}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') submitFree();
-          }}
-        />
-        <button type="button" className="ib-butler-live-ball-opt as-submit" disabled={busy || (kind === 'text' ? !text.trim() : !text.trim() && picked.length === 0)} onClick={submitFree}>
-          发送
-        </button>
-      </div>
+      {allDone && <div className="ib-butler-live-ball-done">已全部答复，球交回 Agent 了</div>}
       {error && <div className="ib-butler-live-ball-err">{error}</div>}
     </div>
   );

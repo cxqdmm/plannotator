@@ -175,18 +175,20 @@ export interface QuestionBall {
   /** 球所在的消息与问题键：实况的可回答卡片凭它取 wire 问题、发作答。 */
   messageId: string;
   key: string;
+  position: number;
 }
 
-/** 球权派生（owner 2026-11-29「需要你只算最新的一个问题」）：一条线程的最新一条消息
- *  带着未回答的问题 → 球在主人手里（记 prompt）；被更新的任何消息盖过去 → 该问题
- *  成了历史，退出需要你。每条需求只留最新的一颗球。纯函数：访问器注入，可测。 */
+/** 球权派生（owner 2026-11-29「只算最新的」；2026-11-30 修正：同稿全算））：一条线程的
+ *  最新一条消息上**所有**未回答的问题都是活球（一条消息常带多个 :::question，压成一颗
+ *  会让主人答不了其余的）；被更新的任何消息盖过去 → 整稿成历史，退出需要你。
+ *  每需求一列活球，按消息时间与题位排序。纯函数：访问器注入，可测。 */
 export function questionBalls(
-  questions: Iterable<Pick<InboxQuestionRecord, "message_id" | "key" | "kind" | "prompt" | "answer" | "superseded_by" | "set_aside">>,
+  questions: Iterable<Pick<InboxQuestionRecord, "message_id" | "key" | "position" | "kind" | "prompt" | "answer" | "superseded_by" | "set_aside">>,
   messageOf: (id: string) => { thread_id?: string; author?: { kind?: string }; created_at?: string } | null | undefined,
   latestMessageIdOf: (threadId: string) => string | null,
   requirementOf: (threadId: string) => string | null,
-): Map<string, QuestionBall> {
-  const balls = new Map<string, QuestionBall>();
+): Map<string, QuestionBall[]> {
+  const balls = new Map<string, QuestionBall[]>();
   for (const q of questions) {
     if (q.kind === "action" || q.answer || q.superseded_by || q.set_aside) continue;
     const message = messageOf(q.message_id);
@@ -195,8 +197,12 @@ export function questionBalls(
     const req = requirementOf(message.thread_id);
     if (!req) continue;
     const at = message.created_at ?? "";
-    const prev = balls.get(req);
-    if (!prev || prev.at < at) balls.set(req, { prompt: q.prompt, at, thread: message.thread_id, messageId: q.message_id, key: q.key });
+    const list = balls.get(req) ?? [];
+    list.push({ prompt: q.prompt, at, thread: message.thread_id, messageId: q.message_id, key: q.key, position: q.position });
+    balls.set(req, list);
+  }
+  for (const list of balls.values()) {
+    list.sort((a, b) => (a.at === b.at ? a.position - b.position : a.at < b.at ? -1 : 1));
   }
   return balls;
 }
@@ -1003,7 +1009,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
 
   /** 球权现算（owner 2026-11-29「只算最新的一个问题」）：需求 → 最新未答问题球。
    *  账本路由（需要你数字）与催办定时器（等主人答复即暂停）共用同一份派生。 */
-  const ballsNow = (): Map<string, QuestionBall> =>
+  const ballsNow = (): Map<string, QuestionBall[]> =>
     options.inbox?.questionRecords && options.inbox?.thread
       ? questionBalls(
           options.inbox.questionRecords(),
@@ -1014,7 +1020,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
           },
           (threadId) => requirementOfThread(threadId),
         )
-      : new Map<string, QuestionBall>();
+      : new Map<string, QuestionBall[]>();
 
   /** Ingest one semantic event: dedupe, fold, ledger, wake. */
   const ingest = (incoming: ButlerEvent) => {
@@ -1408,18 +1414,23 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
             const delivered = record?.deliverables.map((entry) => entry.created_at).sort() ?? [];
             const live = liveByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null as number | null };
             const nag = ledger.nags?.[EXPECTING_NAG_KEY];
-            // 需要你＝问题球（owner 2026-11-30「只有需要审批的才算是，需要你=审批和问题」）：
-            // 交付物裁决走 request-review 进审批面板的「待批」，不再单独算「审阅」；
-            // 台账待办里的审阅条目留作管家读侧记忆，不进数字。
-            const ball = balls.get(ledger.req);
-            const waitingItems = ball ? [`回答：${ball.prompt.length > 80 ? `${ball.prompt.slice(0, 80)}…` : ball.prompt}`] : [];
-            // 实况的可回答问题卡（owner 2026-11-29「问题直接在实况展示」）：球在，就把
+            // 需要你＝问题球（owner 2026-11-30「只有需要审批的才算是，需要你=审批和问题」；
+            // 同稿多问全算——2026-11-30 修正「一条消息 5 个问题只显 1 个」）：交付物裁决走
+            // request-review 进审批面板的「待批」，不再单独算「审阅」；审阅条目留作管家记忆。
+            const liveBalls = balls.get(ledger.req) ?? [];
+            const waitingItems = liveBalls.map((ball) => `回答：${ball.prompt.length > 80 ? `${ball.prompt.slice(0, 80)}…` : ball.prompt}`);
+            // 实况的可回答问题卡（owner 2026-11-29「问题直接在实况展示」）：每颗活球一张卡，
             // wire 问题（choices/revision）一并给——作答走与线程同一个 picks 端点。
-            let ballCard: { thread: string; message_id: string; key: string; question: InboxQuestion } | null = null;
-            if (ball) {
-              const wire = options.inbox?.messageWire?.(ball.messageId);
+            const wireCache = new Map<string, { questions?: InboxQuestion[] } | null>();
+            const ballCards: { thread: string; message_id: string; key: string; question: InboxQuestion }[] = [];
+            for (const ball of liveBalls) {
+              let wire = wireCache.get(ball.messageId) ?? null;
+              if (wire === null && !wireCache.has(ball.messageId)) {
+                wire = options.inbox?.messageWire?.(ball.messageId) ?? null;
+                wireCache.set(ball.messageId, wire);
+              }
               const wireQuestion = wire?.questions?.find((entry) => entry.key === ball.key && entry.state === "open");
-              if (wireQuestion) ballCard = { thread: ball.thread, message_id: ball.messageId, key: ball.key, question: wireQuestion };
+              if (wireQuestion) ballCards.push({ thread: ball.thread, message_id: ball.messageId, key: ball.key, question: wireQuestion });
             }
             return {
               req: ledger.req,
@@ -1427,12 +1438,12 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
               stage: ledger.stage,
               archived: ledger.archived,
               next_action: ledger.next_action,
-              // 需要你＝问题球（0/1）；待批（审批面板）在客户端按 approvals 另算。
+              // 需要你＝问题球数（同稿多问全算）；待批（审批面板）在客户端按 approvals 另算。
               waiting: waitingItems.length,
               waiting_items: waitingItems,
-              asks: ball ? 1 : 0,
-              // 球的问题卡（null = 没有球或问题已不在最新一条上）：实况行就地作答用。
-              question: ballCard,
+              asks: liveBalls.length,
+              // 球的问题卡（实况行就地作答用；空 = 没有活球或问题不在最新一条上）。
+              questions: ballCards,
               running: live.sessions,
               // 实况（owner 2026-11-29「实时了解工作状态」）：名下活会话数与闲置时长
               //（working=true = 有会话正在出活，倒计时暂停；idleMs=null = 刚起还没报过状态）。

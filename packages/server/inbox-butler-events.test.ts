@@ -497,40 +497,50 @@ describe("在跑（on_session）——会话事件驱动", () => {
   });
 });
 
-describe("需要你＝球权派生（owner 2026-11-29「只算最新的一个问题」）", () => {
+describe("需要你＝球权派生（owner 2026-11-29「只算最新的」；2026-11-30 修正同稿多问全算）", () => {
   const q = (id: string, message_id: string, over: Record<string, unknown> = {}) =>
-    ({ id, message_id, kind: "single", prompt: `问 ${id}`, answer: null, superseded_by: null, set_aside: null, ...over });
+    ({ id, message_id, key: id, position: 0, kind: "single", prompt: `问 ${id}`, answer: null, superseded_by: null, set_aside: null, ...over });
   const msg = (id: string, thread_id: string, authorKind: string, created_at: string) =>
     ({ id, thread_id, author: { kind: authorKind }, created_at });
 
-  test("线程最新一条消息带着未回答的问题 → 球在主人手里；每需求只留最新的", () => {
-    const ball = questionBalls(
+  test("同一条最新消息上的多个未答问题 → 全是活球，按题位排序（现场 11-30：5 问只显 1 的修正）", () => {
+    const balls = questionBalls(
+      [q("q2", "m1", { position: 1 }), q("q1", "m1", { position: 0 }), q("q3", "m1", { position: 2 })],
+      () => msg("m1", "t1", "agent", "2026-01-01T00:00:00Z"),
+      () => "m1",
+      () => "req_a",
+    );
+    expect(balls.get("req_a")?.map((b) => b.key)).toEqual(["q1", "q2", "q3"]);
+  });
+
+  test("跨线程的各自最新稿都算活球", () => {
+    const balls = questionBalls(
       [q("q1", "m1"), q("q2", "m2")],
       (id) => (id === "m1" ? msg("m1", "t1", "agent", "2026-01-01T00:00:00Z") : msg("m2", "t2", "agent", "2026-01-02T00:00:00Z")),
       (threadId) => (threadId === "t1" ? "m1" : "m2"),
-      (threadId) => (threadId === "t1" ? "req_a" : "req_a"),
+      () => "req_a",
     );
-    expect(ball.get("req_a")?.prompt).toBe("问 q2");
+    expect(balls.get("req_a")?.map((b) => b.key)).toEqual(["q1", "q2"]);
   });
 
   test("问题被更新的消息盖过去（主人回了 / Agent 又汇报了）→ 历史，无球", () => {
-    const ball = questionBalls(
+    const balls = questionBalls(
       [q("q1", "m1")],
       (id) => msg(id, "t1", "agent", "2026-01-01T00:00:00Z"),
       () => "m9", // 线程最新一条是别的消息
       () => "req_a",
     );
-    expect(ball.size).toBe(0);
+    expect(balls.size).toBe(0);
   });
 
   test("已回答 / action 项 / 被替换 / 已搁置的问题不算球；人发言和未知归属也不算", () => {
-    const ball = questionBalls(
+    const balls = questionBalls(
       [q("qa", "m1", { answer: { kind: "single", value: "A" } }), q("qact", "m2", { kind: "action" }), q("qsup", "m3", { superseded_by: { id: "x" } }), q("qaside", "m4", { set_aside: true }), q("q5", "m5")],
       (id) => (id === "m5" ? msg("m5", "t5", "person", "2026-01-01T00:00:00Z") : msg(id, `t_${id}`, "agent", "2026-01-01T00:00:00Z")),
       (threadId) => `t_${threadId}`,
       () => null,
     );
-    expect(ball.size).toBe(0);
+    expect(balls.size).toBe(0);
   });
 });
 
