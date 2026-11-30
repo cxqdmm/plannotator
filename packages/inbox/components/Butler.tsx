@@ -108,16 +108,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
    * 点开内容区整体换成配置。对话常驻为默认一栏。
    */
   const [section, setSection] = useState<'chat' | 'approvals' | 'ledger' | 'trace' | 'live' | 'config'>('chat');
-  // PROTOTYPE（throwaway，owner 2026-11-30「回复卡样式丑，给几版对比，学豆包」）：
-  // 回复卡样式四版（d=现状卡 / a=豆包无框头像 / b=软底左描条 / c=头部信息条），
-  // 经 #butler&variant= 切换 + 底部悬浮条 + ←/→。选定后折回胜者、删除其余与切换条。
-  const [replyVariant, setReplyVariant] = useState(() => (typeof window === 'undefined' ? 'd' : /[?&]variant=(\w+)/.exec(window.location.hash)?.[1]?.toLowerCase() ?? 'd'));
-  useEffect(() => {
-    if (!open) return;
-    const onHash = () => setReplyVariant(/[?&]variant=(\w+)/.exec(window.location.hash)?.[1]?.toLowerCase() ?? 'd');
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, [open]);
+
   const [approvalsModel, setApprovalsModel] = useState<InboxButlerApprovalsModel | null>(null);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
   /** The Inbox's projects, for the card's project picker in the approval tab. */
@@ -189,21 +180,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
-  // PROTOTYPE：←/→ 切换回复卡样式（输入框聚焦时不拦）。
-  useEffect(() => {
-    if (!open) return;
-    const onCycle = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      const order = ['d', 'a', 'b', 'c'];
-      const at = order.indexOf(replyVariant);
-      const next = order[(at + (event.key === 'ArrowLeft' ? -1 : 1) + order.length) % order.length];
-      window.location.hash = `#butler&variant=${next}`;
-    };
-    window.addEventListener('keydown', onCycle);
-    return () => window.removeEventListener('keydown', onCycle);
-  }, [open, replyVariant]);
+
 
   // 打开时读历史（一次；此后本地追加），并探一次会话是否可用（猫头鹰在不在枝头）。
   useEffect(() => {
@@ -522,17 +499,35 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                         // 完成的那一刻成格式化——不做逐增量重排）。
                         const streaming = pending && index === turns.length - 1 && turn.role === 'butler';
                         const showProcess = index === turns.length - 1 && turn.role === 'butler' && (live.reasoning !== '' || live.tools.length > 0);
-                        const inner = (
-                          <>
-                            {showProcess && <ButlerProcess reasoning={live.reasoning} tools={live.tools} streaming={streaming || pending} answered={turn.text !== ''} />}
-                            {turn.files && turn.files.length > 0 && (
-                              <span className="ib-butler-files" aria-label="附件">
-                                <Icon name="clip" size={12} /> {turn.files.join('、')}
-                              </span>
-                            )}
-                            {turn.role === 'butler' ? (
-                              <ButlerRichText text={turn.text} streaming={streaming} onCardMessage={(text) => void sendText(text)} />
-                            ) : cardReplyOf(turn.text) !== null ? (
+                        // 管家回复（owner 2026-11-30 原型 A 定案「豆包无框好看」）：无盒子——
+                        // 左侧「管」圆头像 + 正文直接在画布上，与主人的紫气泡对等区分身份；
+                        // 底部 meta 行：时间常显，复制钮 hover 浮出。
+                        if (turn.role === 'butler') {
+                          return (
+                            <div key={`${turn.at}-${index}`} className="ib-butler-msg ib-butler-msg-butler">
+                              <span className="ib-butler-reply-avatar" aria-hidden="true">管</span>
+                              <div className="ib-butler-reply-main">
+                                {showProcess && <ButlerProcess reasoning={live.reasoning} tools={live.tools} streaming={streaming || pending} answered={turn.text !== ''} />}
+                                {turn.files && turn.files.length > 0 && (
+                                  <span className="ib-butler-files" aria-label="附件">
+                                    <Icon name="clip" size={12} /> {turn.files.join('、')}
+                                  </span>
+                                )}
+                                <ButlerRichText text={turn.text} streaming={streaming} onCardMessage={(text) => void sendText(text)} />
+                                <span className="ib-butler-reply-meta">
+                                  <Icon name="clock" size={11} />
+                                  管家 · {butlerTimeOf(turn.at)}
+                                  <button type="button" className="ib-butler-reply-copy" aria-label="复制回复" onClick={() => void copyTextToClipboard(turn.text)}>
+                                    <Icon name="copy" size={12} />
+                                  </button>
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div key={`${turn.at}-${index}`} className="ib-butler-msg ib-butler-msg-you">
+                            {cardReplyOf(turn.text) !== null ? (
                               // 卡片按钮回话：不是主人打字，用专门的标记画（M2）。
                               <span className="ib-butler-cardreply">
                                 <Icon name="checkCircle" size={12} />
@@ -541,61 +536,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                             ) : (
                               turn.text
                             )}
-                          </>
-                        );
-                        const foot = (
-                          <span className="ib-butler-msg-foot">
-                            <Icon name="clock" size={11} />
-                            管家 · {butlerTimeOf(turn.at)}
-                          </span>
-                        );
-                        // PROTOTYPE：a/b/c 三版新样式；走默认（d）= 现状卡。
-                        if (turn.role === 'butler' && replyVariant === 'a') {
-                          return (
-                            <div key={`${turn.at}-${index}`} className="ib-butler-msg ib-bp-a">
-                              <span className="ib-bp-avatar" aria-hidden="true">管</span>
-                              <div className="ib-bp-a-main">
-                                {inner}
-                                <span className="ib-bp-meta">
-                                  <Icon name="clock" size={11} /> 管家 · {butlerTimeOf(turn.at)}
-                                  <button type="button" className="ib-bp-act" aria-label="复制回复" onClick={() => void copyTextToClipboard(turn.text)}>
-                                    <Icon name="copy" size={12} />
-                                  </button>
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        }
-                        if (turn.role === 'butler' && replyVariant === 'b') {
-                          return (
-                            <div key={`${turn.at}-${index}`} className="ib-butler-msg ib-bp-b">
-                              <span className="ib-bp-head">
-                                <b>管家</b>
-                                <span className="ib-bp-time"><Icon name="clock" size={11} /> {butlerTimeOf(turn.at)}</span>
-                              </span>
-                              {inner}
-                            </div>
-                          );
-                        }
-                        if (turn.role === 'butler' && replyVariant === 'c') {
-                          return (
-                            <div key={`${turn.at}-${index}`} className="ib-butler-msg ib-bp-c">
-                              <span className="ib-bp-head">
-                                <span className="ib-bp-avatar" aria-hidden="true">管</span>
-                                <b>管家</b>
-                                <span className="ib-bp-time"><Icon name="clock" size={11} /> {butlerTimeOf(turn.at)}</span>
-                              </span>
-                              {inner}
-                              <button type="button" className="ib-bp-copy" aria-label="复制回复" onClick={() => void copyTextToClipboard(turn.text)}>
-                                <Icon name="copy" size={12} /> 复制
-                              </button>
-                            </div>
-                          );
-                        }
-                        return (
-                          <div key={`${turn.at}-${index}`} className={`ib-butler-msg ib-butler-msg-${turn.role}`}>
-                            {inner}
-                            {turn.role === 'butler' && foot}
                           </div>
                         );
                       })}
@@ -752,14 +692,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                 </div>
               </aside>
           </div>
-          {/* PROTOTYPE：切换条随原型删除，不设生产门（本收件箱只跑生产构建，门上就看不见了）。 */}
-          {open && (
-            <div className="ib-bp-bar" aria-label="回复卡样式原型切换">
-              <button type="button" aria-label="上一版" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))}>←</button>
-              <span>{{ d: 'D · 现状卡', a: 'A · 豆包无框', b: 'B · 软底描条', c: 'C · 头部信息卡' }[replyVariant] ?? replyVariant}</span>
-              <button type="button" aria-label="下一版" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))}>→</button>
-            </div>
-          )}
         </div>
       )}
     </>
