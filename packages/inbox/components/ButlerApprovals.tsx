@@ -41,6 +41,7 @@ function ApprovalCard({
   onProjectsChanged,
   agents,
   onDecide,
+  open,
 }: {
   approval: InboxButlerApproval;
   busy: boolean;
@@ -49,6 +50,8 @@ function ApprovalCard({
   /** 这台收件箱能开的 agent，给建卡审批选默认执行 agent。 */
   agents: RequirementAgentChoice[];
   onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
+  /** 原型（审批样式选型）：批阅台的卡文档默认展开。 */
+  open?: boolean;
 }) {
   const [always, setAlways] = useState(false);
   const [note, setNote] = useState('');
@@ -106,7 +109,7 @@ function ApprovalCard({
         <p className="ib-butler-ap-warn">{approval.detail.warnings.join('；')}</p>
       )}
       {card && (
-        <details className="ib-butler-ap-doc">
+        <details className="ib-butler-ap-doc" open={open}>
           <summary>
             <span>查看完整需求卡</span>
             <span className="ib-butler-ap-doc-caret" aria-hidden="true">›</span>
@@ -145,7 +148,10 @@ function ApprovalCard({
   );
 }
 
-/** 抽屉「待批事项」（owner 2026-11-26：审批不再是页签，而是右侧抽屉）。 */
+/** 抽屉「待批事项」（owner 2026-11-26：审批不再是页签，而是右侧抽屉）。
+ * 样式选型（owner 2026-11-30，三方案原型实拍后拍板）：**A 批阅台**——左轨待批队列
+ * （类型徽 + 标题 + 时间），右侧一张聚焦「批阅单」，卡文档直接摊开不再折叠。
+ * （原型 B 对话流 / C 清单快批已按「被否即删」移除；截图存 scratch-apr-proto/。） */
 export function ButlerApprovals({
   model,
   projects,
@@ -170,6 +176,11 @@ export function ButlerApprovals({
 }) {
   const pending = model?.approvals.pending ?? [];
   const decided = model?.approvals.decided ?? [];
+  // 批阅台聚焦游标：数据刷新后夹回合法区间（批准一件后自动落到下一件）。
+  const [at, setAt] = useState(0);
+  const idx = pending.length === 0 ? 0 : Math.min(at, pending.length - 1);
+  const current = pending[idx];
+
   return (
     <div className="ib-butler-approvals">
       <div className="ib-butler-ap-bar">
@@ -188,10 +199,29 @@ export function ButlerApprovals({
       ) : pending.length === 0 ? (
         <div className="ib-butler-ap-empty">没有待批的事。管家请求建卡、派活、归档或停止时会出现在这里。</div>
       ) : (
-        <div className="ib-butler-ap-list">
-          {pending.map((approval) => (
-            <ApprovalCard key={approval.id} approval={approval} projects={projects} onProjectsChanged={onProjectsChanged} agents={agents} busy={busy === approval.id} onDecide={onDecide} />
-          ))}
+        <div className="ib-butler-ap-desk">
+          <div className="ib-butler-ap-rail" role="tablist">
+            {pending.map((a, i) => (
+              <button key={a.id} type="button" role="tab" aria-selected={i === idx} className={`ib-butler-ap-railitem${i === idx ? ' on' : ''}`} onClick={() => setAt(i)}>
+                <span className="k">{ACTION_LABEL[a.action]}</span>
+                <b>{a.title}</b>
+                <span className="t">{timeOf(a.requested_at)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="ib-butler-ap-focus">
+            {current && (
+              <ApprovalCard
+                approval={current}
+                open
+                busy={busy === current.id}
+                projects={projects}
+                onProjectsChanged={onProjectsChanged}
+                agents={agents}
+                onDecide={onDecide}
+              />
+            )}
+          </div>
         </div>
       )}
 
