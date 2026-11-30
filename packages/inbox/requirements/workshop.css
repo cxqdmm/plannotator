@@ -305,6 +305,11 @@ button.ib-req-hist-sess:hover { color: var(--foreground); border-color: color-mi
 .ib-req-card-panel { gap: 0; padding: 0; overflow: hidden; }
 .ib-req-card-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--ib-line, var(--border)); flex: none; flex-wrap: wrap; }
 .ib-req-card-pickers { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.ib-req-card-path { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 300px; border: 0; background: transparent; color: var(--muted-foreground); font-family: var(--font-mono); font-size: 10px; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+.ib-req-card-path:hover { background: var(--muted); color: var(--foreground); }
+.ib-req-card-path > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.ib-req-card-path > b { flex: none; color: color-mix(in oklch, #9a5b12 85%, var(--foreground)); font-size: 9.5px; border: 1px solid color-mix(in oklch, #d99334 40%, transparent); border-radius: 999px; padding: 0 6px; font-weight: 600; }
+.ib-req-card-stale { color: color-mix(in oklch, #9a5b12 85%, var(--foreground)); font-size: 10.5px; }
 .ib-req-card-tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .ib-req-card-tabs button { font: inherit; font-size: 11.5px; border: 0; background: transparent; color: var(--muted-foreground); padding: 4px 10px; cursor: pointer; }
 .ib-req-card-tabs button + button { border-left: 1px solid var(--border); }

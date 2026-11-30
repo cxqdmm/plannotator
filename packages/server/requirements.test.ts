@@ -354,3 +354,36 @@ test("the card's agent is set at create or PATCH, cleared with null, and a bad o
   expect(((await call("GET", `/api/requirements/${id}`)).data.requirement as { agent: unknown }).agent).toBeNull();
   expect((await call("PATCH", `/api/requirements/${id}`, { agent: "x".repeat(33) })).status).toBe(400);
 });
+
+test("the card file is the body's source of truth: created on create, written on patch, synced back on direct writes", async () => {
+  const cardsDir = join(dataDir, "requirements", "cards");
+  const made = await createOne("登录页改版");
+  const cardPath = join(cardsDir, `${made.id}.md`);
+  // create 即落文件（正文缓存同内容）。
+  expect(existsSync(cardPath)).toBe(true);
+  expect(readFileSync(cardPath, "utf8")).toBe("");
+
+  // 记录侧 patch 写穿到文件。
+  module = null;
+  await call("PATCH", `/api/requirements/${made.id}`, { notes: "## 背景 / 为什么\n旧版太慢" });
+  expect(readFileSync(cardPath, "utf8")).toContain("旧版太慢");
+
+  // 管家直接写文件（草稿区）：一次 get 后记录跟随，历史记一条内容同步。
+  writeFileSync(cardPath, "## 背景 / 为什么\n旧版太慢，重做信息架构。\n\n## 目标\n一秒可交互", "utf8");
+  const detail = (await call("GET", `/api/requirements/${made.id}`)).data as { requirement: { notes: string; card_locked: boolean }; card_path: string };
+  expect(detail.requirement.notes).toContain("重做信息架构");
+  expect(detail.card_path).toBe(cardPath);
+  expect(detail.requirement.card_locked).toBe(false);
+  const events = (await call("GET", `/api/requirements/${made.id}`)).data as { events: { kind: string; note?: string }[] };
+  expect(events.events.some((e) => e.kind === "field" && e.note?.includes("卡片文件被直接修改"))).toBe(true);
+});
+
+test("card lock: request-review-style patch locks, an annotated verdict unlocks", async () => {
+  const made = await createOne("登录页改版");
+  module = null;
+  await call("PATCH", `/api/requirements/${made.id}`, { cardLocked: true } as unknown as Record<string, unknown>);
+  const locked = (await call("GET", `/api/requirements/${made.id}`)).data.requirement as { card_locked?: boolean };
+  expect(locked.card_locked).toBe(true);
+  await call("PATCH", `/api/requirements/${made.id}`, { cardLocked: false } as unknown as Record<string, unknown>);
+  expect(((await call("GET", `/api/requirements/${made.id}`)).data.requirement as { card_locked?: boolean }).card_locked).toBe(false);
+});

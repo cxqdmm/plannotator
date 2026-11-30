@@ -15,9 +15,11 @@ import { RequirementAgentPicker, RequirementProjectPicker, type RequirementAgent
 
 const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'create-requirement': '建需求卡',
+  'update-requirement': '改需求卡',
   'launch-session': '启动执行会话',
   'archive-requirement': '归档需求',
   'stop-session': '停止会话',
+  'set-stage': '推进阶段',
 };
 
 function timeOf(iso: string): string {
@@ -221,10 +223,10 @@ export function ButlerAuthSettings({
 }: {
   model: InboxButlerApprovalsModel | null;
   error: string | null;
-  onMode: (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage', mode: 'ask' | 'auto') => void;
+  onMode: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage', mode: 'ask' | 'auto') => void;
 }) {
   // set-stage 服务端默认"直接允许"（spec 管家工作流 §8）：auto 表里没有它时也显示 auto。
-  const modeOf = (action: 'create-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage'): 'ask' | 'auto' =>
+  const modeOf = (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage'): 'ask' | 'auto' =>
     action === 'set-stage' ? (model?.auto[action] === false ? 'ask' : 'auto') : (model?.auto[action] === true ? 'auto' : 'ask');
   return (
     <div className="ib-butler-config">
@@ -235,6 +237,7 @@ export function ButlerAuthSettings({
         </div>
         {([
           { action: 'create-requirement' as const, label: '建需求卡', hint: '管家整理好的卡，先给您看还是直接创建' },
+          { action: 'update-requirement' as const, label: '改需求卡', hint: '按您的调整意见修改已有的卡（改后整卡过目）' },
           { action: 'launch-session' as const, label: '启动执行会话', hint: '从需求卡开一个执行会话' },
           { action: 'archive-requirement' as const, label: '归档需求', hint: '退场并释放全部会话' },
           { action: 'stop-session' as const, label: '停止会话', hint: '打断正在跑的回合' },
@@ -264,7 +267,8 @@ export function ButlerAuthSettings({
       {error && <p className="ib-butler-ap-error" role="alert">{error}</p>}
     </div>
   );
-}
+}
+
 
 
 /**

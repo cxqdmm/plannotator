@@ -75,12 +75,14 @@ function butlerProjectConfig(): string {
  *  （opencode.json）与独有技能（.opencode/skills/butler-*，幂等）。
  *  人设写进 AGENTS.md——opencode 会话（cwd = 这里）自动读取，CLI 引导的会话与
  *  页面续接的会话因此一致地以管家身份说话。 */
-export function ensureButlerDir(): string {
+export function ensureButlerDir(cardsDir?: string): string {
   const dir = butlerDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o755 });
   try {
-    writeFileSync(join(dir, "AGENTS.md"), `${buildButlerPrompt()}
-`, { mode: 0o600 });
+    // 页脚给出卡片文件目录的绝对路径（草稿区模式，owner 2026-11-30）：管家的
+    // file tools 直接写 cards/<req_id>.md 就是改卡。缺目录时占位，启动接线再补。
+    const footer = cardsDir ? `\n---\n\nRequirement-card files (write a card's body HERE, one file per\nrequirement: <req_id>.md): ${cardsDir}\n` : "\n";
+    writeFileSync(join(dir, "AGENTS.md"), `${buildButlerPrompt()}${footer}`, { mode: 0o600 });
   } catch {
     // 人设写失败不阻断：会话照常能开，只是少了口吻设定。
   }
@@ -206,17 +208,20 @@ export class Butler {
   /** Tests inject the brain provider instead of mocking `@plannotator/ai` process-wide (the mock
    *  leaked into every other test file in the same run). Absent: the real opencode-sdk provider. */
   private readonly provider: ButlerBrainProvider | null;
+  /** 卡片文件目录（草稿区）：AGENTS.md 页脚给管家写文件的绝对路径。 */
+  private readonly cardsDir: string | null;
 
-  constructor(options: { bootstrapBin?: string; model?: string; digests?: () => string; provider?: ButlerBrainProvider | null } = {}) {
+  constructor(options: { bootstrapBin?: string; model?: string; digests?: () => string; provider?: ButlerBrainProvider | null; cardsDir?: string | null } = {}) {
     this.model = options.model ?? readOpencodeDefaultModel();
     this.bootstrapBin = options.bootstrapBin ?? (Bun.which("opencode") ?? "opencode");
     this.digests = options.digests ?? null;
+    this.cardsDir = options.cardsDir ?? null;
     this.provider = options.provider ?? null;
   }
 
   /** 初始化（守护进程启动时调用）：管家文件夹就绪。 */
   init(): void {
-    ensureButlerDir();
+    ensureButlerDir(this.cardsDir ?? undefined);
   }
 
   /** 历史（窗口管家界面的初始渲染，最旧在前）。 */
@@ -308,7 +313,7 @@ export class Butler {
    *  会话不存在（首次/被清理）时用 CLI bootstrap 一次（CLI 能建会话，serve 不能）。 */
   private async brain(): Promise<import("@plannotator/ai").AISession> {
     // 唤醒可能先于主人打开管家页（审批结果直接叫醒）：文件夹和人设先就绪，spawn 的 cwd 才在。
-    ensureButlerDir();
+    ensureButlerDir(this.cardsDir ?? undefined);
     if (this.brainSession) return this.brainSession;
     // A test's provider stands in for the real one; otherwise the provider factory is registered
     // by the module import's side effect (ai-runtime 同款): import first, then create.

@@ -23,7 +23,7 @@ import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionM
 import { butlerAuto, setButlerAuto } from "./inbox-butler-preferences";
 import type { ButlerEvent } from "./inbox-butler-events";
 
-export type InboxApprovalAction = "create-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage";
+export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage";
 export type InboxApprovalStatus = "pending" | "approved" | "denied" | "failed";
 
 /** What the executor answers; only this reaches the approval record and the window. */
@@ -233,6 +233,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
       decided: decided.map(publicApproval) as InboxApproval[],
       auto: {
         "create-requirement": butlerAuto(options.butlerDir, "create-requirement"),
+        "update-requirement": butlerAuto(options.butlerDir, "update-requirement"),
         "launch-session": butlerAuto(options.butlerDir, "launch-session"),
         "archive-requirement": butlerAuto(options.butlerDir, "archive-requirement"),
         "stop-session": butlerAuto(options.butlerDir, "stop-session"),
@@ -292,8 +293,8 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     approval.decided_at = iso(now);
     approval.note = typeof settings.note === "string" && settings.note.trim() ? settings.note.trim().slice(0, 500) : null;
     if (settings.always === true) setAuto(approval.action, true);
-    // The owner may choose the card's project at creation time, in the approval card.
-    if (approval.action === "create-requirement" && settings.project_id !== undefined) {
+    // The owner may adjust the card's project at decision time (create or update).
+    if ((approval.action === "create-requirement" || approval.action === "update-requirement") && settings.project_id !== undefined) {
       const projectId = typeof settings.project_id === "string" && settings.project_id.trim() ? settings.project_id.trim() : null;
       const payload = { ...approval.payload };
       if (projectId) payload.project_id = projectId;
@@ -302,7 +303,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
       approval.detail = { ...approval.detail, ...(projectId ? { project_id: projectId } : {}) };
     }
     // The card's launch agent, chosen in the approval card the same way (null: the launch names one).
-    if (approval.action === "create-requirement" && settings.agent !== undefined) {
+    if ((approval.action === "create-requirement" || approval.action === "update-requirement") && settings.agent !== undefined) {
       const agent = typeof settings.agent === "string" && settings.agent.trim() ? settings.agent.trim().slice(0, 32) : null;
       const payload = { ...approval.payload };
       if (agent) payload.agent = agent;
@@ -400,8 +401,8 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
         const refused = windowWrite(req, body);
         if (refused) return refused;
         const action = body.action;
-        if (action !== "create-requirement" && action !== "launch-session" && action !== "archive-requirement" && action !== "stop-session") {
-          return json({ error: "action: create-requirement, launch-session, archive-requirement or stop-session.", code: "validation_error" }, 422);
+        if (action !== "create-requirement" && action !== "update-requirement" && action !== "launch-session" && action !== "archive-requirement" && action !== "stop-session") {
+          return json({ error: "action: create-requirement, update-requirement, launch-session, archive-requirement or stop-session.", code: "validation_error" }, 422);
         }
         if (body.mode !== "ask" && body.mode !== "auto") return json({ error: "mode: ask or auto.", code: "validation_error" }, 422);
         setAuto(action, body.mode === "auto");

@@ -5021,11 +5021,15 @@ data: {}\n\n`)) : () => {};
       if (!projectId && !input.folder) return { ok: false, code: "project_required", error: "请告诉我在哪个项目（project_id）或文件夹（folder）里开工。", status: 422 };
       const words = input.words?.trim() || (record ? requirements.store.card?.(record.id) ?? `# ${record.title}\n\n${record.notes}` : "");
       if (!words) return { ok: false, code: "validation_error", error: "没有要执行的内容。", status: 422 };
+      // 卡片文件（owner 2026-11-30 草稿区模式）：开场白仍是整卡，另带文件路径——
+      // worker 干活途中可随时重读最新版（路径永不变）。
+      const cardFilePath = record ? requirements.store.cardPath?.(record.id) ?? null : null;
+      const wordsWithCard = cardFilePath ? `${words}\n\n（需求卡文件：\`${cardFilePath}\`——执行中随时重读它可拿到最新版。）` : words;
       // The same validated write path New message uses: the launch switch, the folder, trust,
       // one idempotency key; the agent starts only after the thread is written.
       const response = await compose.startThread({
         to: { launch: { agent: input.agent, ...(projectId ? { project_id: projectId } : { folder: input.folder }) } },
-        body: words,
+        body: wordsWithCard,
         idempotency_key: input.idempotency_key,
         ...(input.thread_name ? { thread_name: input.thread_name } : {}),
       });
@@ -5137,7 +5141,7 @@ data: {}\n\n`)) : () => {};
   // An approval marked approved before a crash is run once its executor exists.
   void approvals.resume();
 
-  const butler = new Butler({ digests: () => butlerEvents.takeDigest() });
+  const butler = new Butler({ digests: () => butlerEvents.takeDigest(), cardsDir: join(dataDir, "requirements", "cards") });
   butlerRef = butler;
   butler.init();
   butlerEvents.start();

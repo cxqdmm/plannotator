@@ -170,6 +170,30 @@ describe("meetings with a requirement and the audit", () => {
     expect(refused.data.code).toBe("agent_required");
   });
 
+  test("update-requirement edits the existing card after an approval, nothing-to-change is refused", async () => {
+    const api = actions();
+    const made = await act(api, { action: "create-requirement", title: "登录页改版", project_id: "prj_1", idempotency_key: "k-card-upd" });
+    const id = (made.data.requirement as { id: string }).id;
+
+    // 一模一样的内容：明确拒绝，而不是空转一圈。
+    const same = await act(api, { action: "update-requirement", requirement: id, title: "登录页改版", idempotency_key: "k-upd-same" });
+    expect(same.status).toBe(422);
+    expect(same.data.code).toBe("nothing_to_change");
+
+    // 改标题 + 内容（这个套件没有审批门：直接执行，如 create）。同一张卡被改，历史记一笔。
+    const upd = await act(api, { action: "update-requirement", requirement: id, title: "登录页改版（v2）", notes: "## 背景 / 为什么\n旧版太慢，重做信息架构。", idempotency_key: "k-upd-1" });
+    expect(upd.status).toBe(200);
+    expect((upd.data.requirement as { id: string; title: string }).title).toBe("登录页改版（v2）");
+    expect(routes.store.get(id)!.requirement.notes).toContain("重做信息架构");
+    expect(sayNotes(id).some((note) => note.startsWith("管家:") && note.includes("改了这张卡"))).toBe(true);
+
+    // 已归档的卡不能改。
+    routes.store.patch(id, { archived: true });
+    const afterArchive = await act(api, { action: "update-requirement", requirement: id, title: "再来", idempotency_key: "k-upd-arch" });
+    expect(afterArchive.status).toBe(409);
+    expect(afterArchive.data.code).toBe("already_archived");
+  });
+
   test("tell and stop resolve a requirement's newest thread and write their lines", async () => {
     const api = actions();
     const made = await act(api, { action: "create-requirement", title: "登录页改版", idempotency_key: "k-card-2" });
@@ -272,12 +296,22 @@ describe("the approval gate", () => {
     expect((await act(api, { action: "launch-session", agent: "claude-code", project_id: "prj_1", words: "开工", idempotency_key: "k-launch-gate" })).status).toBe(200);
     expect(launchCalls).toHaveLength(0); // the approval's executor runs it, not the action retry
 
+    // 改需求卡同样走审批：审批卡上呈改后的整卡文档（真正的落盘在无门套件里验过）。
+    const seeded = routes.store.create({ title: "旧标题" });
+    const upd = await act(api, { action: "update-requirement", requirement: seeded.id, title: "新标题", idempotency_key: "k-upd-gate" });
+    expect(upd.status).toBe(202);
+    const updReq = fake.requests.find((r) => r.action === "update-requirement")!;
+    expect(updReq.title).toBe("修改需求卡《旧标题》");
+    expect(updReq.detail.fields).toEqual(["标题"]);
+    expect(updReq.detail.card).toContain("新标题");
+
     const stop = await act(api, { action: "stop-session", session: "ses_1", idempotency_key: "k-stop-gate" });
     expect(stop.status).toBe(202);
-    expect(fake.requests[1]).toMatchObject({ action: "stop-session", title: "停止会话" });
+    expect(fake.requests[2]).toMatchObject({ action: "stop-session", title: "停止会话" });
     fake.approve("k-stop-gate", { ok: true, thread_id: "msg_thread" });
     expect((await act(api, { action: "stop-session", session: "ses_1", idempotency_key: "k-stop-gate" })).status).toBe(200);
     expect(stopCalls).toHaveLength(0);
+    expect(fake.requests[1]).toMatchObject({ action: "update-requirement", title: "修改需求卡《旧标题》" });
   });
 
   test("archive waits for approval and releases the card's sessions", async () => {
@@ -340,7 +374,8 @@ describe("the endpoint and its files", () => {
     const response = await api.route(new Request("http://127.0.0.1:53998/api/inbox/butler/brief"), new URL("http://127.0.0.1:53998/api/inbox/butler/brief"));
     expect(response).toBeNull();
   });
-});
+});
+
 
 describe("set-stage（owner 2026-11-29 spec 管家工作流：checklist 批准后的机械推进）", () => {
   test("推进阶段并落审计行；坏阶段被拒；幂等键重放", async () => {

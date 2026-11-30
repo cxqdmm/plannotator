@@ -459,12 +459,36 @@ function CardBody({ requirement, onChanged, onError }: {
     setAgent(requirement?.agent ?? null);
     setDirty(false);
   }, [requirement?.id, requirement?.notes, requirement?.project?.id, requirement?.agent]);
+  /** 卡片 md 文件的本地路径与锁状态（读接口给）；管家改文件后编辑器不干净时的提示。 */
+  const [cardPath, setCardPath] = useState<string | null>(null);
+  const [cardLocked, setCardLocked] = useState(false);
+  const [fileChanged, setFileChanged] = useState(false);
   useEffect(() => {
     let alive = true;
     void inboxApi.projectsList().then((answer) => { if (alive) setProjects(answer.projects ?? []); }).catch(() => {});
     void inboxApi.composeSessions().then((model) => { if (alive) setAgents((model.launch?.agents ?? []).map((entry) => ({ agent: entry.agent, name: entry.name }))); }).catch(() => {});
     return () => { alive = false; };
   }, []);
+  // 卡片文件被管家直接改了：没在编辑就静默跟随，正在编辑只提示（保存会以编辑器为准）。
+  useEffect(() => {
+    if (!requirement?.id) return;
+    let alive = true;
+    const reload = () => {
+      void readRequirement(requirement.id).then((answer) => {
+        if (!alive || !answer) return;
+        setCardPath(answer.card_path ?? null);
+        setCardLocked(answer.card_locked ?? false);
+        setFileChanged(false);
+        if (answer.requirement.notes !== requirement.notes) {
+          if (!dirty && mode === 'doc') setNotes(answer.requirement.notes);
+          else setFileChanged(true);
+        }
+      }).catch(() => {});
+    };
+    reload();
+    const timer = setInterval(reload, 3000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [requirement?.id, requirement?.notes, dirty, mode]);
   if (!requirement) {
     return <div className="ib-req-wp-panel-body ib-req-card-panel"><p className="ib-req-card-loading">正在读需求卡…</p></div>;
   }
@@ -500,6 +524,19 @@ function CardBody({ requirement, onChanged, onError }: {
   return (
     <div className="ib-req-wp-panel-body ib-req-card-panel">
       <div className="ib-req-card-tools">
+        {cardPath && (
+          <button
+            type="button"
+            className="ib-req-card-path"
+            title={`${cardLocked ? '已锁定（送审/执行中）：管家改这张卡要走审批' : '管家可直接写这个文件（草稿区）'}。点击复制路径`}
+            onClick={() => void copyTextToClipboard(cardPath).then(() => { setCopied(false); })}
+          >
+            <Icon name="doc" size={12} />
+            <span dir="auto">{cardPath}</span>
+            {cardLocked && <b>已锁</b>}
+          </button>
+        )}
+        {fileChanged && <span className="ib-req-card-stale">卡片文件已被管家更新，保存将以这里的内容为准</span>}
         <div className="ib-req-card-tabs" role="tablist" aria-label="需求卡视图">
           <button type="button" className={mode === 'doc' ? 'on' : ''} aria-selected={mode === 'doc'} onClick={() => setMode('doc')}>文档</button>
           <button type="button" className={mode === 'edit' ? 'on' : ''} aria-selected={mode === 'edit'} onClick={() => setMode('edit')}>Markdown</button>

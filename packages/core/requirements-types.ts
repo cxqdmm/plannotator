@@ -129,6 +129,10 @@ export interface Requirement {
   /** The agent this requirement's sessions start with ('claude-code' / 'opencode' / …, set in the card).
    *  Absent/null: the launch names one (the butler asks or picks). */
   agent?: string | null;
+  /** 卡片锁（草稿区模式，owner 2026-11-30）：request-review 送审即锁，裁决退回解锁，
+   *  批准/归档保持锁。锁住的卡管家不能再直接写文件，改卡走 update-requirement 审批；
+   *  主人在工坊的编辑永远不受锁限制。 */
+  cardLocked?: boolean | null;
   stage: RequirementStage;
   priority: RequirementPriority;
   deliverables: Deliverable[];

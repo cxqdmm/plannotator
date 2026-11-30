@@ -246,3 +246,41 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-live-ball-err { font-size: 10.5px; color: var(--warning, #C98A26); }
 .ib-butler-live-act { border: 1px solid var(--ib-hair, var(--border)); border-radius: 7px; background: none; font: inherit; font-size: 10.5px; font-weight: 550; color: color-mix(in oklch, var(--foreground) 72%, transparent); padding: 2px 9px; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
 .ib-butler-live-act:hover { color: var(--primary, #3B6EF6); border-color: color-mix(in oklch, var(--primary, #3B6EF6) 45%, transparent); }
+
+/* ── 回复卡（owner 2026-11-30「管家回复没有背景色，看不出回了几次、每次几点」）──
+   管家每条回复一张卡：卡片底 + 细边框 + 圆角，与主人的气泡对等、一眼数得清；
+   底部备注「管家 · 时间」。宽度贴内容，最长 860px，长文档不至于拉成一条线。 */
+.ib-butler-msg-butler { width: fit-content; max-width: min(860px, 100%); background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+.ib-butler-msg-butler.ib-butler-typing { width: auto; padding: 12px 16px; }
+.ib-butler-msg-foot { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; padding-top: 6px; border-top: 1px solid color-mix(in oklch, var(--border) 60%, transparent); color: var(--muted-foreground); font-size: 10.5px; line-height: 1.2; }
+.ib-butler-msg-foot > svg { flex: none; opacity: 0.8; }
+
+/* ── PROTOTYPE（throwaway，owner 2026-11-30「回复卡样式丑，给几版对比，学豆包」）──
+   四版回复样式经 #butler&variant=d|a|b|c 切换（底部悬浮条 + ←/→）。d=现状卡（对照）。
+   选定后：胜者折回正式样式（本文件改一块），其余变体、切换条与本块删除。 */
+/* A 豆包式无框：无盒子；左头像 + 正文 + 底部 meta 行（时间常显、复制 hover 可见）。 */
+.ib-bp-a { display: flex; gap: 10px; align-items: flex-start; }
+.ib-bp-avatar { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 999px; background: color-mix(in oklch, var(--primary) 12%, transparent); color: var(--primary); font-size: 12px; font-weight: 650; }
+.ib-bp-a-main { min-width: 0; flex: 1; }
+.ib-bp-meta { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted-foreground); font-size: 10.5px; }
+.ib-bp-act { border: 0; background: none; color: var(--muted-foreground); cursor: pointer; display: inline-flex; padding: 2px; border-radius: 4px; opacity: 0; transition: opacity 120ms ease, color 120ms ease, background 120ms ease; }
+.ib-bp-a:hover .ib-bp-act, .ib-bp-act:focus-visible { opacity: 1; }
+.ib-bp-act:hover { color: var(--foreground); background: var(--muted); }
+/* B 软底左描条（工坊「无边框软卡」同款词汇）：前景 3.5% 淡底 + 3px 主色左条；meta 在顶。 */
+.ib-bp-b { background: color-mix(in oklch, var(--foreground) 3.5%, transparent); border: 0; border-left: 3px solid color-mix(in oklch, var(--primary) 45%, transparent); border-radius: 10px; padding: 10px 14px 12px; width: fit-content; max-width: min(860px, 100%); }
+/* 头部信息行（B/C 共用）：名字 + 时间（右对齐）。 */
+.ib-bp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ib-bp-head b { font-size: 12px; font-weight: 650; }
+.ib-bp-time { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 10.5px; }
+/* C 头部信息卡：有边框卡，但 meta 在顶部一行（分隔线），正文在下；hover 右下浮出复制。 */
+.ib-bp-c { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px 12px; width: fit-content; max-width: min(860px, 100%); }
+.ib-bp-c > .ib-bp-head { padding-bottom: 8px; border-bottom: 1px solid color-mix(in oklch, var(--border) 60%, transparent); }
+.ib-bp-c .ib-bp-avatar { width: 22px; height: 22px; font-size: 10.5px; }
+.ib-bp-copy { position: absolute; right: 10px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: 6px; background: none; color: var(--muted-foreground); font-size: 10.5px; cursor: pointer; opacity: 0; transition: opacity 120ms ease, color 120ms ease, background 120ms ease; padding: 2px 6px; }
+.ib-butler-msg-butler:hover .ib-bp-copy, .ib-bp-copy:focus-visible { opacity: 1; }
+.ib-bp-copy:hover { color: var(--foreground); background: var(--muted); }
+/* 悬浮切换条：与页面明显区隔（深底白字胶囊），位置在输入框上方居中。 */
+.ib-bp-bar { position: fixed; bottom: 132px; left: 50%; transform: translateX(-50%); z-index: 90; display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 999px; background: oklch(0.25 0 0 / 0.92); color: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-size: 12px; }
+.ib-bp-bar button { border: 0; background: none; color: #fff; font-size: 14px; line-height: 1; cursor: pointer; padding: 2px 8px; border-radius: 6px; }
+.ib-bp-bar button:hover { background: rgba(255, 255, 255, 0.15); }
+

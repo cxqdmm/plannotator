@@ -45,7 +45,7 @@ import { RequirementStoreError, type RequirementStore } from "./requirements";
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
-export type ButlerActionName = "create-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review";
+export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review";
 
 export interface ButlerActionLaunchInput {
   agent: string;
@@ -99,7 +99,7 @@ export interface ButlerApprovalGate {
     result: { ok: boolean; requirement_id?: string; thread_id?: string; message_id?: string; session?: string; warnings?: string[]; error?: string; code?: string } | null;
   } | null;
   request(input: {
-    action: "create-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review";
+    action: "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review";
     title: string;
     summary: string;
     detail: Record<string, unknown>;
@@ -148,7 +148,7 @@ export interface ButlerActions {
   execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome>;
 }
 
-const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage", "request-review"];
+const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage", "request-review"];
 const ACTION_RESULTS_KEEP = 200;
 
 interface ActionResultsFile {
@@ -473,6 +473,100 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     }
   };
 
+  interface UpdatePayload {
+    requirement: string;
+    title?: string;
+    notes?: string;
+    project_id?: string;
+    agent?: string;
+    idempotency_key: string;
+  }
+
+  /**
+   * update-requirement（owner 2026-11-30「主人批复了调整意见，管家会改需求卡么」）：
+   * 主人在审批里拒绝/批复时写的调整意见，管家照着改**已有的**卡——不再只能重建新卡。
+   * 走审批（同 create）：审批卡上呈改后的完整卡文档，主人看着改后的样子点头。
+   */
+  const prepareUpdate = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    if (!deps.requirementsOn) return { error: failure("requirements_off", "工坊的需求面板关着，这次没有改卡。", 409) };
+    const requirement = text(body.requirement, "requirement", 100, true);
+    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
+    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
+    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
+    if (record.archived_at) return { error: failure("already_archived", `需求《${record.title}》已归档，不能改卡。`, 409) };
+    const title = text(body.title, "title", 200);
+    if ("error" in title) return { error: failure("validation_error", title.error, 422) };
+    const notes = text(body.notes, "notes", 20_000);
+    if ("error" in notes) return { error: failure("validation_error", notes.error, 422) };
+    const projectId = text(body.project_id, "project_id", 100);
+    if ("error" in projectId) return { error: failure("validation_error", projectId.error, 422) };
+    let project = record.project ?? null;
+    if (projectId.value) {
+      project = deps.projectOf?.(projectId.value) ?? null;
+      if (!project) return { error: failure("project_not_found", `没有项目 ${projectId.value}。`, 404) };
+    }
+    const agent = text(body.agent, "agent", 32);
+    if ("error" in agent) return { error: failure("validation_error", agent.error, 422) };
+    const nextTitle = title.value ?? record.title;
+    const nextNotes = notes.value ?? record.notes;
+    const nextAgent = (agent.value !== "" ? (agent.value || record.agent) : null) ?? null;
+    const changed: string[] = [];
+    if (title.value && title.value !== record.title) changed.push("标题");
+    if (notes.value && notes.value !== record.notes) changed.push("内容");
+    if ((project?.id ?? null) !== (record.project?.id ?? null)) changed.push("项目");
+    if ((nextAgent ?? null) !== (record.agent ?? null)) changed.push("agent");
+    if (changed.length === 0) return { error: failure("nothing_to_change", "内容和现状一样，没有要改的；要改就给出 title / notes / project_id / agent。", 422) };
+    const card = renderRequirementCard({
+      id: record.id,
+      title: nextTitle,
+      notes: nextNotes,
+      stage: record.stage,
+      priority: record.priority,
+      project,
+      agent: nextAgent,
+      contexts: record.contexts,
+    });
+    const missing = missingRequirementCardSections(nextNotes);
+    const warnings = missing.length > 0 ? [`缺少章节：${missing.join("、")}`] : [];
+    return {
+      payload: {
+        requirement: record.id,
+        ...(title.value ? { title: title.value } : {}),
+        ...(notes.value ? { notes: notes.value } : {}),
+        ...(projectId.value ? { project_id: projectId.value } : {}),
+        ...(agent.value !== "" ? { agent: agent.value } : {}),
+        idempotency_key: key,
+      },
+      title: `修改需求卡《${record.title}》`,
+      summary: `改 ${changed.join("、")} · 改后见审批卡`,
+      detail: {
+        requirement: record.id,
+        fields: changed,
+        card,
+        ...(eventId ? { event_id: eventId } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
+      },
+    };
+  };
+
+  const executeUpdate = async (payload: UpdatePayload, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    const record = deps.requirements.get(payload.requirement)?.requirement ?? null;
+    if (!record) return failure("requirement_not_found", `没有需求 ${payload.requirement}。`, 404);
+    const project = payload.project_id ? deps.projectOf?.(payload.project_id) ?? null : undefined;
+    if (payload.project_id && !project) return failure("project_not_found", `没有项目 ${payload.project_id}。`, 404);
+    const moved = deps.requirements.patch(payload.requirement, {
+      ...(payload.title ? { title: payload.title } : {}),
+      ...(payload.notes ? { notes: payload.notes } : {}),
+      ...(project ? { project } : {}),
+      ...(payload.agent !== undefined ? { agent: payload.agent === "" ? null : payload.agent } : {}),
+    });
+    const touched = [payload.title ? "标题" : null, payload.notes ? "内容" : null, payload.project_id ? "项目" : null, payload.agent !== undefined ? "agent" : null].filter(Boolean).join("、");
+    audit(payload.requirement, `改了这张卡的${touched}${meta.approved ? "（主人批准）" : ""}`, null, meta.eventId ?? null);
+    const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, requirement: moved };
+    remember(meta.idempotencyKey ?? payload.idempotency_key, "update-requirement", result);
+    return result;
+  };
+
   interface LaunchPayload {
     agent: string;
     project_id?: string;
@@ -704,6 +798,10 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       idempotency_key: String(prepared.payload.idempotency_key),
       event_id: eventId,
     });
+    // 卡片锁（草稿区模式）：送审即锁——主人正在裁决的版本不能被草稿悄悄改掉。
+    // 退回解锁（reviewVerdict），批准保持锁；解锁期间管家直接写卡片文件，锁后改卡走 update-requirement。
+    const reqId = String((prepared.payload as { requirement?: string }).requirement ?? "");
+    if (reqId) deps.requirements.patch(reqId, { cardLocked: true });
     butlerTraceOf(deps.dir).append({
       at: iso(),
       type: "action",
@@ -851,6 +949,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
 
   const executeAction = async (action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
     if (action === "create-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeCreate(payload as unknown as CardPayload, meta));
+    if (action === "update-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeUpdate(payload as unknown as UpdatePayload, meta));
     if (action === "launch-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeLaunch(payload as unknown as LaunchPayload, meta));
     if (action === "archive-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeArchive(payload as unknown as ArchivePayload, meta));
     if (action === "set-stage") return await traceAction(action, payload, meta.eventId ?? null, () => executeSetStage(payload as unknown as { requirement: string; stage: string; idempotency_key: string }, meta));
@@ -901,8 +1000,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       }
 
       const name = action as ButlerActionName;
-      if (name === "create-requirement" || name === "launch-session" || name === "archive-requirement" || name === "stop-session" || name === "set-stage") {
-        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "archive-requirement" ? prepareArchive(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : prepareStop(body, key, event);
+      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "archive-requirement" || name === "stop-session" || name === "set-stage") {
+        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "archive-requirement" ? prepareArchive(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : prepareStop(body, key, event);
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
         if (deps.approvals) {
           const existing = deps.approvals.byKey(key);

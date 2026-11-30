@@ -73,7 +73,7 @@ interface RequirementEventsFile {
 }
 
 /** A field write that passed validation, ready to apply. */
-type RequirementPatch = { title?: string; notes?: string; stage?: Requirement["stage"]; priority?: RequirementPriority; archived?: boolean; threads?: string[]; project?: RequirementProject | null; agent?: string | null };
+type RequirementPatch = { title?: string; notes?: string; stage?: Requirement["stage"]; priority?: RequirementPriority; archived?: boolean; threads?: string[]; project?: RequirementProject | null; agent?: string | null; cardLocked?: boolean | null };
 
 /** Everything a caller can ask the store to do; every failure is a thrown InboxError-shaped {error, code, field}. */
 export interface RequirementStore {
@@ -102,6 +102,12 @@ export interface RequirementStore {
   /** The requirement card (the words a session starts on), as the Workshop's detail read builds it.
    *  The butler's launch action starts an execution session with this card. */
   card?(id: string): string;
+  /** 卡片 md 文件的绝对路径；没有这张卡时 null。 */
+  cardPath?(id: string): string | null;
+  /** 卡片锁：送审/批准/归档后 true，退回后 false。锁管管家，不管主人。 */
+  cardLocked?(id: string): boolean;
+  /** 把每张卡的文件内容同步回记录（轮询用）。 */
+  syncCards?(): void;
   /** Copy a file already on disk into the requirement's own context folder and record it (the butler's
    *  create-requirement action uses it for the chat's attachments; the window's upload route does the same
    *  for base64). `~/…` is the person's home. */
@@ -184,10 +190,11 @@ function normalized(record: Partial<Requirement> & { id: string }): Requirement 
   } as Requirement;
 }
 
-export function createBunRequirementRoutes(options: { dataDir: string; spawnAnnotate?: (file: string) => Promise<{ stdout: string; code: number }>; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址。 */ startCodeReview?: (projectRoot: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore } {
+export function createBunRequirementRoutes(options: { dataDir: string; spawnAnnotate?: (file: string) => Promise<{ stdout: string; code: number }>; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址。 */ startCodeReview?: (projectRoot: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null; /** Tests: how often the card files are re-read (default 2 s). */ cardsSyncMs?: number }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore } {
   /** waiting + 审阅裁决, computed on reads (never stored): any linked session's thread waits on the person;
    *  each deliverable carries its LATEST verdict (events are append-ordered — later ones overwrite earlier). */
   const withWaiting = (record: Requirement): Requirement => {
+    const cardLocked = record.cardLocked === true || record.archived_at != null;
     const waitingThread = record.threads.find((threadId) => options.waitingOf?.(threadId) === true);
     const verdictOf = new Map<string, "approved" | "annotated">();
     for (const event of events.events) {
@@ -196,18 +203,67 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
     }
     const deliverables = verdictOf.size === 0 ? record.deliverables : record.deliverables.map((d) => (verdictOf.has(d.id) ? { ...d, verdict: verdictOf.get(d.id) } : d));
     return waitingThread === undefined
-      ? (deliverables === record.deliverables ? record : { ...record, deliverables })
-      : { ...record, waiting: true, waiting_thread: waitingThread, deliverables };
+      ? (deliverables === record.deliverables ? { ...record, card_locked: cardLocked } as Requirement : { ...record, deliverables, card_locked: cardLocked } as Requirement)
+      : { ...record, waiting: true, waiting_thread: waitingThread, deliverables, card_locked: cardLocked } as Requirement;
   };
   const dir = join(options.dataDir, "requirements");
   const requirementsPath = join(dir, "requirements.json");
   const eventsPath = join(dir, "requirement-events.json");
+  // ── 卡片文件（owner 2026-11-30「需求卡用 md 文档存储，管家直接写文件更灵活」）──
+  // 正文的事实源是 cards/<req>.md；record.notes 是同步缓存（列表/搜索/渲染用）。
+  // 权限是草稿区模式：送审（request-review）即锁，退回解锁，批准/归档保持锁；
+  // 锁后修改走 update-requirement 审批。锁管的是管家（人设/技能的约定），主人永远能改。
+  const cardsDir = join(dir, "cards");
+  const cardPathOf = (id: string): string => join(cardsDir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.md`);
+  const writeCardFile = (id: string, notes: string): void => {
+    try {
+      mkdirSync(cardsDir, { recursive: true });
+      writeFileSync(cardPathOf(id), notes ?? "", { mode: 0o600 });
+      cardMtimes.set(id, statSync(cardPathOf(id)).mtimeMs);
+    } catch {
+      // 文件写失败不阻断记录写入：下一次 notes 变更或同步会再试。
+    }
+  };
+  /** 文件 → 记录的单卡同步（mtime 变了才读）。`why` 仅用于测试断言与 trace。 */
+  const cardMtimes = new Map<string, number>();
+  const syncCardFromDisk = (id: string, opts?: { silent?: boolean }): boolean => {
+    const record = file.requirements.find((r) => r.id === id);
+    if (!record) return false;
+    let mtime = 0;
+    let text: string;
+    try {
+      mtime = statSync(cardPathOf(id)).mtimeMs;
+      text = readFileSync(cardPathOf(id), "utf8");
+    } catch {
+      return false;
+    }
+    if (cardMtimes.get(id) === mtime) return false;
+    cardMtimes.set(id, mtime);
+    if (text === (record.notes ?? "")) return false;
+    record.notes = text;
+    touch(record);
+    if (!opts?.silent) recordEvent(id, "field", { field: "notes", note: "卡片文件被直接修改，内容已同步" });
+    save([id]);
+    return true;
+  };
+  const syncAllCards = (): void => {
+    for (const record of file.requirements) syncCardFromDisk(record.id, { silent: true });
+  };
 
   let file: RequirementsFile = readJson<RequirementsFile>(requirementsPath, { v: 1, requirements: [] });
   let events: RequirementEventsFile = readJson<RequirementEventsFile>(eventsPath, { v: 1, events: [] });
   // A record this build cannot read (a newer Plannotator's field shape) is kept, not dropped: it goes back on every save.
   file.requirements = Array.isArray(file.requirements) ? file.requirements.filter((r) => r && typeof r.id === "string").map(normalized) : [];
   events.events = Array.isArray(events.events) ? events.events.filter((e) => e && typeof e.id === "string") : [];
+  // 迁移（幂等）：每张卡的正文落一个 md 文件；文件在的跳过。之后文件是正文的事实源。
+  try {
+    mkdirSync(cardsDir, { recursive: true });
+    for (const record of file.requirements) {
+      if (!existsSync(cardPathOf(record.id))) writeFileSync(cardPathOf(record.id), record.notes ?? "", { mode: 0o600 });
+    }
+  } catch {
+    // 迁移失败不挡启动：下一次 notes 变更会再写文件。
+  }
 
   /** Who hears that requirements changed: the window stream forwards this as `event: requirements`. */
   const listeners = new Set<(ids: string[]) => void>();
@@ -272,6 +328,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       };
     },
     get(id: string) {
+      syncCardFromDisk(id);
       const record = file.requirements.find((r) => r.id === id);
       if (!record) return null;
       return { requirement: record, events: events.events.filter((event) => event.req === id) };
@@ -282,8 +339,20 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       return sinceId === null ? [...events.events] : events.events.filter((event) => event.id > sinceId);
     },
     card(id: string) {
+      syncCardFromDisk(id);
       return requirementCardOf(at(id));
     },
+    /** 卡片文件的绝对路径（工坊卡面板的「本地链接」；launch 开场白也带它）。 */
+    cardPath(id: string) {
+      return at(id) ? cardPathOf(id) : null;
+    },
+    /** 卡片是否被锁（送审/批准/归档后锁，退回解锁）。锁管管家，不管主人。 */
+    cardLocked(id: string) {
+      const record = at(id);
+      return record.cardLocked === true || record.archived_at != null;
+    },
+    /** 全量同步一次（轮询与测试用；get/card 已按 mtime 单卡即时同步）。 */
+    syncCards: syncAllCards,
     async archive(id: string) {
       const record = at(id);
       const released = [...record.threads];
@@ -340,10 +409,11 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       };
       file.requirements.unshift(record);
       save([record.id]);
+      writeCardFile(record.id, record.notes ?? "");
       recordEvent(record.id, "created");
       return record;
     },
-    patch(id: string, patch: RequirementPatch, opts?: { thread?: string | null }) {
+    patch(id: string, patch: RequirementPatch, opts?: { thread?: string | null; fromCardFile?: boolean }) {
       const record = at(id);
       const thread = typeof opts?.thread === "string" && opts.thread.trim() ? opts.thread.trim() : null;
       if (patch.title !== undefined) {
@@ -389,8 +459,11 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       Object.assign(record, fields);
       if (patch.project !== undefined) record.project = patch.project ?? null;
       if (patch.agent !== undefined) record.agent = patch.agent ?? null;
+      if (patch.cardLocked !== undefined) record.cardLocked = patch.cardLocked ?? null;
       touch(record);
       save([id]);
+      // 正文写穿到卡片文件（文件是事实源）；从文件同步来的 patch 不回写，免得绕圈。
+      if (patch.notes !== undefined && !opts?.fromCardFile) writeCardFile(id, record.notes ?? "");
       return record;
     },
     remove(id: string) {
@@ -464,6 +537,8 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         ? `设计文档「${title}」已批准`
         : `设计文档「${title}」被退回${annotationCount !== null ? `（批注 ${annotationCount} 条）` : ""}`;
       recordEvent(id, "say", { field: "审阅裁决", from: deliverableId, to: decision, note });
+      // 卡片锁（草稿区模式）：送审上锁；裁决退回解锁（管家继续改草稿）；批准保持锁。
+      if (decision === "annotated") record.cardLocked = false;
       touch(record);
       save([id]);
     },
@@ -786,7 +861,9 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       if (deeper === undefined || deeper === "") {
         if (req.method === "GET") {
           const found = store.get(id);
-          return found ? json({ ...found, requirement: withWaiting(found.requirement), card: requirementCardOf(found.requirement) }) : json({ error: "Not found", code: "not_found" }, 404);
+          if (!found) return json({ error: "Not found", code: "not_found" }, 404);
+          syncCardFromDisk(found.requirement.id);
+          return json({ ...found, requirement: withWaiting(found.requirement), card: requirementCardOf(found.requirement), card_path: cardPathOf(found.requirement.id), card_locked: store.cardLocked?.(found.requirement.id) ?? false });
         }
         if (req.method === "PATCH") {
           const input = await body(req);
@@ -799,7 +876,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
             }
             return json({ requirement: found?.requirement ?? null });
           }
-          const { priority, notes, title, stage, archived, threads, project_id, agent } = input;
+          const { priority, notes, title, stage, archived, threads, project_id, agent, cardLocked } = input;
           let project: RequirementProject | null | undefined;
           if (project_id !== undefined) {
             if (project_id !== null && (typeof project_id !== "string" || !project_id.trim())) return json({ error: "project_id: a project id, or null.", code: "validation_error", field: "project_id" }, 400);
@@ -808,7 +885,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
             project = found;
           }
           if (stage !== undefined && stage !== store.get(id)?.requirement.stage) store.say(id, `阶段：${requirementStageLabel(store.get(id)!.requirement.stage)} → ${requirementStageLabel(stage as RequirementStage)}（手动）`, "阶段");
-          return json({ requirement: store.patch(id, { ...(title !== undefined ? { title: title as string } : {}), ...(notes !== undefined ? { notes: notes as string } : {}), ...(stage !== undefined ? { stage: stage as RequirementStage } : {}), ...(priority !== undefined ? { priority: priority as RequirementPriority } : {}), ...(archived !== undefined ? { archived: archived as boolean } : {}), ...(threads !== undefined ? { threads: threads as string[] } : {}), ...(project !== undefined ? { project } : {}), ...(agent !== undefined ? { agent: (agent === null || agent === "") ? null : (agent as string).trim() } : {}) }) });
+          return json({ requirement: store.patch(id, { ...(title !== undefined ? { title: title as string } : {}), ...(notes !== undefined ? { notes: notes as string } : {}), ...(stage !== undefined ? { stage: stage as RequirementStage } : {}), ...(priority !== undefined ? { priority: priority as RequirementPriority } : {}), ...(archived !== undefined ? { archived: archived as boolean } : {}), ...(threads !== undefined ? { threads: threads as string[] } : {}), ...(project !== undefined ? { project } : {}), ...(agent !== undefined ? { agent: (agent === null || agent === "") ? null : (agent as string).trim() } : {}), ...(cardLocked !== undefined ? { cardLocked: cardLocked === true } : {}) }) });
         }
         if (req.method === "DELETE") {
           store.remove(id);
@@ -1019,6 +1096,9 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
     }
   }
 
+  // 卡片文件的轮询同步：管家（或任何人）直接改 cards/<req>.md，最多 2 秒后进记录与台账。
+  const cardsPoll = setInterval(syncAllCards, options.cardsSyncMs ?? 2_000);
+  (cardsPoll as { unref?: () => void }).unref?.();
   return { route, watch, store: { ...store, threadOfSession: (session: string) => options.threadOfSession?.(session) ?? null } };
 }
 
