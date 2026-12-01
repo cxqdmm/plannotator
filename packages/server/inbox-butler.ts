@@ -15,7 +15,7 @@
  * (主人发来的附件按字节落盘，会话用工具可再读)。Nothing here writes anywhere
  * else; the folder is the butler's own.
  */
-import { mkdirSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync, cpSync } from "node:fs";
+import { mkdirSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync, cpSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -102,6 +102,14 @@ export function ensureButlerDir(cardsDir?: string): string {
       // 部署时行尾归一，仓库源不再背这个锅。
       const md = join(dest, "SKILL.md");
       writeFileSync(md, readFileSync(md, "utf8").replace(/\r\n/g, "\n"));
+    }
+    // 源里已退役的技能（如交互卡片）：管家文件夹里的残留部署一并清掉，
+    // 不然旧 SKILL.md 还在，管家仍会被引着生成退役的东西（owner 2026-12-01）。
+    const deployedRoot = join(dir, ".opencode", "skills");
+    if (existsSync(deployedRoot)) {
+      for (const id of readdirSync(deployedRoot)) {
+        if (!existsSync(join(skillsSrc, id, "SKILL.md"))) rmSync(join(deployedRoot, id), { recursive: true, force: true });
+      }
     }
   } catch {
     // 白名单写失败不阻断：会话照常能开，只是技能面退回环境默认（下轮启动再试）。

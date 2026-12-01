@@ -278,6 +278,30 @@ describe("the butler's skill whitelist (owner 2026-11-25「管家要有技能白
     expect(persona).toContain("butler-*");
     expect(persona).toContain("NOT yours");
   });
+
+  test("skills retired from the source are removed from the butler folder (owner 2026-12-01)", async () => {
+    // 交互卡片退役（owner 2026-11-30「html card 浪费 token」）：但书文件夹里残留的
+    // 旧技能目录不再有人照看，还在就会误导管家继续生成卡片。
+    const stale = join(home, "plannotator-butler", ".opencode", "skills", "butler-card-design");
+    mkdirSync(stale, { recursive: true });
+    writeFileSync(join(stale, "SKILL.md"), "name: butler-card-design\n---\n旧技能", "utf8");
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    expect(existsSync(stale)).toBe(false);
+  });
+
+  test("html cards are retired: the persona teaches Markdown answers only (owner 2026-12-01)", async () => {
+    const real = (await import("@plannotator/ai/context")) as typeof import("@plannotator/ai/context");
+    const persona = real.buildButlerPrompt();
+    // 不再教生成：围栏标记、交互卡段、技能引用全部退场。
+    expect(persona).not.toContain("```html card");
+    expect(persona).not.toContain("Interactive cards");
+    expect(persona).not.toContain("butler-card-design");
+    expect(persona).not.toContain("交互卡片");
+    // 明确退役声明：回答一律 Markdown。
+    expect(persona).toContain("Cards are retired");
+    expect(persona).toMatch(/Markdown only/);
+  });
 });
 
 describe("管家的附件（owner 2026-11-25「关键的输入框的基础功能…图片文件等等」)", () => {
