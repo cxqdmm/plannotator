@@ -53,8 +53,6 @@ export function butlerDir(): string {
 
 /** 管家的独有技能（技能 ID 一律 `butler-*`）：写到管家文件夹的 `.opencode/skills/` 下，
  *  opencode 会话（cwd = 这里）只认这些。加新技能时同步加到这份表——白名单按 ID 放行。 */
-/** 卡片协议的围栏标记：模型写三反引号 + html card；源码里用常量拼，避免出现三反引号。 */
-const CARD_FENCE = "```html card";
 
 /** `butler-card` 技能正文：协议、工具类词表、铁律（多选必须先选后确认）、阿里 C 端卡片风格与模板。 */
 

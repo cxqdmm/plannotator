@@ -68,6 +68,9 @@ export function butlerAuto(dir: string, action: string): boolean {
   if (action === "request-review") return false;
   // set-stage（owner 2026-11-29 spec 管家工作流 §8）：裁决批准后的机械推进，默认直接允许——主人可关。
   if (action === "set-stage") return true;
+  // annotate-deliverable（owner 2026-11-30「1和2都是很好的方案」）：代为登记交付物是机械
+  // 事实补录，默认直接允许——真正的拍板点在随后的送审审批里。
+  if (action === "annotate-deliverable") return true;
   return false;
 }
 

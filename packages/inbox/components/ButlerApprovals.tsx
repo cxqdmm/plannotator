@@ -17,6 +17,8 @@ const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'create-requirement': '建需求卡',
   'update-requirement': '改需求卡',
   'launch-session': '启动执行会话',
+  'annotate-deliverable': '登记交付物',
+  'request-review': '送审',
   'archive-requirement': '归档需求',
   'stop-session': '停止会话',
   'set-stage': '推进阶段',
