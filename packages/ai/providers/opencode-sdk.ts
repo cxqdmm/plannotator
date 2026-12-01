@@ -747,7 +747,8 @@ export function consumeOpenCodeEvent(
 /**
  * OpenCode 2.3's streaming events → Ask AI messages:
  *   session.text.delta          → text_delta
- *   session.execution.succeeded → result (the turn ended) / failed, interrupted likewise
+ *   session.execution.succeeded → result (the turn ended)
+ *   session.execution.failed / .interrupted → error, named as such with the upstream cause
  *   everything else (reasoning, steps, usage) is ignored.
  */
 export function mapOpenCodeV2Event(
@@ -804,13 +805,38 @@ export function mapOpenCodeV2Event(
 			return { messages: [{ type: "result", sessionId, success: true }], done: true };
 		case "session.execution.failed":
 		case "session.execution.interrupted":
+			// 失败与被打断分开说，并带上上游的真实原因（现场 2026-12-01：GLM 撑爆会话每轮
+			// 400/1210，笼统的一句话让管家既救不了自己也说不清为什么哑）。
 			return {
-				messages: [{ type: "error", error: "OpenCode's turn ended before an answer (interrupted or failed).", code: "provider_error" }],
+				messages: [{ type: "error", error: openCodeTurnEndError(eventType, props), code: "provider_error" }],
 				done: true,
 			};
 		default:
 			return { messages: [], done: false };
 	}
+}
+
+/** The upstream cause opencode attaches to a failed/interrupted execution, when the event carries one. */
+function openCodeTurnEndCause(props: Record<string, unknown>): string | null {
+	const candidates: unknown[] = [props.error, (props.data as Record<string, unknown> | undefined)?.error, props.message];
+	for (const candidate of candidates) {
+		if (typeof candidate === "string" && candidate.trim()) return candidate.trim().slice(0, 200);
+		if (candidate && typeof candidate === "object") {
+			const shape = candidate as { type?: unknown; message?: unknown };
+			const parts = [typeof shape.type === "string" ? shape.type : "", typeof shape.message === "string" ? shape.message : ""].filter(Boolean);
+			if (parts.length > 0) return parts.join(" ").slice(0, 200);
+		}
+	}
+	return null;
+}
+
+/** 措辞契约：失败（failed）绝不说成被打断（interrupted），也绝不借 abort 的字样——管家侧
+ *  靠「主人是否刚按过停止」判别打断，但别处（trace、页面报错行）都直接读这段文本，含混
+ *  一词就是一次误诊。 */
+function openCodeTurnEndError(eventType: string, props: Record<string, unknown>): string {
+	const what = eventType === "session.execution.interrupted" ? "was interrupted" : "failed";
+	const cause = openCodeTurnEndCause(props);
+	return `OpenCode's turn ${what} before an answer${cause ? `: ${cause}` : "."}`;
 }
 
 export function mapOpenCodeEvent(

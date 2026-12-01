@@ -219,6 +219,15 @@ export class Butler {
   private running = 0;
   /** 连续由事件唤起、中间没有主人说话的次数：防「动作→事件→唤醒→动作」自我循环。 */
   private wakeStreak = 0;
+  /** 主人按过停止（stopStreaming）：聊天收尾只有在这个标记下才把 abort/中断字样的失败当成
+   *  打断。现场 2026-12-01：provider 的失败文本里带 "interrupted"，被字面 regex 误判成打断 →
+   *  空的 stopped 帧 → 页面一言不发（「主人说话，管家没反应」的根因之一）。 */
+  private stopRequested = false;
+  /** 当前会话活过（一轮 query 成功，或重启后续接过旧会话）：撑爆/连败的自愈只对活过的会话做。
+   *  全新会话首轮就失败是另一档问题（模型/参数坏了），重建救不了，也不许循环重建。 */
+  private sessionEverWorked = false;
+  /** 连续失败的回合数（成功清零）：活过的会话连败两次且错误详情不足以判断时，也自愈重建。 */
+  private turnFailures = 0;
   /** Tests inject the brain provider instead of mocking `@plannotator/ai` process-wide (the mock
    *  leaked into every other test file in the same run). Absent: the real opencode-sdk provider. */
   private readonly provider: ButlerBrainProvider | null;
@@ -299,6 +308,9 @@ export class Butler {
       butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "action", summary: "主人打断：没有正在进行的回复", outcome: "no-op" });
       return { ok: false, error: "管家没有正在进行的回复。" };
     }
+    // 收尾凭这个标记判别打断（而非错误文本的字面）：只有主人真的按过停止，含 abort/
+    // interrupted 字样的失败才算打断。
+    this.stopRequested = true;
     session.abort();
     butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "action", summary: "主人打断：中止当前回合", outcome: "ok" });
     return { ok: true };
@@ -343,6 +355,8 @@ export class Butler {
     if (priorId) {
       try {
         this.brainSession = await provider.resumeSession(priorId, buildButlerPrompt());
+        // 旧会话能续接 = 它此前是活的（重启后发现会话撑爆的自愈靠这个标记放行）。
+        this.sessionEverWorked = true;
         return this.brainSession;
       } catch {
         // 会话没了（存储清理等）：重新 bootstrap。
@@ -397,6 +411,16 @@ export class Butler {
     } catch {
       // 写不掉也没关系：进程内的 brainSession 已清空，这一次仍会重建。
     }
+  }
+
+  /**
+   * 会话层面的「上下文/参数不可用」（撑爆窗口、上游参数 400）：换一个新会话就能活，
+   * 不是这轮答不了。现场 2026-12-01：一个月的会话 ~222 条消息 ≈ 26 万 token，超出
+   * glm-5.3-flash 的窗口后 GLM 对每轮都回 400/1210，管家从此永久哑火。
+   */
+  private static contextOverflow(error: unknown): boolean {
+    const text = error instanceof Error ? error.message : String(error);
+    return /invalid-request|API 调用参数有误|\b1210\b|context.{0,32}(length|exceed|too long)|prompt.{0,32}too long|too many tokens/i.test(text);
   }
 
   /**
@@ -530,16 +554,35 @@ export class Butler {
       }
       const trimmed = reply.trim();
       if (!trimmed) throw new Error("the butler gave no answer");
+      this.turnFailures = 0;
+      this.sessionEverWorked = true;
       return trimmed;
+    };
+    const heal = (why: string, summary: string): void => {
+      butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "fuse", summary, detail: why.slice(0, 200), outcome: "ok" });
+      this.forgetSession();
+      this.sessionEverWorked = false;
+      this.turnFailures = 0;
     };
     try {
       return await run();
     } catch (error) {
       // 续接通过了、prompt 才被拒（会话在 resumed 之后被删）：自愈一次，不把错误抛给主人。
-      if (!Butler.staleSession(error)) throw error;
-      butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "fuse", summary: "会话 id 失效，自愈重建", outcome: "ok" });
-      this.forgetSession();
-      return await run();
+      if (Butler.staleSession(error)) {
+        const why = error instanceof Error ? error.message : String(error);
+        heal(why, "会话 id 失效，自愈重建");
+        return await run();
+      }
+      // 会话撑爆（现场 2026-12-01：GLM 每轮 400/1210，管家永久哑火）或活会话连败两次
+      // （错误详情不达时的兜底）：丢掉旧会话，本轮内 bootstrap 新会话把这轮答完——主人
+      // 什么都不用做。自愈只对「活过」的会话做，全新会话失败不重建（防循环）。
+      this.turnFailures += 1;
+      if (this.sessionEverWorked && (Butler.contextOverflow(error) || this.turnFailures >= 2)) {
+        const why = error instanceof Error ? error.message : String(error);
+        heal(why, "会话不可用（上下文过载或连续失败），自愈重建");
+        return await run();
+      }
+      throw error;
     }
   }
 
@@ -627,6 +670,7 @@ export class Butler {
         const send = (payload: Record<string, unknown>) =>
           controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\n\n`));
         this.wakeStreak = 0;
+        this.stopRequested = false;
         try {
           this.appendHistory({ at: new Date().toISOString(), role: "you", text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) });
           reply = await this.askButlerStream(
@@ -648,8 +692,11 @@ export class Butler {
           send({ done: true, reply });
         } catch (error) {
           const why = error instanceof Error ? error.message : String(error);
-          // 主人主动打断（abort/interrupted）：已流出的部分算数——落历史、发 done 帧。
-          if (/abort|interrupt/i.test(why)) {
+          // 主人主动打断：只有主人刚按过停止才算（stopRequested），不再按错误文本的字面猜——
+          // provider 的失败文本里也带 "interrupted"（现场 2026-12-01：失败被误判成打断，空的
+          // stopped 帧让页面一言不发）。已流出的部分算数——落历史、发 done 帧。
+          if (this.stopRequested && /abort|interrupt/i.test(why)) {
+            this.stopRequested = false;
             if (received.trim()) {
               this.appendHistory({ at: new Date().toISOString(), role: "butler", text: received.trim() });
               send({ done: true, reply: received.trim(), stopped: true });
@@ -657,6 +704,14 @@ export class Butler {
               send({ done: true, reply: "", stopped: true });
             }
           } else {
+            // 失败要看得见也要查得到：错误帧给页面，trace 里留一条（「没反应」从此有据可查）。
+            butlerTraceOf(this.dir).append({
+              at: new Date().toISOString(),
+              type: "turn",
+              summary: traceBrief(message || `（主人发来了 ${files.length} 个附件）`, 160),
+              outcome: "error",
+              detail: why.slice(0, 200),
+            });
             send({ error: why });
           }
         }

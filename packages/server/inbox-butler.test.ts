@@ -15,6 +15,12 @@ import { join } from "node:path";
 const resumed: string[] = [];
 /** 会话 id 在 opencode 侧已经不存在（模拟存储被清理/别的装机留下的 state.json）。 */
 const staleIds = new Set<string>();
+/** 指定会话 id 的回合一律这样失败（模拟撑爆/上游 400：会话在，但每轮 prompt 都被拒）。 */
+const poisoned = new Map<string, string>();
+/** 所有会话一律这样失败（重建救不了的场景：防自愈循环的哨兵）。 */
+let failAll: string | null = null;
+/** 慢回合挂点：query 先流一段再挂住，等 abort() 放行（测主人的停止按钮）。 */
+const slowTurn: { armed: boolean; running: boolean; release: (() => void) | null } = { armed: false, running: false, release: null };
 
 /** 注入的大脑提供者（不再 mock 整个 @plannotator/ai：进程级 mock 会漏进同一次运行里的其它测试文件）。 */
 const fakeProvider = {
@@ -28,7 +34,12 @@ function fakeSession(id: string, stale = false) {
   return {
     id,
     parentSessionId: null,
-    abort() {},
+    get isActive() {
+      return slowTurn.running;
+    },
+    abort() {
+      slowTurn.release?.();
+    },
     // 回声回合：把提示原样带回来，方便断言注入的正是原话。
     query: async function* (prompt: string, options?: { files?: { name: string; mime: string; dataUrl: string }[] }) {
       // 循环保险：同一个工具+同一份输入连着来 4 次，这一轮要被中止。
@@ -39,8 +50,21 @@ function fakeSession(id: string, stale = false) {
         yield { type: 'text', text: '不该走到这里' };
         return;
       }
+      // 慢回合：先出一段，再挂住等主人的停止。
+      if (slowTurn.armed && prompt.includes('长故事')) {
+        slowTurn.running = true;
+        yield { type: 'text', text: '开头…' };
+        await new Promise<void>((resolve) => {
+          slowTurn.release = resolve;
+        });
+        slowTurn.running = false;
+        throw new Error('OpenCode query aborted.');
+      }
       // 续接拿到了句柄、prompt 才被拒（opencode 的真实形态：400 Invalid session ID）。
       if (stale) throw new Error('OpenCode rejected prompt: OpenCode prompt refused (400): {"message":"Invalid session ID","field":"sessionID"}');
+      // 会话级失败（撑爆/上游 400）：句柄好的，每轮 prompt 都被拒，错误带上游真实原因。
+      const failText = failAll ?? poisoned.get(id);
+      if (failText) throw new Error(failText);
       const inline = (options?.files ?? []).map((file) => `[file ${file.name}]`).join(",");
       yield { type: "text", text: `回复：${prompt}${inline ? ` | 内联:${inline}` : ""}` };
     },
@@ -54,6 +78,11 @@ let butlerModule: typeof import("./inbox-butler");
 beforeEach(async () => {
   resumed.length = 0;
   staleIds.clear();
+  poisoned.clear();
+  failAll = null;
+  slowTurn.armed = false;
+  slowTurn.running = false;
+  slowTurn.release = null;
   home = mkdtempSync(join(tmpdir(), "plannotator-butler-home-"));
   process.env.PLANNOTATOR_BUTLER_DIR = join(home, "plannotator-butler");
   const binDir = mkdtempSync(join(tmpdir(), "plannotator-butler-bin-"));
@@ -143,6 +172,70 @@ describe("the butler streaming chat", () => {
     const state = JSON.parse(readFileSync(join(home, "plannotator-butler", "state.json"), "utf8")) as { sessionId: string };
     expect(state.sessionId).toStartWith("ses_butler");
     expect(resumed.at(-1)).toBe(state.sessionId);
+  });
+
+  // 现场事故 2026-12-01：一个月的会话撑爆模型窗口，GLM 每轮 400/1210，管家永久哑火。
+  // 自愈：本轮内丢掉旧会话、bootstrap 新会话把这句答完，主人什么都不用做。
+  test.skipIf(process.platform === "win32")("a session that overflows self-heals inside the turn: fresh session, reply still lands", async () => {
+    const butler = await loadButler(fakeBin);
+    await chat(butler, "第一句");
+    const old = JSON.parse(readFileSync(join(home, "plannotator-butler", "state.json"), "utf8")) as { sessionId: string };
+    poisoned.set(old.sessionId, "OpenCode's turn failed before an answer: provider.invalid-request API 调用参数有误，请检查文档。");
+    const { frames } = await chat(butler, "你还在吗");
+    expect(frames.some((frame) => typeof frame.error === "string")).toBe(false);
+    const done = frames.find((frame) => frame.done === true);
+    expect(done).toBeDefined();
+    expect(String(done!.reply)).toContain("你还在吗");
+    // state.json 换成新 id；旧 id 在自愈前被续接过一次，新 id 来自本轮的 bootstrap。
+    const now = JSON.parse(readFileSync(join(home, "plannotator-butler", "state.json"), "utf8")) as { sessionId: string };
+    expect(now.sessionId).toStartWith("ses_butler");
+    expect(now.sessionId).not.toBe(old.sessionId);
+    expect(resumed).toContain(old.sessionId);
+    expect(resumed.at(-1)).toBe(now.sessionId);
+    // trace 留痕：为什么重建、当时是什么错误。
+    const trace = butlerTraceOf(join(home, "plannotator-butler")).read();
+    expect(trace.some((entry) => entry.type === "fuse" && (entry.detail ?? "").includes("invalid-request"))).toBe(true);
+  });
+
+  // 现场事故 2026-12-01 的静音链路：provider 失败文本含 "interrupted"，被字面 regex 当成
+  // 主人打断 → 空的 stopped 帧 → 页面一言不发。失败必须走 error 帧，且没有按过停止就永远
+  // 不许是 stopped。
+  test("a provider failure is an error frame with words, never a silent stopped frame", async () => {
+    const butler = await loadButler(fakeBin);
+    failAll = "OpenCode's turn was interrupted before an answer: provider.invalid-request API 调用参数有误，请检查文档。";
+    try {
+      const { frames } = await chat(butler, "在吗");
+      const errorFrame = frames.find((frame) => typeof frame.error === "string");
+      expect(errorFrame).toBeDefined();
+      expect(String(errorFrame!.error)).toContain("参数有误");
+      expect(frames.some((frame) => frame.done === true)).toBe(false);
+      // 会话还没活过就失败：不重建（重建救不了，也不许循环烧 bootstrap）。
+      expect(resumed).toHaveLength(1);
+    } finally {
+      failAll = null;
+    }
+    // 失败进 trace：静音从此有据可查。
+    const trace = butlerTraceOf(join(home, "plannotator-butler")).read();
+    expect(trace.some((entry) => entry.type === "turn" && entry.outcome === "error")).toBe(true);
+  });
+
+  // 主人的停止按钮：挂住的回合被中止后是 done+stopped（已流出的部分保留），不是 error。
+  test.skipIf(process.platform === "win32")("pressing stop mid-turn ends it as a stopped frame, keeping the streamed part", async () => {
+    const butler = await loadButler(fakeBin);
+    await chat(butler, "第一句");
+    slowTurn.armed = true;
+    const pending = chat(butler, "讲个长故事");
+    while (!slowTurn.running) await new Promise((resolve) => setTimeout(resolve, 10));
+    const stop = await butler.route(
+      new Request("http://127.0.0.1:53998/api/inbox/butler/stop", { method: "POST", headers: { "sec-fetch-site": "same-origin" } }),
+      new URL("http://127.0.0.1:53998/api/inbox/butler/stop"),
+    );
+    expect(((await stop!.json()) as { ok: boolean }).ok).toBe(true);
+    const { frames } = await pending;
+    const done = frames.find((frame) => frame.done === true) as { stopped?: boolean; reply?: string } | undefined;
+    expect(done?.stopped).toBe(true);
+    expect(done?.reply).toContain("开头");
+    expect(frames.some((frame) => typeof frame.error === "string")).toBe(false);
   });
 
   test("the session route hands out the id and a paste-ready terminal command", async () => {

@@ -568,3 +568,51 @@ describe("OpenCode 2.x reasoning and tool events (the butler's process view)", (
 		expect(consumeOpenCodeEvent({ type: "session.tool.called", data: { sessionID: "s2", id: "t1", input: {} } }, "s1", state).messages).toEqual([]);
 	});
 });
+
+// 现场 2026-12-01：管家会话撑爆 GLM 窗口后每轮 400/1210，笼统的「ended before an answer
+// (interrupted or failed)」既让管家救不了自己，字面上的 "interrupted" 还被管家当成主人打断
+// ——页面一言不发。失败与被打断必须分开说，并带上上游的真实原因。
+describe("OpenCode 2.3 execution end events name failure vs interruption with the upstream cause", () => {
+	test("a failed execution says failed, never abort, and carries the upstream cause", () => {
+		const mapped = consumeOpenCodeEvent(
+			{
+				type: "session.execution.failed",
+				data: { sessionID: "s1", error: { type: "provider.invalid-request", message: "API 调用参数有误，请检查文档。", status: 400 } },
+			},
+			"s1",
+			createOpenCodeQueryState(),
+		);
+		expect(mapped.done).toBe(true);
+		expect(mapped.messages).toHaveLength(1);
+		const message = mapped.messages[0] as { type: string; error: string };
+		expect(message.type).toBe("error");
+		expect(message.error).toContain("failed");
+		expect(message.error).toContain("provider.invalid-request");
+		expect(message.error).toContain("API 调用参数有误");
+		expect(message.error).not.toMatch(/abort|interrupt/i);
+	});
+
+	test("an interrupted execution says interrupted, distinct from a failure", () => {
+		const mapped = consumeOpenCodeEvent(
+			{ type: "session.execution.interrupted", data: { sessionID: "s1" } },
+			"s1",
+			createOpenCodeQueryState(),
+		);
+		expect(mapped.done).toBe(true);
+		const message = mapped.messages[0] as { type: string; error: string };
+		expect(message.error).toContain("interrupted");
+		expect(message.error).not.toMatch(/\babort\b/i);
+		expect(message.error).not.toContain("failed:");
+	});
+
+	test("no upstream detail still ends the turn with a failure line", () => {
+		const mapped = consumeOpenCodeEvent(
+			{ type: "session.execution.failed", data: { sessionID: "s1" } },
+			"s1",
+			createOpenCodeQueryState(),
+		);
+		expect(mapped.done).toBe(true);
+		const message = mapped.messages[0] as { type: string; error: string };
+		expect(message.error).toContain("failed");
+	});
+});
