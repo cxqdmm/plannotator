@@ -2324,7 +2324,7 @@ export const inboxApi = {
   /** 管家页的「审批」页签：待批 + 已决定 + 授权开关。 */
   butlerApprovals: () => get<InboxButlerApprovalsModel>(inboxUrl('/butler/approvals')),
   /** 管家台账（只读）：每个需求一行摘要；点开再看一份的完整台账（服务端渲染的 Markdown）+ 交付物。 */
-  butlerLedger: () => get<{ ledgers: InboxButlerLedgerRow[] }>(inboxUrl('/butler/ledger')),
+  butlerLedger: () => get<{ ledgers: InboxButlerLedgerRow[]; queue?: InboxButlerQueueItem[] }>(inboxUrl('/butler/ledger')),
   butlerLedgerOf: (req: string) =>
     get<{ ledger: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[] }>(inboxUrl(`/butler/ledger/${encodeURIComponent(req)}`)),
   /** 交付物直达：系统默认程序打开一个交付物（reveal: 回资源管理器定位）。 */
@@ -2376,7 +2376,7 @@ export const inboxApi = {
 export interface InboxButlerApproval {
   id: string;
   kind: 'butler-action';
-  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage';
+  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'request-review' | 'annotate-deliverable';
   status: 'pending' | 'approved' | 'denied' | 'failed';
   title: string;
   summary: string;
@@ -2405,6 +2405,17 @@ export interface InboxButlerApproval {
 
 /** `GET /api/inbox/butler/approvals`. */
 /** 管家台账的一行（GET /butler/ledger）：摘要列表用；详情另带 markdown。 */
+/** 在办栈条目（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完出栈」）：
+ *  派生视图不落库——账本路由每次现算，处理完（decide/verdict/球离开/回合清零/
+ *  后续 started）即从响应中消失。 */
+export interface InboxButlerQueueItem {
+  kind: 'approve' | 'relay' | 'nag' | 'review' | 'reply' | 'fail';
+  req: string | null;
+  title: string;
+  directive: string;
+  since: string;
+}
+
 export interface InboxButlerLedgerRow {
   req: string;
   title: string;

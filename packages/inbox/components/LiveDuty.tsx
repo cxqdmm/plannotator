@@ -8,7 +8,7 @@
  * （原型三方案 B 球权分组 / C 聚焦面板已按「被否即删」移除；截图存 scratch-live-proto/。）
  */
 import { useEffect, useState } from 'react';
-import { inboxApi, type InboxButlerLedgerRow } from '../api';
+import { inboxApi, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
 import { requirementStageLabel, type RequirementStage } from '@plannotator/core/requirements-types';
 
 function stageWord(stage: string): string {
@@ -61,6 +61,8 @@ function nudgeNow(row: InboxButlerLedgerRow) {
 
 interface Props {
   rows: InboxButlerLedgerRow[];
+  /** 在办栈（owner 2026-11-30 spec）：等管家处理的事，账本路由派生，处理完出栈。 */
+  queue: InboxButlerQueueItem[];
   /** 全局三数（概览列收敛后由实况承担）：需要你 / 在跑 / 待批。 */
   totals: { needYou: number; running: number; pending: number };
   /** 需求 → 待批数（行上待批徽语用）。 */
@@ -71,17 +73,17 @@ interface Props {
   onOpenApprovals: () => void;
 }
 
-export function LiveDuty({ rows, totals, pendingByReq, delivSeen, onOpenReq, onOpenApprovals }: Props) {
+export function LiveDuty({ rows, queue, totals, pendingByReq, delivSeen, onOpenReq, onOpenApprovals }: Props) {
   // 阈值从配置读（配置抽屉改了这里跟着变）。
   const [thresholds, setThresholds] = useState<Thresholds>({ idleMinutes: 20, cooldownMinutes: 20, maxNags: 2 });
   useEffect(() => {
     void inboxApi.butlerExpectingConfig().then((answer) => setThresholds({ idleMinutes: answer.idleMinutes, cooldownMinutes: answer.cooldownMinutes, maxNags: answer.maxNags })).catch(() => {});
   }, []);
-  const [, tick] = useState(0);
+  const [tick, setTick] = useState(0);
 
   // 倒计时每秒走：纯本地从数据里的闲置时长递推。
   useEffect(() => {
-    const t = setInterval(() => tick((v) => v + 1), 1000);
+    const t = setInterval(() => setTick((v) => v + 1), 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -89,6 +91,7 @@ export function LiveDuty({ rows, totals, pendingByReq, delivSeen, onOpenReq, onO
 
   return (
     <div className="ib-butler-live">
+      <QueueView items={queue} tick={tick} onOpenReq={onOpenReq} onOpenApprovals={onOpenApprovals} />
       <div className="ib-butler-live-sum">
         <span className="ib-butler-live-sum-num">需要你 <b>{totals.needYou}</b></span>
         <span className="ib-butler-live-sum-num">在跑 <b>{totals.running}</b></span>
@@ -181,7 +184,7 @@ interface BallDraft {
   selected: string[];
   text: string;
 }
-const ballKind = (kind: string): 'single' | 'multi' | 'text' => (kind === 'multi' || kind === 'text' ? (kind as 'multi' | 'text') : 'single');
+const ballKind = (kind: string): 'single' | 'multi' | 'text' | 'action' => (kind === 'multi' || kind === 'text' || kind === 'action' ? (kind as 'multi' | 'text' | 'action') : 'single');
 const ballCap = (value: string): string => (value.length > 200 ? `${value.slice(0, 200)}…` : value);
 
 function LiveAnswer({ cards }: { cards: BallCardEntry[] }) {
@@ -193,6 +196,8 @@ function LiveAnswer({ cards }: { cards: BallCardEntry[] }) {
   const stage = (key: string, patch: Partial<BallDraft>) =>
     setDrafts((current) => ({ ...current, [key]: { selected: current[key]?.selected ?? [], text: current[key]?.text ?? '', ...patch } }));
   const hasContent = (card: BallCardEntry): boolean => {
+    // action 项不走 picks（自己的 完成/做不到 按钮），不进批量发送。
+    if (ballKind(card.question.kind) === 'action') return false;
     const d = drafts[card.key];
     if (!d) return false;
     return ballKind(card.question.kind) === 'text' ? d.text.trim().length > 0 : d.selected.length > 0;
@@ -210,7 +215,7 @@ function LiveAnswer({ cards }: { cards: BallCardEntry[] }) {
       // 全部问题投递——Agent 收到一条完整回复，而不是逐题连发。
       const entries = staged.map((card) => {
         const d = drafts[card.key]!;
-        const kind = ballKind(card.question.kind);
+        const kind: 'multi' | 'text' | 'single' = card.question.kind === 'text' ? 'text' : card.question.kind === 'multi' ? 'multi' : 'single';
         return {
           key: card.key,
           revision: card.question.revision,
@@ -246,6 +251,40 @@ function LiveAnswer({ cards }: { cards: BallCardEntry[] }) {
               <span className="ib-butler-live-ball-done">已答复</span>
             ) : (
               <>
+                {kind === 'action' && (
+                  <div className="ib-butler-live-ball-opts">
+                    <button
+                      type="button"
+                      className="ib-butler-live-ball-opt"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        inboxApi.markAction(card.message_id, card.key, { outcome: 'done', ...(note.trim() ? { note: note.trim() } : {}) }).then(() => {
+                          setDoneKeys((keys) => [...keys, card.key]);
+                          setNote('');
+                        }).catch(() => setError('没有标上；请到会话里操作。')).finally(() => setBusy(false));
+                      }}
+                    >
+                      ✅ 完成
+                    </button>
+                    <button
+                      type="button"
+                      className="ib-butler-live-ball-opt"
+                      data-on={note.trim() ? '' : undefined}
+                      disabled={busy || !note.trim()}
+                      title="填一句原因（左侧输入框），点「做不到」随决定送到管家"
+                      onClick={() => {
+                        setBusy(true);
+                        inboxApi.markAction(card.message_id, card.key, { outcome: 'cant', note: note.trim() }).then(() => {
+                          setDoneKeys((keys) => [...keys, card.key]);
+                          setNote('');
+                        }).catch(() => setError('没有标上；请到会话里操作。')).finally(() => setBusy(false));
+                      }}
+                    >
+                      ✕ 做不到
+                    </button>
+                  </div>
+                )}
                 {(kind === 'single' || kind === 'multi') && (
                   <div className="ib-butler-live-ball-opts">
                     {card.question.choices.map((choice) => (
@@ -294,6 +333,52 @@ function LiveAnswer({ cards }: { cards: BallCardEntry[] }) {
       )}
       {allDone && <div className="ib-butler-live-ball-done">已全部答复，球交回 Agent 了</div>}
       {error && <div className="ib-butler-live-ball-err">{error}</div>}
+    </div>
+  );
+}
+
+/** ── 原型 · 在办栈（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完出栈」）：
+ *  条目 = 类型徽 + 需求 + 编排指令（下一步）+ 停留时长（走秒）；合成演示条目与实况
+ *  真活球混排——真活球点「去答复」滚到下方作答区。真实接入走 spec 的 queueOf 派生。 ── */
+const Q_KIND_LABEL: Record<InboxButlerQueueItem['kind'], string> = { approve: '待批', nag: '催办', review: '待送审', relay: '待转达', reply: '汇报', fail: '启动失败' };
+const Q_KIND_TONE: Record<InboxButlerQueueItem['kind'], string> = { approve: 'blue', nag: 'amber', review: 'blue', relay: 'green', reply: 'green', fail: 'red' };
+
+/** 在办栈（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完自动出栈」）：
+ *  账本路由派生的真实条目——类型徽 + 需求 + 编排指令 + 停留时长走秒，最久的最上；
+ *  点条目跳对应台账（审批单跳审批面板）。空栈：管家没有在办的事。 */
+function QueueView({ items, tick, onOpenReq, onOpenApprovals }: { items: InboxButlerQueueItem[]; tick: number; onOpenReq: (req: string) => void; onOpenApprovals: () => void }) {
+  const sinceSecOf = (item: InboxButlerQueueItem): number => {
+    const base = Math.floor((Date.now() - Date.parse(item.since)) / 1000);
+    return Math.max(0, base) + (tick % 60) * 0;
+  };
+  const mmss = (sec: number): string => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  const sorted = [...items].sort((a, b) => sinceSecOf(b) - sinceSecOf(a));
+  return (
+    <div className="ib-qproto">
+      <div className="ib-qproto-hd">
+        <b>在办</b>
+        <span>{sorted.length > 0 ? `${sorted.length} 件等管家处理 · 处理完自动出栈` : '管家没有在办的事'}</span>
+      </div>
+      {sorted.length === 0 ? (
+        <div className="ib-qproto-empty">管家没有在办的事。</div>
+      ) : (
+        sorted.map((item, index) => (
+          <button
+            key={`${item.kind}-${item.title}-${item.since}-${index}`}
+            type="button"
+            className="ib-qproto-item"
+            data-tone={Q_KIND_TONE[item.kind]}
+            onClick={() => (item.req ? onOpenReq(item.req) : onOpenApprovals())}
+          >
+            <span className="ib-qproto-kind" data-tone={Q_KIND_TONE[item.kind]}>{Q_KIND_LABEL[item.kind]}</span>
+            <span className="ib-qproto-main">
+              <b>{item.title}</b>
+              <span className="d">→ {item.directive}</span>
+            </span>
+            <span className="ib-qproto-since" title="停留时长">{mmss(sinceSecOf(item))}</span>
+          </button>
+        ))
+      )}
     </div>
   );
 }

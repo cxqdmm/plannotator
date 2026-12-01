@@ -628,14 +628,14 @@ describe("需要你＝球权派生（owner 2026-11-29「只算最新的」；202
     expect(balls.size).toBe(0);
   });
 
-  test("已回答 / action 项 / 被替换 / 已搁置的问题不算球；人发言和未知归属也不算", () => {
+  test("已回答 / 做完的 action / 被替换 / 已搁置的不算球；未完的 action 算球（owner 2026-11-30「:::action 也要给到主人」）", () => {
     const balls = questionBalls(
-      [q("qa", "m1", { answer: { kind: "single", value: "A" } }), q("qact", "m2", { kind: "action" }), q("qsup", "m3", { superseded_by: { id: "x" } }), q("qaside", "m4", { set_aside: true }), q("q5", "m5")],
-      (id) => (id === "m5" ? msg("m5", "t5", "person", "2026-01-01T00:00:00Z") : msg(id, `t_${id}`, "agent", "2026-01-01T00:00:00Z")),
-      (threadId) => `t_${threadId}`,
-      () => null,
+      [q("qa", "m1", { answer: { kind: "single", value: "A" } }), q("qdone", "m2", { kind: "action", action_result: { outcome: "done", note: null, at: "x", by: "person" } }), q("qopen", "m3", { kind: "action" }), q("qsup", "m4", { superseded_by: { id: "x" } }), q("qaside", "m5", { set_aside: true })],
+      (id) => msg(id, `t_${id}`, "agent", "2026-01-01T00:00:00Z"),
+      (threadId) => threadId.slice(2),
+      () => "req_a",
     );
-    expect(balls.size).toBe(0);
+    expect(balls.get("req_a")?.map((b) => b.key)).toEqual(["qopen"]);
   });
 });
 

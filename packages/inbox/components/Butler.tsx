@@ -10,7 +10,7 @@ import { copyTextToClipboard } from '@plannotator/ui/utils/clipboard';
 import { isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
 import { Tip } from '@plannotator/ui/components/inbox-thread/Tip';
 import { Icon } from '../icons';
-import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerLedgerRow } from '../api';
+import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
 
 import { ButlerApprovals, ButlerAuthSettings } from './ButlerApprovals';
 import { ButlerLedger } from './ButlerLedger';
@@ -82,6 +82,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
   /** 概览列的计数（owner 2026-11-27 选定 B 布局：三块 + 前三件需求；行带完整台账行）。 */
   /** 全量活跃台账行（等你清单与新交付物徽标的数据源；概览行点击定位台账用）。 */
   const [ledgerRows, setLedgerRows] = useState<InboxButlerLedgerRow[]>([]);
+  const [butlerQueue, setButlerQueue] = useState<InboxButlerQueueItem[]>([]);
   // 台账抽屉的定位（owner 2026-11-28 联动）：点概览行直达详情。
   const [ledgerPick, setLedgerPick] = useState<string | null>(null);
   /** header 上的刷新（owner 2026-11-28「刷新也放在 header 上」）：计数变化即触发台账重读。 */
@@ -224,6 +225,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
         .then((answer) => {
           const active = (answer?.ledgers ?? []).filter((row) => !row.archived);
           setLedgerRows(active);
+          setButlerQueue(answer?.queue ?? []);
         })
         .catch(() => {});
     };
@@ -422,6 +424,16 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                 <Icon name="book" size={15} />
                 台账
                 {delivUnseen && <span className="ib-butler-raildot" title="有新交付物" />}
+              </button>
+              {/* 工坊入口（owner 2026-11-30「工坊融合进管家页面作为菜单」，先选最简的跳转桥）：
+                  点击直达工坊整页（#requirements）；融合深度以后要升级再说。 */}
+              <button
+                type="button"
+                className="ib-butler-navbtn"
+                onClick={() => (location.hash = '#requirements')}
+              >
+                <Icon name="doc" size={15} />
+                工坊
               </button>
               <button type="button" className="ib-butler-navbtn" role="tab" aria-selected={section === 'trace'} data-on={section === 'trace'} onClick={() => setSection(section === 'trace' ? 'chat' : 'trace')}>
                 <Icon name="map" size={15} />
@@ -671,7 +683,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                       />
                     )}
                     {section === 'trace' && <ButlerTrace open={section === 'trace'} rows={ledgerRows} />}
-                    {section === 'live' && <LiveDuty rows={ledgerRows} totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }} pendingByReq={pendingByReqRecord} delivSeen={delivSeen} onOpenReq={openLedgerOf} onOpenApprovals={() => setSection('approvals')} />}
+                    {section === 'live' && <LiveDuty rows={ledgerRows} queue={butlerQueue} totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }} pendingByReq={pendingByReqRecord} delivSeen={delivSeen} onOpenReq={openLedgerOf} onOpenApprovals={() => setSection('approvals')} />}
                     {section === 'ledger' && (
                       <ButlerLedger
                         open={section === 'ledger'}

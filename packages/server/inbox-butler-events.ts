@@ -183,14 +183,16 @@ export interface QuestionBall {
  *  会让主人答不了其余的）；被更新的任何消息盖过去 → 整稿成历史，退出需要你。
  *  每需求一列活球，按消息时间与题位排序。纯函数：访问器注入，可测。 */
 export function questionBalls(
-  questions: Iterable<Pick<InboxQuestionRecord, "message_id" | "key" | "position" | "kind" | "prompt" | "answer" | "superseded_by" | "set_aside">>,
+  questions: Iterable<Pick<InboxQuestionRecord, "message_id" | "key" | "position" | "kind" | "prompt" | "answer" | "action_result" | "superseded_by" | "set_aside">>,
   messageOf: (id: string) => { thread_id?: string; author?: { kind?: string }; created_at?: string } | null | undefined,
   latestMessageIdOf: (threadId: string) => string | null,
   requirementOf: (threadId: string) => string | null,
 ): Map<string, QuestionBall[]> {
   const balls = new Map<string, QuestionBall[]>();
   for (const q of questions) {
-    if (q.kind === "action" || q.answer || q.superseded_by || q.set_aside) continue;
+    // :::action（等主人动手的事）与问题同权：都是球，完成了（action_result）/答了（answer）才出栈。
+    const settled = q.answer || (q.kind === "action" ? q.action_result : false);
+    if (settled || q.superseded_by || q.set_aside) continue;
     const message = messageOf(q.message_id);
     if (!message || message.author?.kind !== "agent" || !message.thread_id) continue;
     if (latestMessageIdOf(message.thread_id) !== q.message_id) continue;
@@ -223,6 +225,8 @@ export interface ButlerEventsOptions {
   pollMs?: number;
   /** The merged digest, when something needs the butler (§8.1). */
   onWake?: (digest: string, events: ButlerEvent[]) => void;
+  /** 待批审批（在办栈用）：审批面板的 pending 单。缺省 = 栈里没有待批条目。 */
+  approvalsList?: () => { id: string; title: string; requested_at: string; requirement?: string | null }[];
 }
 
 export const BUTLER_EVENT_MERGE_MS = 60_000;
@@ -516,9 +520,11 @@ export function projectInboxLine(line: InboxLine, messageOf: (id: string) => Inb
   }
   if (line.kind === "question") {
     const question = line.record;
-    // Only a standing question asks anything of the person: an answered, set-aside or superseded
-    // one is history, and an action item is not a question (the person does it or says they can't).
-    if (question.kind === "action" || question.answer || question.superseded_by || question.set_aside) return [];
+    // Only a standing ask reaches the butler: an answered, set-aside or superseded one is
+    // history; an action item (owner 2026-11-30「:::action 也要给到主人」) counts too —
+    // it is the person's own to DO, and stays until its action_result lands.
+    const settled = question.answer || (question.kind === "action" ? question.action_result : false);
+    if (settled || question.superseded_by || question.set_aside) return [];
     const asked = messageOf(question.message_id);
     const authorSession = asked?.author.kind === "agent" ? asked.author.session : null;
     const who = asked ? inboxAgentName(asked.author) : "一个会话";
@@ -526,14 +532,19 @@ export function projectInboxLine(line: InboxLine, messageOf: (id: string) => Inb
     // waiting on the person, not asking a question of its own.
     const permission = !!authorSession?.startsWith(INBOX_PERMISSION_SESSION_PREFIX);
     const session = permission ? authorSession!.slice(INBOX_PERMISSION_SESSION_PREFIX.length) : authorSession;
+    const isAction = question.kind === "action";
     return [{
       id: `be_question_${question.id}`,
       at: line.at,
       domain: "thread",
-      kind: permission ? "session.waiting_person" : "thread.agent_question",
+      kind: isAction ? "thread.agent_action" : permission ? "session.waiting_person" : "thread.agent_question",
       subject: { thread: asked?.thread_id ?? question.message_id, ...(session ? { session } : {}) },
       actor: "agent",
-      summary: permission ? `${who} 在等主人批准一个操作：${question.prompt.trim().slice(0, 120)}` : `${who} 在等主人回答：${question.prompt.trim().slice(0, 120)}`,
+      summary: isAction
+        ? `${who} 在等主人动手：${question.prompt.trim().slice(0, 120)}`
+        : permission
+          ? `${who} 在等主人批准一个操作：${question.prompt.trim().slice(0, 120)}`
+          : `${who} 在等主人回答：${question.prompt.trim().slice(0, 120)}`,
       ref: { kind: "question", id: question.id },
       source: question.id,
       dedupe: `question:${question.id}`,
@@ -673,6 +684,8 @@ function butlerDirectiveOf(event: ButlerEvent): string | null {
     case "butler.action.denied":
     case "butler.action.failed":
       return "把主人的决定/失败原因如实转告，并提出修正路径";
+    case "thread.agent_action":
+      return "把需要主人动手的事转达主人，等主人做完再继续";
     case "requirement.expecting":
       return event.nag?.stalled ? "不再催，向主人上报会话可能卡住" : "用 tell-session 提醒会话交付 spec";
     default:
@@ -774,6 +787,10 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       // 主人在线程里开了口 = 球回到 Agent 手里（owner 2026-11-29「需要你只算最新的
       // 一个问题」）：回答类待办随之退场——问题已被更新的消息盖过去，成了历史。
       dropTodosStarting(ledger.todos.on_person, "回答：");
+      dropTodosStarting(ledger.todos.on_person, "动手：");
+      break;
+    case "thread.agent_action":
+      addTodo(ledger.todos.on_person, `动手：${event.summary.replace(/^.*?在等主人动手：/, "")}`);
       break;
     case "thread.agent_question":
     case "session.waiting_person":
@@ -1448,7 +1465,53 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
         // 带着未回答的问题才算球；被任何更新消息盖过（主人回了、管家转达了、Agent
         // 又汇报了）→ 历史。每次读账现算，不落库。
         const balls = ballsNow();
+        // 在办栈（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完出栈」）：
+        // 派生视图不落库——从审批 pending / 活球 / 催办回合 / 审阅待办 / 未理会回复 /
+        // 启动失败合成条目，按停留时长倒序（最久最上）。出栈靠既有信号：
+        // decide 落账 / 球离开 / 回合清零 / verdict 落账 / 后续 started。
+        const queue: { kind: string; req: string | null; title: string; directive: string; since: string }[] = [];
+        const pushQ = (kind: string, req: string | null, title: string, directive: string, since: string) => queue.push({ kind, req, title, directive, since });
+        for (const approval of options.approvalsList?.() ?? []) {
+          pushQ("approve", approval.requirement ?? null, approval.title, "等主人批准；批准后立即执行并转告结果", approval.requested_at);
+        }
+        const failedThreads = new Map<string, string>();
+        const startedThreads = new Set<string>();
+        for (const e of recent) {
+          if (e.kind === "session.failed" && e.dedupe.startsWith("launchfail:") && e.subject.thread) failedThreads.set(e.subject.thread, e.summary.replace(/^.*?的会话失败：/, ""));
+          if (e.kind === "session.started" && e.subject.thread) startedThreads.add(e.subject.thread);
+        }
+        const ballMessages = new Set<string>();
+        for (const list of balls.values()) for (const ball of list) ballMessages.add(ball.messageId);
+        const seenThreads = new Set<string>();
+        for (const e of [...recent].reverse()) {
+          if (e.kind === "session.failed" && e.subject.thread && !startedThreads.has(e.subject.thread) && !seenThreads.has(e.subject.thread)) {
+            seenThreads.add(e.subject.thread);
+            const req = requirementOfThread(e.subject.thread);
+            pushQ("fail", req, `${req ? (ledgers.get(req)?.title ?? req) + " · " : ""}启动执行会话`, `向主人报告失败原因：${failedThreads.get(e.subject.thread) ?? "见台账"}`, e.at);
+          }
+          if (e.kind === "thread.agent_message" && e.source && !ballMessages.has(e.source)) {
+            const m = options.inbox?.message(e.source);
+            const messages = m?.thread_id ? options.inbox?.thread?.(m.thread_id)?.messages ?? [] : [];
+            if (m && messages.length > 0 && messages[messages.length - 1]!.id === m.id && !seenThreads.has(m.thread_id)) {
+              seenThreads.add(m.thread_id);
+              const req = requirementOfThread(m.thread_id);
+              if (req) pushQ("reply", req, `${ledgers.get(req)?.title ?? req} · ${e.summary.replace(/^.*?汇报了一条消息：/, "")}`, "把汇报转达主人", m.created_at ?? e.at);
+            }
+          }
+        }
+        for (const ledger of ledgers.values()) {
+          if (ledger.archived || ledger.tombstone) continue;
+          const nag = ledger.nags?.[EXPECTING_NAG_KEY];
+          if (nag && nag.count > 0) {
+            pushQ("nag", ledger.req, `${ledger.title} · ${nag.stalled ? "已升级·不再催" : `已催 ${nag.count} 次`}`, nag.stalled ? "向主人上报会话可能卡住" : "用 tell-session 提醒会话交付", new Date(nag.lastNagAt || Date.parse(ledger.updated_at)).toISOString());
+          }
+          for (const todo of ledger.todos.on_person) {
+            if (todo.startsWith("审阅：")) pushQ("review", ledger.req, `${ledger.title} · ${todo.slice(3)}`, "调 request-review 挂上审批，等主人裁决", ledger.updated_at);
+          }
+        }
+        queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
         return Response.json({
+          queue,
           ledgers: [...ledgers.values()].map((ledger) => {
             syncLedger(ledger);
             const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
@@ -1470,7 +1533,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
                 wire = options.inbox?.messageWire?.(ball.messageId) ?? null;
                 wireCache.set(ball.messageId, wire);
               }
-              const wireQuestion = wire?.questions?.find((entry) => entry.key === ball.key && entry.state === "open");
+              const wireQuestion = wire?.questions?.find((entry) => entry.key === ball.key && (entry.kind === "action" ? !entry.action_result : entry.state === "open"));
               if (wireQuestion) ballCards.push({ thread: ball.thread, message_id: ball.messageId, key: ball.key, question: wireQuestion });
             }
             return {
