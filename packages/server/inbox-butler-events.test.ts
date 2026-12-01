@@ -332,6 +332,101 @@ describe("the Inbox journal and the digest", () => {
     events.stop();
   });
 
+  test("choreography events co-deliver a → directive line (spec: 动态提示词注入)", async () => {
+    const routes = requirements();
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    events.start();
+    const requirement = routes.store.create({ title: "登录页改版" });
+    routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/a.md", title: "登录页设计" });
+    const digest = events.takeDigest();
+    expect(digest).toContain("交付提案《登录页设计》");
+    expect(digest).toContain("→ 调 request-review 挂上审批，等主人裁决");
+    // 台账「下一步」与摘要指令同表驱动（单一来源）：读侧渲染出的文案一致。
+    expect(events.ledger(requirement.id)!.next_action?.text).toContain("request-review");
+    events.stop();
+  });
+
+  test("checklist and file deliveries carry their own directives; plain facts carry none", async () => {
+    const routes = requirements();
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    events.start();
+    const requirement = routes.store.create({ title: "登录页改版" });
+    routes.store.deliver(requirement.id, { kind: "checklist", ref: "/tmp/c.md", title: "验收清单" });
+    routes.store.deliver(requirement.id, { kind: "file", ref: "/tmp/f.png", title: "效果图" });
+    const digest = events.takeDigest();
+    expect(digest).toContain("→ 对照需求卡的验收段把清单送审（request-review），等主人裁决");
+    expect(digest).toContain("→ 把文件挂上审批（request-review），等主人裁决");
+    // record 级事实（开始了一个会话）不带指令行。
+    expect(digest).not.toMatch(/→ .*开始了一个会话/);
+    events.stop();
+  });
+
+  test("questions and failed sessions carry their directives too", async () => {
+    const routes = requirements();
+    const lines: InboxLine[] = [];
+    const messages = new Map<string, InboxMessage>();
+    const listeners = new Set<(line: InboxLine) => void>();
+    let seq = 0;
+    const inbox = {
+      cursor: () => seq,
+      changesSince: (from: number) => lines.filter((line) => line.seq > from),
+      subscribe: (listener: (line: InboxLine) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      message: (id: string) => messages.get(id) ?? null,
+    };
+    const events = createButlerEvents({ dir: join(root, "butler"), inbox, pollMs: 10 });
+    events.start();
+    const push = (line: InboxLine) => {
+      lines.push(line);
+      seq = Math.max(seq, line.seq);
+      for (const listener of listeners) listener(line);
+    };
+    const rootMessage = { id: "msg_1", thread_id: "msg_1", project_id: "p", subject: "登录页", body: "帮我看看", created_at: at(9_000), author: { kind: "person" }, reply_to: null, resolved_at: null, idempotency_key: null } as unknown as InboxMessage;
+    const agent = { ...rootMessage, id: "msg_2", reply_to: "msg_1", body: "卡住了", author: { kind: "agent", host: "opencode", session: "ses_1", name: "助手" } } as unknown as InboxMessage;
+    messages.set(rootMessage.id, rootMessage);
+    messages.set(agent.id, agent);
+    push({ v: 1, seq: 1, at: at(9_100), kind: "message", id: rootMessage.id, record: rootMessage });
+    push({ v: 1, seq: 2, at: at(9_200), kind: "message", id: agent.id, record: agent });
+    const question = { id: "msg_2/q1", project_id: "p", message_id: "msg_2", key: "q1", position: 0, kind: "single", prompt: "用哪个配色？", parsed: {}, stopped: null, holds_up: [], asked_by_agent_id: null, answer: null, revision: 0, sent_revision: 0, picked_by: null, picked_at: null, sent_reply_id: null } as unknown as InboxQuestionRecord;
+    push({ v: 1, seq: 3, at: at(9_300), kind: "question", id: question.id, record: question });
+    const failed = { ...agent, id: "msg_4", body: "额度用完", turn_error: true } as unknown as InboxMessage;
+    push({ v: 1, seq: 4, at: at(9_400), kind: "message", id: failed.id, record: failed });
+    const digest = events.takeDigest();
+    expect(digest).toContain("→ 把问题转达主人（自己能答则先答），等主人答复");
+    expect(digest).toContain("→ 向主人报告失败原因与重试建议");
+    events.stop();
+  });
+
+  test("approval results and expecting nudges carry theirs (via record)", async () => {
+    const events = createButlerEvents({ dir: join(root, "butler"), pollMs: 10 });
+    events.start();
+    events.record({ id: "be_act_1", at: at(1_000), domain: "requirement", kind: "butler.action.approved", subject: { requirement: "req_1" }, actor: "butler", summary: "主人批准，管家完成了：建需求卡《编曲 skill》", dedupe: "d1", level: "notify" });
+    events.record({ id: "be_exp_1", at: at(1_100), domain: "requirement", kind: "requirement.expecting", subject: { requirement: "req_1" }, actor: "system", summary: "《编曲 skill》还在等 spec，已到点（第 1 次）", dedupe: "d2", level: "notify", nag: { no: 1, stalled: false } });
+    events.record({ id: "be_exp_2", at: at(1_200), domain: "requirement", kind: "requirement.expecting", subject: { requirement: "req_2" }, actor: "system", summary: "《登录页》可能卡住了（第 3 次）", dedupe: "d3", level: "notify", nag: { no: 3, stalled: true } });
+    const digest = events.takeDigest();
+    expect(digest).toContain("→ 按结果回复主人并提下一步（如启动执行会话）");
+    expect(digest).toContain("→ 用 tell-session 提醒会话交付 spec");
+    expect(digest).toContain("→ 不再催，向主人上报会话可能卡住");
+    events.stop();
+  });
+
+  test("the same directive across two requirements appears once in one digest", async () => {
+    const routes = requirements();
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    events.start();
+    const one = routes.store.create({ title: "登录页" });
+    const two = routes.store.create({ title: "工作台" });
+    routes.store.deliver(one.id, { kind: "design-doc", ref: "/tmp/a.md", title: "登录页设计" });
+    routes.store.deliver(two.id, { kind: "design-doc", ref: "/tmp/b.md", title: "工作台设计" });
+    const digest = events.takeDigest();
+    expect(digest).toContain("交付提案《登录页设计》");
+    expect(digest).toContain("交付提案《工作台设计》");
+    expect(digest.split("→ 调 request-review 挂上审批，等主人裁决")).toHaveLength(2);
+    events.stop();
+  });
+
   test("a question in a requirement's thread reaches that requirement's 等你", () => {
     const routes = requirements();
     const lines: InboxLine[] = [];

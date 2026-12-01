@@ -448,7 +448,8 @@ export class Butler {
     try {
       const reply = await this.askButlerStream(full, () => {}, [], false, cause);
       this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply });
-      trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "spoken", ...(pendingText ? { detail: "随本次唤醒补上了此前延迟的动态" } : {}) });
+      // detail 带全量注入文本（动态注入 spec）：现场「管家没做」可回查当时给了什么指令。
+      trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "spoken", detail: full.slice(0, 400), ...(pendingText ? { note: "随本次唤醒补上了此前延迟的动态" } : {}) });
     } catch (error) {
       // Could not speak now (the session went away, the model refused): say it with the next chat.
       this.deferred.push(text);

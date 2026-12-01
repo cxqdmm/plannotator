@@ -263,6 +263,8 @@ const requirementEvent = (at: string, kind: string, summary: string, subject: Bu
   level: extra.level ?? "record",
   ...(extra.ref ? { ref: extra.ref } : {}),
   ...(extra.source ? { source: extra.source } : {}),
+  ...(extra.expectKind ? { expectKind: extra.expectKind } : {}),
+  ...(extra.nag ? { nag: extra.nag } : {}),
 });
 
 /** A deliverable's name for a summary: its title, else the ref's last segment. */
@@ -649,18 +651,48 @@ function dropTodosStarting(list: string[], prefix: string): void {
 }
 
 /** The deterministic rule table (§7.1), as far as M1 goes: what should happen next. */
+/**
+ * 编排指令（owner 2026-11-30 动态提示词注入 spec）：事件 → 管家下一步的一句话。
+ * 与台账「下一步」同一张表（单一来源）；返回 null 的事件（record 级、非编排类）不带指令。
+ * 动态注入（takeDigest）与台账（nextActionOf）都消费它。
+ */
+function butlerDirectiveOf(event: ButlerEvent): string | null {
+  switch (event.kind) {
+    case "requirement.delivered": {
+      const kind = event.expectKind;
+      if (kind === "checklist") return "对照需求卡的验收段把清单送审（request-review），等主人裁决";
+      if (kind === "file") return "把文件挂上审批（request-review），等主人裁决";
+      return "调 request-review 挂上审批，等主人裁决";
+    }
+    case "thread.agent_question":
+      return "把问题转达主人（自己能答则先答），等主人答复";
+    case "session.failed":
+      return "向主人报告失败原因与重试建议";
+    case "butler.action.approved":
+      return "按结果回复主人并提下一步（如启动执行会话）";
+    case "butler.action.denied":
+    case "butler.action.failed":
+      return "把主人的决定/失败原因如实转告，并提出修正路径";
+    case "requirement.expecting":
+      return event.nag?.stalled ? "不再催，向主人上报会话可能卡住" : "用 tell-session 提醒会话交付 spec";
+    default:
+      return null;
+  }
+}
+
 function nextActionOf(event: ButlerEvent): ButlerLedger["next_action"] {
   switch (event.kind) {
     case "requirement.delivered":
-      return { text: `提醒主人审阅：${event.summary}`, why: "交付物在等主人裁决", level: "notify", at: event.at };
+      // 与唤醒指令同一句话（同表驱动）：台账读到什么，管家收到的【动态】就说什么。
+      return { text: butlerDirectiveOf(event) ?? `提醒主人审阅：${event.summary}`, why: "交付物在等主人裁决", level: "notify", at: event.at };
     case "requirement.verdict":
       return event.ref && event.summary.includes("退回")
         ? { text: "把批注转达给产出会话；会话不在就提醒主人重开", why: "主人退回了，需要按批注修改", level: "notify", at: event.at }
         : { text: "记录裁决，会话已可继续", why: "主人给了结论", level: "notify", at: event.at };
     case "session.failed":
-      return { text: "说明失败原因，并给出重试或改配置的下一步", why: "会话失败了，主人在等解释", level: "notify", at: event.at };
+      return { text: butlerDirectiveOf(event) ?? "说明失败原因，并给出重试或改配置的下一步", why: "会话失败了，主人在等解释", level: "notify", at: event.at };
     case "thread.agent_question":
-      return { text: "提醒主人回答", why: "会话停在一个问题上", level: "notify", at: event.at };
+      return { text: butlerDirectiveOf(event) ?? "提醒主人回答", why: "会话停在一个问题上", level: "notify", at: event.at };
     case "session.waiting_person":
       return { text: "提醒主人批准这个操作", why: "会话停在一次授权上", level: "notify", at: event.at };
     case "requirement.stage":
@@ -1096,6 +1128,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     const from = cursor.delivered_at ? Date.parse(cursor.delivered_at) : 0;
     const pending = recent.filter((event) => event.level !== "record" && (Date.parse(event.at) || 0) > from);
     const lines: string[] = [];
+    const said = new Set<string>();
     let hidden = 0;
     for (const event of pending) {
       const silenceKey = `${event.subject.requirement ?? event.subject.session ?? event.domain}|${event.kind}`;
@@ -1109,7 +1142,15 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       // One line is the header and one may be "more": the rest are facts. A requirement line
       // names the ledger to read for the detail (§8.2: the id, never the whole ledger).
       if (lines.length >= Math.max(1, maxLines - 2)) hidden++;
-      else lines.push(`- ${event.subject.requirement ? `[${event.subject.requirement}] ` : ""}${event.summary}`);
+      else {
+        lines.push(`- ${event.subject.requirement ? `[${event.subject.requirement}] ` : ""}${event.summary}`);
+        // 动态提示词注入（spec）：事实与「下一步」同行送达；同一封摘要里同一条指令只说一次。
+        const directive = butlerDirectiveOf(event);
+        if (directive && !said.has(directive)) {
+          said.add(directive);
+          lines.push(`  → ${directive}`);
+        }
+      }
     }
     // System notes are one-shot: after this look they are said, not repeated. They never crowd
     // out the facts' own "more" line: with a cut list the digest says how many were left out.

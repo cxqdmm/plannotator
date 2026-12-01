@@ -8,6 +8,7 @@
  */
 import { beforeEach, afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { butlerTraceOf } from "./inbox-butler-trace";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -198,6 +199,9 @@ describe("the butler streaming chat", () => {
     expect(after.filter((turn) => turn.role === "you")).toHaveLength(1);
     expect(after.at(-1)).toMatchObject({ role: "butler" });
     expect(after.at(-1)!.text).toContain("额度耗尽");
+    // 唤醒注入进行为流（spec：现场「没送审」可对账当时给了什么指令）。
+    const trace = butlerTraceOf(join(home, "plannotator-butler")).read();
+    expect(trace.some((entry) => entry.type === "wake" && entry.detail?.includes("额度耗尽"))).toBe(true);
   });
 
   // 主人刚在管家页点了批准/拒绝：这一步的后续动作（通常提议开执行会话）不能等下一句对话。
