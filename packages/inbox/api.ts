@@ -2396,6 +2396,9 @@ export interface InboxButlerApproval {
     agent?: string;
     session?: string;
     words?: string;
+    /** request-review 送审单：材料所在的交付物（requirement 在上文字段已有）。 */
+    deliverable?: string;
+    kind?: string;
   };
   requested_at: string;
   decided_at: string | null;

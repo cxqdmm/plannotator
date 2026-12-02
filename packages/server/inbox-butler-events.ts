@@ -227,6 +227,9 @@ export interface ButlerEventsOptions {
   onWake?: (digest: string, events: ButlerEvent[]) => void;
   /** 待批审批（在办栈用）：审批面板的 pending 单。缺省 = 栈里没有待批条目。 */
   approvalsList?: () => { id: string; title: string; requested_at: string; requirement?: string | null }[];
+  /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 提交批准/退回后，
+   *  对应的待审 request-review 审批单自动销账——verdict 即决定，不再重复点批准。 */
+  resolveRequestReview?: (deliverableId: string, approved: boolean, note?: string | null) => void;
 }
 
 export const BUTLER_EVENT_MERGE_MS = 60_000;
@@ -1079,6 +1082,11 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     const thread = incoming.subject.thread ?? (incoming.subject.session ? options.inbox?.threadOfSession?.(incoming.subject.session) ?? undefined : undefined);
     const owner = incoming.subject.requirement ? null : requirementOfThread(thread);
     const event: ButlerEvent = owner ? { ...incoming, subject: { ...incoming.subject, thread, requirement: owner } } : incoming;
+    // 审批闭环（owner 2026-11-30 审阅按钮流程）：主人在评审页提交的 verdict 一落账，
+    // 对应的待审 request-review 审批单自动销账——不再要求主人在面板里重复点批准。
+    if (event.kind === "requirement.verdict" && event.ref?.kind === "deliverable" && event.ref.id) {
+      options.resolveRequestReview?.(event.ref.id, !event.summary.includes("退回"), event.summary);
+    }
     // One fact, once: the same dedupe key (a replay, a double delivery) is handled a single time,
     // whichever domain it belongs to. The list lives in the cursor file so a restart keeps it.
     const handled = cursor.handled ?? (cursor.handled = []);

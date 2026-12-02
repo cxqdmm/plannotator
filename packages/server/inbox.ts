@@ -5015,6 +5015,8 @@ data: {}\n\n`)) : () => {};
     // 在办栈（owner 2026-11-30 spec）：审批 pending 进栈，decide 落账即出。
     approvalsList: () =>
       approvals.list().pending.map((a) => ({ id: a.id, title: a.title, requested_at: a.requested_at, requirement: (a.detail as { requirement?: string } | undefined)?.requirement ?? null })),
+    // 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：verdict 一落账，对应待审单自动销账。
+    resolveRequestReview: (deliverableId, approved, note) => approvals.resolveRequestReview(deliverableId, approved, note),
     sessions: () => live.allLive(),
     // 事件唤醒（§8.1）：only speaks when the owner already has a butler session; otherwise the
     // digest waits for the next chat (Butler.wake).
