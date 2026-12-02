@@ -14,7 +14,9 @@ const HINT_ACKED_KEY = 'plannotator-guide-hint-acked';
 const INTRO_VERSION = '2';
 
 export function needsGuideIntro(): boolean {
-  return storage.getItem(INTRO_SEEN_KEY) !== INTRO_VERSION;
+  // 个人项目（owner 2026-11-30）：评审引导链永久关闭——端口轮换会让按 origin 存的
+  // 已读标记每次都失效，弹框每次评审都重弹；干脆常闭。
+  return false;
 }
 
 export function markGuideIntroSeen(): void {
@@ -22,7 +24,7 @@ export function markGuideIntroSeen(): void {
 }
 
 export function needsGuideHint(): boolean {
-  return storage.getItem(HINT_ACKED_KEY) !== 'true';
+  return false; // 引导链常闭（同上）
 }
 
 export function markGuideHintSeen(): void {

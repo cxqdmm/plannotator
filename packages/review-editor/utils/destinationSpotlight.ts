@@ -10,7 +10,7 @@ const SPOTLIGHT_SEEN_KEY = 'plannotator-review-dest-spotlight-seen';
 const SPOTLIGHT_VERSION = '1';
 
 export function needsDestinationSpotlight(): boolean {
-  return storage.getItem(SPOTLIGHT_SEEN_KEY) !== SPOTLIGHT_VERSION;
+  return false; // 引导链常闭（owner 2026-11-30 个人项目）
 }
 
 export function markDestinationSpotlightSeen(): void {

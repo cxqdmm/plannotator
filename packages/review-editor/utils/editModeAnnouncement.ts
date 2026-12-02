@@ -13,7 +13,7 @@ const STORAGE_KEY = 'plannotator-edit-mode-announcement-seen';
 const CURRENT_VERSION = '3';
 
 export function needsEditModeAnnouncement(): boolean {
-  return storage.getItem(STORAGE_KEY) !== CURRENT_VERSION;
+  return false; // 引导链常闭（owner 2026-11-30 个人项目）
 }
 
 export function markEditModeAnnouncementSeen(): void {

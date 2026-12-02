@@ -1540,9 +1540,12 @@ const ReviewApp: React.FC = () => {
   // with the plan editor (one cookie marker), two-tab handling included.
   const {
     prompt: lookAndFeelPrompt,
-    open: showLookAndFeel,
+    open: showLookAndFeelRaw,
     dismiss: dismissLookAndFeel,
   } = usePlanLookDialog(gridEnabled);
+  // 外观选择器常闭（owner 2026-11-30「个人项目不需要这个弹框」）：annotate 端口每次
+  // 轮换，按 origin 存的 cookie 记忆失效，弹框每次评审都重弹——干脆常闭。
+  const showLookAndFeel = false;
   // One-time guided-review intro dialog + header Guide-button hint. The hint
   // (shimmer + dot) is independent of the dialog: it runs until the first
   // Guide click, even for users who dismissed the dialog without reading.

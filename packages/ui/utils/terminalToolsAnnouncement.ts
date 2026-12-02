@@ -13,7 +13,7 @@ const STORAGE_KEY = 'plannotator-announce-tui-herdr-seen';
 const CURRENT_VERSION = '1';
 
 export function needsTerminalToolsAnnouncement(): boolean {
-  return storage.getItem(STORAGE_KEY) !== CURRENT_VERSION;
+  return false; // 引导链常闭（owner 2026-11-30 个人项目）：端口轮换会让已读标记失效，弹框每次评审重弹
 }
 
 export function markTerminalToolsAnnouncementSeen(): void {
