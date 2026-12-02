@@ -113,7 +113,7 @@ export interface InboxApprovalOptions {
   /** The butler folder: preferences.json's auto switches. */
   butlerDir: string;
   serverSession: string;
-  execute: (action: InboxApprovalAction, payload: Record<string, unknown>, meta: { approved: true; approvalId: string; eventId: string | null; idempotencyKey: string }) => Promise<InboxApprovalResult>;
+  execute: (action: InboxApprovalAction, payload: Record<string, unknown>, meta: { approved: boolean; approvalId: string; eventId: string | null; idempotencyKey: string }) => Promise<InboxApprovalResult>;
   recordEvent: (event: ButlerEvent) => void;
   now?: () => number;
 }
@@ -332,6 +332,16 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     if (decision === "deny") {
       approval.status = "denied";
       approval.result = { ok: false, code: "denied", error: "主人拒绝了。" };
+      // request-review 的拒绝 = 裁决退回（owner 2026-11-30 废弃流程；docstring 本就写着
+      // 「退回执行 = 裁决退回」但 deny 分支从不执行——审阅待办与在办条目永远清不掉）。
+      // 其余动作的拒绝维持不执行（拒绝建卡 = 不建，什么都不发生）。
+      if (approval.action === "request-review") {
+        try {
+          await options.execute(approval.action, approval.payload, { approved: false, approvalId: approval.id, eventId: approval.detail.event_id ?? null, idempotencyKey: approval.idempotency_key });
+        } catch {
+          // 执行失败不阻塞决定落账：verdict 缺失由主人在会话里另行处理。
+        }
+      }
       save();
       recordDecision(approval, "butler.action.denied", `主人拒绝了：${approval.title}${noteSuffix(approval)}`);
       return { ok: true, approval };

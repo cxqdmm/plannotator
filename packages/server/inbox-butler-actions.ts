@@ -100,6 +100,8 @@ export interface ButlerApprovalGate {
   } | null;
   /** 待审稿刷新（owner 2026-11-30「主人没批之前管家都可以改」）：同 key 重发覆盖待审内容。 */
   refresh?(key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }): boolean;
+  /** 待批清单（同交付物防重挂用）。缺了 = 不做防重检查。 */
+  list?(): { pending: { id: string; action: string; payload: Record<string, unknown> }[] };
   request(input: {
     action: "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable";
     title: string;
@@ -780,6 +782,23 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     try {
       const deliverable = deps.requirements.deliver(payload.requirement, { kind: payload.kind as DeliverableKind, ref: payload.ref, ...(payload.title ? { title: payload.title } : {}), by: "管家" });
       audit(payload.requirement, `管家代为登记交付物《${payload.title || payload.ref}》（${payload.kind}）——把聊天里的交付补录进正式通道`, null, meta.eventId ?? null);
+      // 送审联动（现场 2026-12-02 20:51：管家口头说了请裁决，审批单一直没挂——主人
+      // 看不到下文）：代登记的交付物立刻挂 request-review，主人一次批准即闭环。
+      // 送审是决策请求，永远进审批面板（没有直接允许档）。
+      if (deps.approvals) {
+        const prepared = prepareRequestReview({ requirement: payload.requirement, deliverable: deliverable.id }, `${meta.idempotencyKey ?? "annotate-deliverable"}-rr`, meta.eventId ?? null);
+        if (!("error" in prepared)) {
+          deps.approvals.request({
+            action: "request-review",
+            title: prepared.title,
+            summary: prepared.summary,
+            detail: prepared.detail,
+            payload: prepared.payload as Record<string, unknown>,
+            idempotency_key: `${meta.idempotencyKey ?? "annotate-deliverable"}-rr`,
+            event_id: meta.eventId ?? null,
+          });
+        }
+      }
       const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, deliverable_id: deliverable.id };
       remember(meta.idempotencyKey ?? "annotate-deliverable", "annotate-deliverable", result);
       return result;
@@ -803,8 +822,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
     const deliverable = record.deliverables.find((entry) => entry.id === deliverableId.value);
     if (!deliverable) return { error: failure("validation_error", `没有交付物 ${deliverableId.value}。`, 404) };
-    if (deliverable.kind !== "design-doc" && deliverable.kind !== "checklist") {
-      return { error: failure("validation_error", `${deliverable.kind} 不是可送审的材料（提案/验收清单才需要主人拍板）。`, 422) };
+    if (deliverable.kind !== "design-doc" && deliverable.kind !== "checklist" && deliverable.kind !== "file") {
+      return { error: failure("validation_error", `${deliverable.kind} 不是可送审的材料（提案/验收清单/交付文件才需要主人拍板）。`, 422) };
     }
     const payload = { requirement: requirement.value, deliverable: deliverable.id, idempotency_key: key };
     return {
@@ -833,6 +852,12 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if ("error" in prepared) return { ...prepared.error, action: "request-review", replayed: false } as unknown as ButlerActionOutcome;
     if (!deps.approvals) return failure("approvals_unavailable", "审批通道不可用。", 500);
     const existing = deps.approvals.byKey(String(prepared.payload.idempotency_key ?? key));
+    // 同交付物防重（送审联动的姊妹保险）：登记联动已挂的同一张待审单在先时，
+    // 管家再手动补挂也是同一条——不重复入队。
+    if (!existing && deps.approvals.list) {
+      const duplicate = deps.approvals.list().pending.find((entry) => entry.action === "request-review" && (entry.payload as { deliverable?: string } | undefined)?.deliverable === prepared.payload.deliverable);
+      if (duplicate) return { ok: false, code: "pending_approval", error: "该交付物已在审批里（登记联动挂的送审单）。", action: "request-review", approval_id: duplicate.id, status: 202, replayed: true } as unknown as ButlerActionOutcome;
+    }
     // 待审稿刷新（owner 2026-11-30）：材料有修订时同 key 重发即覆盖待审内容。
     if (existing && existing.status === "pending") {
       const refreshed = deps.approvals.refresh?.(String(prepared.payload.idempotency_key ?? key), { title: prepared.title, summary: prepared.summary, detail: prepared.detail });
