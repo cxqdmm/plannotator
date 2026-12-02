@@ -705,6 +705,11 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
           if (await bytes.exists()) break;
         }
       }
+      if (lower.endsWith(".svg")) {
+        // SVG 是文本 XML，却常被当作图用：预览按图返回（data:image/svg+xml），审批卡/评审都能直显。
+        const text = (await bytes.text()).slice(0, 200 * 1024);
+        return json({ image: `data:image/svg+xml;base64,${Buffer.from(text, "utf8").toString("base64")}` });
+      }
       if (IMAGE_SUFFIXES.some((suffix) => lower.endsWith(suffix))) {
         const buffer = new Uint8Array(await bytes.arrayBuffer()).slice(0, 2 * 1024 * 1024);
         return json({ image: `data:${bytes.type || "image/png"};base64,${Buffer.from(buffer).toString("base64")}` });

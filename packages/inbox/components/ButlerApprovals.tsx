@@ -12,6 +12,7 @@ import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel } from '../api';
 import { Icon } from '../icons';
 import { RequirementAgentPicker, RequirementProjectPicker, type RequirementAgentChoice, type RequirementProjectChoice } from '../requirements/components/RequirementProjectPicker';
+import { deliverableContent, reviewDeliverable } from '../requirements/api';
 
 const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'create-requirement': '建需求卡',
@@ -36,6 +37,48 @@ function statusLabel(status: InboxButlerApproval['status']): string {
   return '待审批';
 }
 
+/** 送审材料预览（owner 2026-11-30「审批里就能看到要裁决的文件」）：markdown 直渲，
+ *  图片（含 SVG）直显，其他二进制提示去工坊看。读失败给出台账的兜底路径。 */
+function RequestReviewPreview({ requirement, deliverable }: { requirement: string; deliverable: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const [image, setImage] = useState<string | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setText(null);
+    setImage(null);
+    setHint('正在读材料…');
+    deliverableContent(requirement, deliverable)
+      .then((answer) => {
+        if (!alive) return;
+        const a = answer as { text?: string; image?: string; binary?: boolean; error?: string };
+        if (a.error) setHint('材料读不到（文件可能被移动）；请到工坊需求卡查看。');
+        else if (a.image) setImage(a.image);
+        else if (a.text) setText(a.text);
+        else setHint('这份材料无法在审批里预览；请到工坊需求卡查看。');
+      })
+      .catch(() => {
+        if (alive) setHint('材料读不到；请到工坊需求卡查看。');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [requirement, deliverable]);
+
+  return (
+    <div className="ib-butler-ap-material">
+      {image ? (
+        <img className="ib-butler-ap-material-img" src={image} alt="送审材料预览" />
+      ) : text !== null ? (
+        <div className="ib-butler-md ib-butler-ap-material-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(text) }} />
+      ) : (
+        <p className="ib-butler-ap-material-hint">{hint ?? '正在读材料…'}</p>
+      )}
+    </div>
+  );
+}
+
 function ApprovalCard({
   approval,
   busy,
@@ -57,6 +100,7 @@ function ApprovalCard({
 }) {
   const [always, setAlways] = useState(false);
   const [note, setNote] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState(approval.detail.project_id ?? '');
   const [agent, setAgent] = useState<string | null>(approval.detail.agent ?? null);
   const card = approval.detail.card ?? '';
@@ -110,6 +154,9 @@ function ApprovalCard({
       {approval.detail.warnings && approval.detail.warnings.length > 0 && (
         <p className="ib-butler-ap-warn">{approval.detail.warnings.join('；')}</p>
       )}
+      {approval.action === 'request-review' && (
+        <RequestReviewPreview requirement={approval.detail.requirement ?? ''} deliverable={approval.detail.deliverable ?? ''} />
+      )}
       {card && (
         <details className="ib-butler-ap-doc" open={open}>
           <summary>
@@ -122,6 +169,7 @@ function ApprovalCard({
 
       {/* 补充话术（owner 2026-11-27）：批准或拒绝都能写一句，随决定送到管家。 */}
       <div className="ib-butler-ap-decide">
+        {reviewError && <p className="ib-butler-ap-warn" role="alert">{reviewError}</p>}
         <label className="ib-butler-ap-notelabel" htmlFor={noteId}>补充话术</label>
         <textarea
           id={noteId}
@@ -134,6 +182,34 @@ function ApprovalCard({
           onChange={(event) => setNote(event.target.value)}
         />
         <div className="ib-butler-ap-actions">
+          {approval.action === 'request-review' && (
+            <button
+              type="button"
+              className="ib-butler-ap-review"
+              disabled={busy}
+              title="打开门控评审页（annotator）：逐条批注后在页面里提交批准/退回，这张审批单会自动销账"
+              onClick={() => {
+                void reviewDeliverable(approval.detail.requirement ?? '', approval.detail.deliverable ?? '')
+                  .then((result) => {
+                    // WriteOutcome 判别联合：ok=true 时 answer={ok,doc,url}；ok=false 时 error 说明原因。
+                    if (result.ok) {
+                      const url = result.answer?.url;
+                      if (url) {
+                        window.open(url, '_blank');
+                        setReviewError(null);
+                      } else {
+                        setReviewError('评审页没有返回地址；请到工坊需求卡的交付物区再试。');
+                      }
+                    } else {
+                      setReviewError(result.error);
+                    }
+                  })
+                  .catch(() => setReviewError('评审页没能打开；请到工坊需求卡的交付物区再试。'));
+              }}
+            >
+              <Icon name="doc" size={13} /> 审阅
+            </button>
+          )}
           <button type="button" className="ib-butler-ap-approve" disabled={busy} onClick={() => onDecide(approval.id, 'approve', always, approval.action === 'create-requirement' ? projectId || null : undefined, approval.action === 'create-requirement' ? agent : undefined, note)}>
             批准
           </button>

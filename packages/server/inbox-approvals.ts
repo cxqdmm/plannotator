@@ -97,6 +97,9 @@ export interface InboxApprovals {
   readonly byKey: (key: string) => InboxApproval | null;
   /** 待审稿刷新：同 key 重发的新 title/summary/detail 覆盖还在等批准的那张；已裁决的返回 false。 */
   readonly refresh: (key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }) => boolean;
+  /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 里提交批准/退回后，
+   *  对应的待审 request-review 单自动销账（verdict 即决定，不再重复点批准）。 */
+  readonly resolveRequestReview: (deliverableId: string, approved: boolean, note?: string | null) => boolean;
   readonly auto: (action: string) => boolean;
   readonly setAuto: (action: string, on: boolean) => void;
   readonly list: () => { pending: InboxApproval[]; decided: InboxApproval[]; auto: Record<string, boolean> };
@@ -194,6 +197,29 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
   /** 待审稿的刷新（owner 2026-11-30「主人没批之前管家都可以改」）：同 key 重发时，
    *  用新准备的 title/summary/detail 覆盖**还在等批准**的那张——审批里看到的永远是
    *  最新稿。已裁决的（approved/denied）不可变：重放照旧返回原结果。 */
+  /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 里提交批准/退回后，
+   *  对应的待审 request-review 单自动销账——verdict 即决定，不再重复点批准。
+   *  没有匹配的待审单（已销/从未挂）返回 false，安静。 */
+  const resolveRequestReview = (deliverableId: string, approved: boolean, note?: string | null): boolean => {
+    const entry = file.approvals.find(
+      (item) => item.status === "pending" && item.action === "request-review" && (item.payload as { deliverable?: string } | undefined)?.deliverable === deliverableId,
+    );
+    if (!entry) return false;
+    entry.status = approved ? "approved" : "denied";
+    entry.result = { ok: true, requirement_id: entry.detail?.requirement ?? undefined };
+    entry.decided_at = new Date().toISOString();
+    save();
+    recordDecision(entry, approved ? "butler.action.approved" : "butler.action.denied", `主人在评审页裁决了：${entry.title}${note ? `（${note}）` : ""}`);
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+        // 面板刷新失败不影响销账。
+      }
+    }
+    return true;
+  };
+
   const refresh = (key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }): boolean => {
     const wanted = key.trim();
     if (!wanted) return false;
@@ -373,6 +399,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     request,
     byKey,
     refresh,
+    resolveRequestReview,
     auto,
     setAuto,
     list,
