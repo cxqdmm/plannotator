@@ -177,14 +177,13 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
    状态灯 + 标题·阶段 + 徽语 + 右侧等宽倒计时；动作悬停浮现；顶部三数细条。
    （旧实况卡样式与三方案原型已随选型移除。） */
 .ib-butler-live { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-.ib-butler-live-sum { display: flex; gap: 14px; align-items: baseline; padding: 2px 2px 0; font-size: 11px; color: var(--muted-foreground); }
+.ib-butler-live-sum { display: flex; gap: 14px; align-items: baseline; padding: 8px 10px; font-size: 11px; color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
 .ib-butler-live-sum-num b { font-size: 13px; font-weight: 700; color: var(--foreground); font-variant-numeric: tabular-nums; margin-left: 2px; }
 .ib-butler-live-sum-num.as-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 11px; color: var(--muted-foreground); cursor: pointer; }
 .ib-butler-live-sum-num.as-btn:hover b { color: var(--primary, #3B6EF6); }
-.ib-butler-live-sheet { border: 1px solid var(--ib-hair, var(--border)); border-radius: 12px; background: color-mix(in oklch, var(--foreground) 2.5%, transparent); overflow: hidden; }
-.ib-butler-live-line { display: flex; flex-direction: column; padding: 9px 12px; border-top: 1px solid var(--ib-hair, var(--border)); position: relative; }
-.ib-butler-live-line:first-child { border-top: none; }
-.ib-butler-live-line:hover { background: color-mix(in oklch, var(--foreground) 4%, transparent); }
+.ib-butler-live-sheet { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.ib-butler-live-line { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 12px 14px; position: relative; transition: border-color 140ms ease; }
+.ib-butler-live-line:hover { background: var(--card); border-color: color-mix(in oklab, var(--primary, #3B6EF6) 30%, var(--border)); }
 .ib-butler-live-line[data-state="stall"] { box-shadow: inset 2px 0 0 var(--warning, #C98A26); }
 
 /* 有问题的行 = 独立小卡 + 贪吃蛇光段沿边框转圈（owner 2026-11-29「显眼一点」）：
@@ -206,38 +205,38 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 @keyframes ib-butler-live-breath { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 .ib-butler-live-line-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
 .ib-butler-live-line-title { min-width: 0; font-size: 12px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ib-butler-live-line-stage { flex: none; font-size: 10px; color: var(--muted-foreground); }
-.ib-butler-live-line-counts { flex: none; display: flex; gap: 10px; align-items: baseline; font-size: 12px; color: color-mix(in oklch, var(--foreground) 72%, transparent); }
-.ib-butler-live-line-counts b.ask { color: var(--primary, #3B6EF6); font-weight: 800; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.ib-butler-live-line-counts .review { color: var(--warning, #C98A26); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ib-butler-live-line-stage { flex: none; font-family: var(--font-mono, ui-monospace, monospace); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); }
+.ib-butler-live-line-counts { flex: none; display: flex; gap: 8px; align-items: baseline; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
+.ib-butler-live-line-counts b.ask { color: var(--primary, #3B6EF6); font-weight: 700; font-size: 10px; font-variant-numeric: tabular-nums; }
+.ib-butler-live-line-counts .review { color: var(--warning, #C98A26); font-weight: 700; font-size: 10px; font-variant-numeric: tabular-nums; }
 .ib-butler-live-line-counts .review.as-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .ib-butler-live-line-counts .review.as-btn:hover { color: var(--primary, #3B6EF6); }
 .ib-butler-live-line-counts .sess { color: color-mix(in oklch, var(--foreground) 60%, transparent); font-variant-numeric: tabular-nums; }
-.ib-butler-live-tag { flex: none; padding: 0 7px; border-radius: 999px; font-size: 9.5px; font-weight: 650; line-height: 16px; }
+.ib-butler-live-tag { flex: none; padding: 0 7px; border-radius: 999px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 9px; font-weight: 650; letter-spacing: .06em; line-height: 16px; text-transform: uppercase; }
 .ib-butler-live-tag.fresh { background: color-mix(in oklab, var(--success, #1E8E5C) 13%, transparent); color: var(--success, #1E8E5C); }
 .ib-butler-live-tag.warn { background: color-mix(in oklab, var(--warning, #C98A26) 15%, transparent); color: var(--warning, #C98A26); }
 .ib-butler-live-tag.as-btn { border: 0; font: inherit; font-size: 9.5px; font-weight: 650; line-height: 16px; padding: 0 7px; border-radius: 999px; cursor: pointer; }
 .ib-butler-live-line-cd { flex: none; }
-.ib-butler-live-line-cd-v { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: color-mix(in oklch, var(--foreground) 82%, transparent); }
-.ib-butler-live-line-cd-v.busy { color: var(--success, #1E8E5C); font-family: inherit; font-size: 12px; font-weight: 650; }
+.ib-butler-live-line-cd-v { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: color-mix(in oklch, var(--foreground) 82%, transparent); }
+.ib-butler-live-line-cd-v.busy { color: var(--success, #1E8E5C); font-family: inherit; font-size: 10px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; }
 .ib-butler-live-line-cd-v.due { color: var(--warning, #C98A26); }
-.ib-butler-live-line-cd-v.warn { color: var(--warning, #C98A26); font-family: inherit; font-size: 12px; font-weight: 650; }
-.ib-butler-live-line-cd-v.hold { color: var(--primary, #3B6EF6); font-family: inherit; font-size: 12px; font-weight: 700; }
+.ib-butler-live-line-cd-v.warn { color: var(--warning, #C98A26); font-family: inherit; font-size: 10px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; }
+.ib-butler-live-line-cd-v.hold { color: var(--primary, #3B6EF6); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 .ib-butler-live-line-cd-v.cool { color: color-mix(in oklch, var(--foreground) 55%, transparent); font-weight: 550; }
 .ib-butler-live-line-cd-v.off { color: color-mix(in oklch, var(--foreground) 45%, transparent); font-weight: 550; }
 .ib-butler-live-line-acts { flex: none; display: none; gap: 5px; }
 .ib-butler-live-line:hover .ib-butler-live-line-acts, .ib-butler-live-line:focus-within .ib-butler-live-line-acts { display: inline-flex; }
 
 /* 实况就地作答卡（球在主人手里的问题，:::question 同形）：行下方独立展开，题面 + 选项按钮。 */
-.ib-butler-live-ball { display: flex; flex-direction: column; gap: 7px; border-top: 1px dashed var(--ib-hair, var(--border)); margin-top: 8px; padding: 9px 0 3px 17px; }
+.ib-butler-live-ball { display: flex; flex-direction: column; gap: 7px; border-top: 1px dashed var(--ib-hair, var(--border)); margin-top: 10px; padding: 10px 0 3px 17px; }
 .ib-butler-live-ball[data-done] { flex-direction: row; align-items: center; gap: 8px; }
-.ib-butler-live-ball-q { font-size: 13px; line-height: 1.65; color: var(--foreground); font-weight: 650; }
+.ib-butler-live-ball-q { font-size: 13px; line-height: 1.65; color: var(--foreground); font-weight: 600; }
 .ib-butler-live-ball-done { font-size: 11.5px; color: var(--success, #1E8E5C); font-weight: 650; }
 .ib-butler-live-ball-opts { display: flex; flex-wrap: wrap; gap: 7px; }
-.ib-butler-live-ball-opt { border: 1px solid var(--ib-hair, var(--border)); border-radius: 9px; background: none; font: inherit; font-size: 12px; font-weight: 600; color: color-mix(in oklch, var(--foreground) 85%, transparent); padding: 5px 13px; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; text-align: left; }
+.ib-butler-live-ball-opt { border: 1px solid var(--ib-hair, var(--border)); border-radius: 8px; background: none; font: inherit; font-size: 12px; font-weight: 600; color: color-mix(in oklch, var(--foreground) 85%, transparent); padding: 5px 13px; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; text-align: left; }
 .ib-butler-live-ball-opt:hover { color: var(--primary, #3B6EF6); border-color: color-mix(in oklch, var(--primary, #3B6EF6) 45%, transparent); }
 .ib-butler-live-ball-opt[data-on] { color: var(--primary, #3B6EF6); border-color: var(--primary, #3B6EF6); background: color-mix(in oklab, var(--primary, #3B6EF6) 8%, transparent); }
-.ib-butler-live-ball-opt.as-submit { background: var(--primary, #3B6EF6); border-color: var(--primary, #3B6EF6); color: #fff; font-weight: 650; }
+.ib-butler-live-ball-opt.as-submit { background: var(--primary, #3B6EF6); border-color: var(--primary, #3B6EF6); color: var(--primary-foreground, #fff); font-weight: 650; }
 .ib-butler-live-ball-opt.as-submit:disabled { opacity: .45; cursor: default; }
 .ib-butler-live-ball-rec { color: var(--primary, #3B6EF6); font-weight: 750; margin-right: 6px; font-size: 11px; }
 .ib-butler-live-ball-text { display: flex; gap: 7px; }
@@ -265,21 +264,24 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
    ?proto-q=1 启用；真实接入走 queueOf 派生。选定后本段即删。 */
 .ib-qproto { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
 .ib-qproto-hd { display: flex; align-items: baseline; gap: 8px; padding: 0 2px 2px; }
-.ib-qproto-hd b { font-size: 12px; font-weight: 700; color: var(--foreground); }
+.ib-qproto-hd b { font-family: var(--font-mono, ui-monospace, monospace); font-size: 10.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); }
 .ib-qproto-hd span { font-size: 10px; color: var(--muted-foreground); }
 .ib-qproto-empty { border: 1px dashed var(--ib-hair, var(--border)); border-radius: 10px; padding: 12px; text-align: center; font-size: 11.5px; color: var(--muted-foreground); }
-.ib-qproto-item { display: flex; align-items: center; gap: 9px; width: 100%; border: 1px solid var(--ib-hair, var(--border)); border-left-width: 3px; border-radius: 10px; background: color-mix(in oklch, var(--foreground) 2.5%, transparent); text-align: left; font: inherit; padding: 8px 11px; cursor: pointer; }
+.ib-qproto-item { display: flex; align-items: center; gap: 9px; width: 100%; border: 1px solid var(--border); border-left-width: 3px; border-radius: 10px; background: var(--card); text-align: left; font: inherit; padding: 8px 11px; cursor: pointer; }
 .ib-qproto-item:hover { background: color-mix(in oklch, var(--foreground) 5%, transparent); }
 .ib-qproto-item[data-tone="amber"] { border-left-color: var(--warning, #C98A26); }
 .ib-qproto-item[data-tone="blue"] { border-left-color: var(--primary, #3B6EF6); }
 .ib-qproto-item[data-tone="green"] { border-left-color: var(--success, #1E8E5C); }
 .ib-qproto-item[data-tone="red"] { border-left-color: var(--destructive, #b42318); }
-.ib-qproto-kind { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+.ib-qproto-kind { flex: none; font-family: var(--font-mono, ui-monospace, monospace); font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .ib-qproto-kind[data-tone="amber"] { color: var(--warning, #C98A26); }
 .ib-qproto-kind[data-tone="blue"] { color: var(--primary, #3B6EF6); }
 .ib-qproto-kind[data-tone="green"] { color: var(--success, #1E8E5C); }
 .ib-qproto-kind[data-tone="red"] { color: var(--destructive, #b42318); }
 .ib-qproto-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.ib-qproto-main b { font-size: 12px; font-weight: 650; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ib-qproto-main .d { font-size: 10.5px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-qproto-main b { font-size: 12px; font-weight: 650; line-height: 1.5; color: var(--foreground); word-break: break-word; }
+.ib-qproto-main .d { font-size: 10.5px; color: var(--muted-foreground); line-height: 1.5; word-break: break-word; }
 .ib-qproto-since { flex: none; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; color: color-mix(in oklch, var(--foreground) 72%, transparent); }
+/* 在办栈：管家未读的条目（左侧主色细条 + 标题加重），已读恢复常规。 */
+.ib-qproto-read { flex: none; width: 30px; font-size: 10px; font-weight: 650; color: var(--muted-foreground); }
+.ib-qproto-read.unread { color: var(--primary, #3B6EF6); font-weight: 700; }

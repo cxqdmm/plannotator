@@ -2409,11 +2409,13 @@ export interface InboxButlerApproval {
  *  派生视图不落库——账本路由每次现算，处理完（decide/verdict/球离开/回合清零/
  *  后续 started）即从响应中消失。 */
 export interface InboxButlerQueueItem {
-  kind: 'approve' | 'relay' | 'nag' | 'review' | 'reply' | 'fail';
+  kind: 'approve' | 'nag' | 'review' | 'fail';
   req: string | null;
   title: string;
   directive: string;
   since: string;
+  /** 管家已读（digest 水位线盖过它 = 管家说过一轮）；false = 新进栈、管家还没看到。 */
+  seen: boolean;
 }
 
 export interface InboxButlerLedgerRow {

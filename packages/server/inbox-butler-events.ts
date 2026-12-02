@@ -1239,11 +1239,13 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     const balls = ballsNow();
     for (const ledger of ledgers.values()) {
       if (ledger.archived || ledger.tombstone) continue;
-      // 已用编号：从 handled 扫出本需求用过的 expecting 次数——新回合取号跳过，
-      // 不然新一轮的第 1 次撞上旧键被当重放吞掉（现场 2026-11-30）。
+      // 已用编号：从 **cursor.handled**（全局去重账本）扫出本需求用过的 expecting 次数——
+      // 新回合取号跳过。现场教训（2026-11-30→12-02）：台账 handled 会被裁剪遗忘，而
+      // cursor 记得全部旧号；只扫台账时新回合的 :1 撞上 cursor 旧键被当重放吞掉，
+      // 计数永远 0，「已到点」钉死不动。
       const nagPrefix = `expecting:${ledger.req}:`;
       const usedNos: number[] = [];
-      for (const key of ledger.handled) {
+      for (const key of cursor.handled ?? []) {
         if (!key.startsWith(nagPrefix)) continue;
         const no = Number.parseInt(key.slice(nagPrefix.length), 10);
         if (Number.isFinite(no) && no > 0) usedNos.push(no);
@@ -1466,50 +1468,49 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
         // 又汇报了）→ 历史。每次读账现算，不落库。
         const balls = ballsNow();
         // 在办栈（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完出栈」）：
-        // 派生视图不落库——从审批 pending / 活球 / 催办回合 / 审阅待办 / 未理会回复 /
-        // 启动失败合成条目，按停留时长倒序（最久最上）。出栈靠既有信号：
-        // decide 落账 / 球离开 / 回合清零 / verdict 落账 / 后续 started。
-        const queue: { kind: string; req: string | null; title: string; directive: string; since: string }[] = [];
-        const pushQ = (kind: string, req: string | null, title: string, directive: string, since: string) => queue.push({ kind, req, title, directive, since });
-        for (const approval of options.approvalsList?.() ?? []) {
-          pushQ("approve", approval.requirement ?? null, approval.title, "等主人批准；批准后立即执行并转告结果", approval.requested_at);
-        }
-        const failedThreads = new Map<string, string>();
-        const startedThreads = new Set<string>();
-        for (const e of recent) {
-          if (e.kind === "session.failed" && e.dedupe.startsWith("launchfail:") && e.subject.thread) failedThreads.set(e.subject.thread, e.summary.replace(/^.*?的会话失败：/, ""));
-          if (e.kind === "session.started" && e.subject.thread) startedThreads.add(e.subject.thread);
-        }
-        const ballMessages = new Set<string>();
-        for (const list of balls.values()) for (const ball of list) ballMessages.add(ball.messageId);
-        const seenThreads = new Set<string>();
-        for (const e of [...recent].reverse()) {
-          if (e.kind === "session.failed" && e.subject.thread && !startedThreads.has(e.subject.thread) && !seenThreads.has(e.subject.thread)) {
-            seenThreads.add(e.subject.thread);
-            const req = requirementOfThread(e.subject.thread);
-            pushQ("fail", req, `${req ? (ledgers.get(req)?.title ?? req) + " · " : ""}启动执行会话`, `向主人报告失败原因：${failedThreads.get(e.subject.thread) ?? "见台账"}`, e.at);
-          }
-          if (e.kind === "thread.agent_message" && e.source && !ballMessages.has(e.source)) {
-            const m = options.inbox?.message(e.source);
-            const messages = m?.thread_id ? options.inbox?.thread?.(m.thread_id)?.messages ?? [] : [];
-            if (m && messages.length > 0 && messages[messages.length - 1]!.id === m.id && !seenThreads.has(m.thread_id)) {
-              seenThreads.add(m.thread_id);
-              const req = requirementOfThread(m.thread_id);
-              if (req) pushQ("reply", req, `${ledgers.get(req)?.title ?? req} · ${e.summary.replace(/^.*?汇报了一条消息：/, "")}`, "把汇报转达主人", m.created_at ?? e.at);
-            }
-          }
-        }
-        for (const ledger of ledgers.values()) {
-          if (ledger.archived || ledger.tombstone) continue;
-          const nag = ledger.nags?.[EXPECTING_NAG_KEY];
-          if (nag && nag.count > 0) {
-            pushQ("nag", ledger.req, `${ledger.title} · ${nag.stalled ? "已升级·不再催" : `已催 ${nag.count} 次`}`, nag.stalled ? "向主人上报会话可能卡住" : "用 tell-session 提醒会话交付", new Date(nag.lastNagAt || Date.parse(ledger.updated_at)).toISOString());
-          }
-          for (const todo of ledger.todos.on_person) {
-            if (todo.startsWith("审阅：")) pushQ("review", ledger.req, `${ledger.title} · ${todo.slice(3)}`, "调 request-review 挂上审批，等主人裁决", ledger.updated_at);
-          }
-        }
-        queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
+// 派生视图不落库——从审批 pending / 活球 / 催办回合 / 审阅待办 / 未理会回复 /
+// 启动失败合成条目，按停留时长倒序（最久最上）。出栈靠既有信号：
+// decide 落账 / 球离开 / 回合清零 / verdict 落账 / 后续 started。
+// seen = 管家已读（条目时间 ≤ digest 水位线 cursor.delivered_at——管家说过一轮即已读）。
+const watermark = cursor.delivered_at ?? "";
+const queue: { kind: string; req: string | null; title: string; directive: string; since: string; seen: boolean }[] = [];
+const pushQ = (kind: string, req: string | null, title: string, directive: string, since: string) =>
+  queue.push({ kind, req, title, directive, since, seen: watermark !== "" && since <= watermark });
+for (const approval of options.approvalsList?.() ?? []) {
+  pushQ("approve", approval.requirement ?? null, approval.title, "等主人批准；批准后立即执行并转告结果", approval.requested_at);
+}
+const failedThreads = new Map<string, string>();
+const startedThreads = new Set<string>();
+for (const e of recent) {
+  if (e.kind === "session.failed" && e.dedupe.startsWith("launchfail:") && e.subject.thread) failedThreads.set(e.subject.thread, e.summary.replace(/^.*?的会话失败：/, ""));
+  if (e.kind === "session.started" && e.subject.thread) startedThreads.add(e.subject.thread);
+}
+for (const e of recent) {
+  // 普通汇报不进栈（owner 2026-11-30「普通汇报没必要传给主人，不是需要决策的事就
+  // 不找主人」）：只有启动失败这类管家必须跟进的事实才成条目；进展汇报管家在
+  // digest 里自行消化，需要决策时它会用提问/送审/登记把材料变成结构化条目。
+  if (e.kind === "session.failed" && e.dedupe.startsWith("launchfail:") && e.subject.thread && !startedThreads.has(e.subject.thread)) {
+    startedThreads.add(e.subject.thread);
+    const req = requirementOfThread(e.subject.thread);
+    pushQ("fail", req, `${req ? (ledgers.get(req)?.title ?? req) + " · " : ""}启动执行会话`, `向主人报告失败原因：${failedThreads.get(e.subject.thread) ?? "见台账"}`, e.at);
+  }
+}
+for (const ledger of ledgers.values()) {
+  if (ledger.archived || ledger.tombstone) continue;
+  const nag = ledger.nags?.[EXPECTING_NAG_KEY];
+  if (nag && nag.count > 0) {
+    pushQ("nag", ledger.req, `${ledger.title} · ${nag.stalled ? "已升级·不再催" : `已催 ${nag.count} 次`}`, nag.stalled ? "向主人上报会话可能卡住" : "用 tell-session 提醒会话交付", new Date(nag.lastNagAt || Date.parse(ledger.updated_at)).toISOString());
+  }
+  for (const todo of ledger.todos.on_person) {
+    if (todo.startsWith("审阅：")) {
+      const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
+      // 条目时间 = 最新一件未裁决交付物的落账时间（精确到它进栈的那一刻）。
+      const openDeliv = (record?.deliverables ?? []).filter((d) => !d.verdict).map((d) => d.created_at as string).sort().at(-1) ?? ledger.updated_at;
+      pushQ("review", ledger.req, `${ledger.title} · ${todo.slice(3)}`, "调 request-review 挂上审批，等主人裁决", openDeliv);
+    }
+  }
+}
+queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
         return Response.json({
           queue,
           ledgers: [...ledgers.values()].map((ledger) => {
