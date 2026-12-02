@@ -454,18 +454,19 @@ export class Butler {
     if (!text) return;
     const trace = butlerTraceOf(this.dir);
     const cause = events.find((event) => typeof event.id === "string" && event.id)?.id;
-    const ownerJustActed = events.some((event) => typeof event.kind === "string" && event.kind.startsWith("butler.action."));
     // 连续第三次由事件唤起（中间没人说话）就停下来：否则管家自己的动作产生事件、事件又唤醒它，
     // 能自己转一晚上（现场 2026-11-27 的 127 次工具调用就是这么起来的）。留到下一句对话。
     const runLooping = this.wakeStreak >= 3;
-    if ((!this.brainSession && !ownerJustActed) || this.running > 0 || this.brainSession?.isActive || runLooping) {
+    // 唤醒即自愈（owner 2026-11-30「主人期望管家主动处理，重启后也要能醒来」）：
+    // 没有会话不再是延迟理由——brain() 会自愈重建（哑火修复的机制），管家醒来开口，
+    // 主人在会话里看得到。旧的「留到下一句对话」在重启后等于管家永远装睡（现场
+    // 2026-12-02：猫头鹰需求的催办挂着，管家因无会话被延迟，主人质问为何不去处理）。
+    if (this.running > 0 || this.brainSession?.isActive || runLooping) {
       // 行为 trace（owner 2026-11-28「接收了某个事件后，后面触发了什么」）：延迟与静默
       // 正是要监控的决策瞬间——不说也得有据可查。
       const deferredBy = runLooping
         ? "连醒熔断：连续第三次由事件唤起，静默留到下一句对话"
-        : this.running > 0 || this.brainSession?.isActive
-          ? "上一轮还在说话，延迟到它说完"
-          : "还没有会话，留到下一句对话";
+        : "上一轮还在说话，延迟到它说完";
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: runLooping ? "suppressed" : "deferred", detail: deferredBy });
       this.deferred.push(text);
       return;
