@@ -20,6 +20,7 @@ import {
   type ButlerActions,
   type ButlerApprovalGate,
 } from "./inbox-butler-actions";
+import { createPhonebook } from "./butler-phonebook";
 import { createBunRequirementRoutes } from "./requirements";
 
 let root = "";
@@ -52,6 +53,7 @@ function actions(options: { requirementsOn?: boolean; approvals?: ButlerApproval
     dir: butlerDir,
     requirementsOn: options.requirementsOn ?? true,
     requirements: routes.store,
+    phonebook: createPhonebook({ dir: butlerDir }),
     ...(options.approvals !== undefined ? { approvals: options.approvals } : {}),
     recordEvent: (event) => events.push(event),
     launch: async (input) => {
@@ -400,5 +402,36 @@ describe("set-stage（owner 2026-11-29 spec 管家工作流：checklist 批准�
     const api = actions();
     const miss = await act(api, { action: "set-stage", requirement: "req_none", stage: "done", idempotency_key: "k-s3" });
     expect(miss.data.code).toBe("requirement_not_found");
+  });
+});
+
+// ── tell-session 项目寻址（owner 2026-11-30 电话簿：项目=人，会话id=号码）──
+describe("tell-session 项目寻址（电话簿）", () => {
+  test("有号直呼：project 解析出活会话，按会话+运营商转达", async () => {
+    const pb = createPhonebook({ dir: butlerDir });
+    pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    pb.setSession("C:\\product\\owl-pet", { engine: "claude-code", sessionId: "ses_owl" });
+    const api = actions();
+    const told = await act(api, { action: "tell-session", project: "C:\\product\\owl-pet", words: "继续", idempotency_key: "k-proj-tell" });
+    expect(told.status).toBe(200);
+    expect(tellCalls.at(-1)).toMatchObject({ session: "ses_owl", host: "claude-code" });
+  });
+
+  test("无号：开工+传话一体（话随开工带上）", async () => {
+    const pb = createPhonebook({ dir: butlerDir });
+    pb.register({ name: "新项目", path: "C:\\product\\new-thing" });
+    const api = actions();
+    const told = await act(api, { action: "tell-session", project: "C:\\product\\new-thing", words: "开工", idempotency_key: "k-proj-launch" });
+    expect(told.status).toBe(200);
+    expect(launchCalls.at(-1)).toMatchObject({ agent: "claude-code", folder: "C:\\product\\new-thing", words: "开工" });
+  });
+
+  test("未登记的项目 → 明确报错，不静默", async () => {
+    const pb = createPhonebook({ dir: butlerDir });
+    pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    const api = actions();
+    const told = await act(api, { action: "tell-session", project: "C:\\product\\ghost", words: "在吗", idempotency_key: "k-ghost" });
+    expect(told.status).toBe(404);
+    expect(told.data.code).toBe("project_not_found");
   });
 });

@@ -42,6 +42,7 @@ import { INBOX_CROSS_SITE_BODY, isCrossSiteRequest } from "./inbox-cross-site";
 import type { ButlerEvent } from "./inbox-butler-events";
 import { readButlerPreferences } from "./inbox-butler-preferences";
 import { RequirementStoreError, type RequirementStore } from "./requirements";
+import { type ButlerPhonebook } from "./butler-phonebook";
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
@@ -119,6 +120,9 @@ export interface ButlerActionDeps {
   /** The Workshop's switch; off: no card actions, while a launch without a card still works. */
   requirementsOn: boolean;
   requirements: RequirementStore;
+  /** 管家电话簿（owner 2026-11-30「项目=人，会话id=号码」）：project 寻址用它查号/登记。
+   *  缺了 = tell-session 的 project 寻址不可用（明确报错，不静默）。 */
+  phonebook?: ButlerPhonebook | null;
   /** A butler-only semantic event (for actions that name no requirement). */
   recordEvent: (event: ButlerEvent) => void;
   launch(input: ButlerActionLaunchInput): Promise<ButlerActionOutcome>;
@@ -902,6 +906,23 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if ("error" in thread) return failure("validation_error", thread.error, 422);
     const words = text(body.words, "words", 2_000, true);
     if ("error" in words) return failure("validation_error", words.error, 422);
+    // 项目寻址（owner 2026-11-30 电话簿：项目=人，会话id=号码）：按项目找人——
+    // 有号直呼，无号开工+传话一体（owner「找不到会话就直接开新会话，新 id 关联回项目」）。
+    const project = text(body.project, "project", 400);
+    if ("error" in project) return failure("validation_error", project.error, 422);
+    if (project.value && deps.phonebook) {
+      const entry = deps.phonebook.resolve(project.value);
+      if (!entry) return failure("project_not_found", `电话簿里没有项目 ${project.value}——告诉管家它的路径，或先登记。`, 404);
+      if (entry.sessionId) {
+        const told = await deps.tell({ session: entry.sessionId, host: entry.engine, ...(requirement.value ? { requirement: requirement.value } : {}), words: words.value, idempotency_key: key });
+        if (requirement.value) audit(requirement.value, `转达：${short(words.value, 80)}`, entry.path, eventId);
+        return told;
+      }
+      // 无号：开工+传话一体——话随开工带上，开完新号记回电话簿（由 session.started 落账后同步）。
+      const launched = await deps.launch({ agent: entry.engine, folder: entry.path, ...(requirement.value ? { requirement: requirement.value } : {}), words: words.value, idempotency_key: key });
+      if (requirement.value) audit(requirement.value, `项目无活号码，管家直接开工：${short(words.value, 80)}`, entry.path, eventId);
+      return { ok: launched.ok, launched: true, ...(launched.ok ? {} : { error: launched.error, code: "launch_failed" }) } as unknown as ButlerActionOutcome;
+    }
     if (!session.value && !thread.value && !requirement.value) {
       return failure("target_required", "转达要有目标：requirement、thread 或 session 至少一个。", 422);
     }
