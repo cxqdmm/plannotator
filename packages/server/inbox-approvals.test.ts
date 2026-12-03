@@ -245,7 +245,7 @@ describe("recovery", () => {
     expect(api.list().decided[0]).toMatchObject({ id: "apr_crash", status: "approved" });
   });
 
-  test("the approvals file is private", () => {
+  test.skipIf(process.platform === "win32")("the approvals file is private", () => {
     const api = make();
     requestCard(api);
     expect(statSync(join(dataDir, "approvals.json")).mode & 0o777).toBe(0o600);
