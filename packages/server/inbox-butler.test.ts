@@ -156,6 +156,27 @@ describe("the butler streaming chat", () => {
     expect(resumed).toEqual([state.sessionId, state.sessionId]);
   });
 
+  // 现场事故 2026-12-04：opencode（Bun CLI）信 PWD 环境变量而非进程 cwd——daemon 从
+  // 仓库目录的 shell 里启动，PWD=仓库原样传进 bootstrap，管家的会话从此登记在
+  // plannotator 仓库、第一次点名要全靠绝对路径找家当。bootstrap 必须把 PWD 与 cwd 对齐。
+  test.skipIf(process.platform === "win32")("bootstrap keeps PWD in step with cwd", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "plannotator-butler-pwd-"));
+    const probeBin = join(binDir, "probe-opencode");
+    const out = join(binDir, "probe.out");
+    writeFileSync(probeBin, `#!/bin/sh\nprintf '%s' "$PWD" > "$PROBE_OUT"\nexit 0\n`);
+    chmodSync(probeBin, 0o755);
+    process.env.PROBE_OUT = out;
+    try {
+      const butler = await loadButler(probeBin);
+      await chat(butler, "早点名");
+      const normalize = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      expect(normalize(readFileSync(out, "utf8"))).toBe(normalize(join(home, "plannotator-butler")));
+    } finally {
+      delete process.env.PROBE_OUT;
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
   // Windows 上整个文件的 bootstrap 都走不起来：假 CLI 是无扩展名的 `#!/bin/sh` 脚本，Windows 不能直接
   // spawn（既有夹具限制，本文件其余用例同样如此）；自愈逻辑本身与平台无关，macOS/Linux 上跑这条。
   test.skipIf(process.platform === "win32")("a recorded id whose session is gone self-heals: dropped, bootstrapped fresh, and the reply still lands", async () => {

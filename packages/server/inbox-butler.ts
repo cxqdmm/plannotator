@@ -371,7 +371,10 @@ export class Butler {
         ...(this.model ? ["--model", this.model] : []),
         "（管家就位，等待主人吩咐。）",
       ],
-      { cwd: this.dir, env: { ...process.env }, timeout: 120_000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
+      // PWD 必须与 cwd 对齐：opencode（Bun CLI）信 PWD 环境变量胜过进程 cwd——daemon 从
+      // 仓库目录的 shell 启动时 PWD=仓库原样漏进来，管家的会话就被登记到仓库去了（现场
+      // 2026-12-04：管家「起初落在 plannotator 代码仓库里」，家当全靠绝对路径找）。
+      { cwd: this.dir, env: { ...process.env, PWD: this.dir.replace(/\\/g, "/") }, timeout: 120_000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
     );
     await new Promise<void>((resolve, reject) => {
       let stderrTail = "";
