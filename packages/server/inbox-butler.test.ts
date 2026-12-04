@@ -359,6 +359,32 @@ describe("the butler streaming chat", () => {
   });
 });
 
+// 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：设置页一个开关，全局统一，立即生效。
+describe("the butler engine switch (owner 2026-12-04 spec 管家电话簿 US 6)", () => {
+  test.skipIf(process.platform === "win32")("GET defaults to claude-code; POST switches and persists; bad value is refused", async () => {
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    const url = "http://127.0.0.1:53998/api/inbox/butler/engine";
+    const get = () => butler.route(new Request(url, { headers: { "sec-fetch-site": "same-origin" } }), new URL(url));
+    const post = (engine: unknown) =>
+      butler.route(
+        new Request(url, { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ engine }) }),
+        new URL(url),
+      );
+    expect(((await (await get())!.json()) as { engine: string }).engine).toBe("claude-code");
+    const switched = (await (await post("opencode"))!.json()) as { ok: boolean; engine: string };
+    expect(switched).toEqual({ ok: true, engine: "opencode" });
+    // 真落了偏好文件（重启也记得住），且行为轨迹留痕。
+    expect((JSON.parse(readFileSync(join(home, "plannotator-butler", "preferences.json"), "utf8")) as { engine: string }).engine).toBe("opencode");
+    const trace = butlerTraceOf(join(home, "plannotator-butler")).read();
+    expect(trace.some((entry) => entry.type === "action" && entry.summary?.includes("opencode"))).toBe(true);
+    expect((await post("cursor"))!.status).toBe(422);
+    // 切回：GET 跟上。
+    await post("claude-code");
+    expect(((await (await get())!.json()) as { engine: string }).engine).toBe("claude-code");
+  });
+});
+
 describe("the butler's skill whitelist (owner 2026-11-25「管家要有技能白名单」)", () => {
   test("init writes the deny-all/allow-butler-* config and only butler-* skills of its own", () => {
     const dir = butlerModule.ensureButlerDir();

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { DeleteLink } from './DeleteLink';
 import { KeyboardSettings } from './KeyboardSettings';
 import { INBOX_TEXT_SIZES } from '@plannotator/core/inbox-types';
 import type { InboxSound } from '../sound';
@@ -823,39 +824,6 @@ function AgentsSection({
         <div className="ib-card ib-card-pad">{context && <ConnectPicker harnesses={HARNESSES} initial="other" context={context} compact />}</div>
       </section>
     </>
-  );
-}
-
-/**
- * Delete from Inbox, on a thread's row and on a project's (record 7.1; the words, approval
- * "settings-storage-activity", 2026-11-08: "Delete project" read as deleting the project itself, while it only
- * removes the project's messages and files from the Inbox). A first click asks "Delete? Click again" for a few
- * seconds, a second one deletes. Nothing is undone once deleted, so one stray click never removes a project.
- */
-const DELETE_LABEL = '从收件箱删除';
-
-function DeleteLink({ what, onDelete }: { what: string; onDelete: () => Promise<void> }) {
-  const [state, setState] = useState<'idle' | 'confirm' | 'busy'>('idle');
-  useEffect(() => {
-    if (state !== 'confirm') return;
-    const timer = setTimeout(() => setState('idle'), 4000);
-    return () => clearTimeout(timer);
-  }, [state]);
-  return (
-    <button
-      type="button"
-      className={`ib-del-l${state === 'confirm' ? ' ib-confirm' : ''}`}
-      disabled={state === 'busy'}
-      aria-label={state === 'confirm' ? `${DELETE_LABEL}：${what}（再次点击以删除）` : `${DELETE_LABEL}：${what}`}
-      onClick={() => {
-        if (state === 'idle') return setState('confirm');
-        if (state !== 'confirm') return;
-        setState('busy');
-        onDelete().finally(() => setState('idle'));
-      }}
-    >
-      {state === 'confirm' ? '删除？再次点击' : DELETE_LABEL}
-    </button>
   );
 }
 

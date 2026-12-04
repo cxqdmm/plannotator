@@ -123,6 +123,9 @@ export interface ButlerActionDeps {
   /** 管家电话簿（owner 2026-11-30「项目=人，会话id=号码」）：project 寻址用它查号/登记。
    *  缺了 = tell-session 的 project 寻址不可用（明确报错，不静默）。 */
   phonebook?: ButlerPhonebook | null;
+  /** 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局统一配置，启动没有点名时用它。
+   *  每次现读（配置页切完立即生效）；缺了走默认 claude-code。 */
+  defaultEngine?: () => "claude-code" | "opencode";
   /** A butler-only semantic event (for actions that name no requirement). */
   recordEvent: (event: ButlerEvent) => void;
   launch(input: ButlerActionLaunchInput): Promise<ButlerActionOutcome>;
@@ -609,12 +612,10 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     const threadName = text(body.thread_name, "thread_name", 60);
     if ("error" in threadName) return { error: failure("validation_error", threadName.error, 422) };
     const record = requirement.value ? deps.requirements.get(requirement.value)?.requirement ?? null : null;
-    // The agent: the card's own choice wins when it has one (the owner set it in the Workshop / approval);
-    // a named agent is the fallback only for a card without one. The card is the source of truth.
-    const agent = { value: (record?.agent ?? null) || (asked.value.trim() ? asked.value : null) };
-    if (!agent.value) {
-      return { error: failure("agent_required", "没有说用哪个 agent，这张卡上也没有选。告诉主人选一个（claude-code、opencode…），或点名一个。", 422) };
-    }
+    // 引擎不再由卡决定（owner 2026-12-04 spec 管家电话簿 US 6「全局统一配置，不再逐次选」）：
+    // 点名的（主人原话要求这一次用别的）赢；没点名用全局配置，现读现用；缺配置走默认。
+    // 永不报 agent_required——「该问主人」的时代结束了，这就是那个开关存在的意义。
+    const agent = { value: (asked.value.trim() ? asked.value : null) || deps.defaultEngine?.() || "claude-code" };
     // The card's project, or the project of its linked session, when no project was named.
     const derivedProject = !projectId.value && !folder.value
       ? record?.project ?? (record?.threads[0] ? deps.projectOfThread?.(record.threads[0]) ?? null : null)
@@ -627,19 +628,21 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     }
     const resolvedProject = projectId.value ? deps.projectOf?.(projectId.value) ?? null : derivedProject;
     if (projectId.value && !resolvedProject) return { error: failure("project_not_found", `没有项目 ${projectId.value}。`, 404) };
+    // 引擎已在上面解析（点名赢，否则全局配置）。
+    const engine = agent.value;
     const card = record ? deps.requirements.card?.(record.id) ?? renderRequirementCard(record) : undefined;
     const detail: Record<string, unknown> = {
       ...(requirement.value ? { requirement: requirement.value } : {}),
       ...(resolvedProject ? { project_id: resolvedProject.id, project_name: resolvedProject.name } : projectId.value ? { project_id: projectId.value } : {}),
       ...(folder.value ? { folder: folder.value } : {}),
-      agent: agent.value,
+      agent: engine,
       ...(words.value ? { words: words.value } : {}),
       ...(card ? { card } : {}),
       ...(eventId ? { event_id: eventId } : {}),
     };
     return {
       payload: {
-        agent: agent.value,
+        agent: engine,
         ...((resolvedProject?.id ?? projectId.value) ? { project_id: resolvedProject?.id ?? projectId.value } : {}),
         ...(folder.value ? { folder: folder.value } : {}),
         ...(requirement.value ? { requirement: requirement.value } : {}),
@@ -647,8 +650,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         ...(threadName.value ? { thread_name: threadName.value } : {}),
         idempotency_key: key,
       },
-      title: `启动执行会话（${agent.value}）`,
-      summary: record ? `《${record.title}》 · ${agent.value}` : words.value ? short(words.value, 80) : agent.value,
+      title: `启动执行会话（${engine}）`,
+      summary: record ? `《${record.title}》 · ${engine}` : words.value ? short(words.value, 80) : engine,
       detail,
     };
   };
@@ -913,13 +916,15 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (project.value && deps.phonebook) {
       const entry = deps.phonebook.resolve(project.value);
       if (!entry) return failure("project_not_found", `电话簿里没有项目 ${project.value}——告诉管家它的路径，或先登记。`, 404);
-      if (entry.sessionId) {
+      const engine = deps.defaultEngine?.() ?? entry.engine;
+      // 换运营商就换号（spec 管家电话簿）：簿上的活号码是旧引擎的，不沿用——重开取新号。
+      if (entry.sessionId && entry.engine === engine) {
         const told = await deps.tell({ session: entry.sessionId, host: entry.engine, ...(requirement.value ? { requirement: requirement.value } : {}), words: words.value, idempotency_key: key });
         if (requirement.value) audit(requirement.value, `转达：${short(words.value, 80)}`, entry.path, eventId);
         return told;
       }
-      // 无号：开工+传话一体——话随开工带上，开完新号记回电话簿（由 session.started 落账后同步）。
-      const launched = await deps.launch({ agent: entry.engine, folder: entry.path, ...(requirement.value ? { requirement: requirement.value } : {}), words: words.value, idempotency_key: key });
+      // 无号（或主人换了引擎）：开工+传话一体——话随开工带上，开完新号记回电话簿（由 session.started 落账后同步）。
+      const launched = await deps.launch({ agent: engine, folder: entry.path, ...(requirement.value ? { requirement: requirement.value } : {}), words: words.value, idempotency_key: key });
       if (requirement.value) audit(requirement.value, `项目无活号码，管家直接开工：${short(words.value, 80)}`, entry.path, eventId);
       return { ok: launched.ok, launched: true, ...(launched.ok ? {} : { error: launched.error, code: "launch_failed" }) } as unknown as ButlerActionOutcome;
     }

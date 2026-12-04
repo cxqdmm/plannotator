@@ -2370,6 +2370,14 @@ export const inboxApi = {
     return get<InboxStreamModel>(inboxUrl(`/threads/${threadId}/stream`, query || undefined));
   },
   deleteProject: (projectId: string) => post<{ store: InboxStorageModel }>(inboxUrl(`/projects/${encodeURIComponent(projectId)}/delete`), {}),
+  /** 管家数据管理（owner 2026-12-04）：需求列表（含台账标记）/ 需求删除联动 / 记忆三档。 */
+  butlerDataRequirements: () => get<{ requirements: { id: string; title: string; stage: string; archived: boolean; ledger: boolean }[] }>(inboxUrl('/butler/data/requirements')),
+  butlerDataDeleteRequirement: (id: string) => post<{ ok: boolean; removedRecord: boolean }>(inboxUrl('/butler/data/requirements/delete'), { id }),
+  butlerDataMemory: () => get<{ history: number; ledger: { count: number; bytes: number }; trace: number; files: { count: number; bytes: number } }>(inboxUrl('/butler/data/memory')),
+  butlerDataClearMemory: (tier: 'conversation' | 'ledger' | 'all') => post<{ ok: boolean }>(inboxUrl('/butler/data/memory'), { tier }),
+  /** 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局统一配置，主人不再逐次选 agent。 */
+  butlerEngine: () => get<{ engine: 'claude-code' | 'opencode' }>(inboxUrl('/butler/engine')),
+  butlerEngineSave: (engine: 'claude-code' | 'opencode') => post<{ ok: boolean; engine: 'claude-code' | 'opencode' }>(inboxUrl('/butler/engine'), { engine }),
 };
 
 /** One 管家审批 as the window sees it (`packages/server/inbox-approvals.ts`); `payload` never leaves the server. */

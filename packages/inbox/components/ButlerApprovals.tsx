@@ -11,8 +11,9 @@ import { useEffect, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel } from '../api';
 import { Icon } from '../icons';
-import { RequirementAgentPicker, RequirementProjectPicker, type RequirementAgentChoice, type RequirementProjectChoice } from '../requirements/components/RequirementProjectPicker';
+import { RequirementProjectPicker, type RequirementProjectChoice } from '../requirements/components/RequirementProjectPicker';
 import { deliverableContent, reviewDeliverable } from '../requirements/api';
+import { ButlerData } from './ButlerData';
 
 const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'create-requirement': '建需求卡',
@@ -84,7 +85,6 @@ function ApprovalCard({
   busy,
   projects,
   onProjectsChanged,
-  agents,
   onDecide,
   open,
 }: {
@@ -92,8 +92,6 @@ function ApprovalCard({
   busy: boolean;
   projects: RequirementProjectChoice[];
   onProjectsChanged: (projects: RequirementProjectChoice[]) => void;
-  /** 这台收件箱能开的 agent，给建卡审批选默认执行 agent。 */
-  agents: RequirementAgentChoice[];
   onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
   /** 原型（审批样式选型）：批阅台的卡文档默认展开。 */
   open?: boolean;
@@ -102,7 +100,8 @@ function ApprovalCard({
   const [note, setNote] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState(approval.detail.project_id ?? '');
-  const [agent, setAgent] = useState<string | null>(approval.detail.agent ?? null);
+  // 卡上自带的引擎（管家按主人原话填的才有的话）：批准时原样随行；引擎全局配置在设置页。
+  const agent = approval.detail.agent ?? null;
   const card = approval.detail.card ?? '';
   const selectedProject = projects.find((project) => project.id === projectId)
     ?? (projectId && approval.detail.project_id === projectId
@@ -139,7 +138,6 @@ function ApprovalCard({
             onPick={(project) => setProjectId(project?.id ?? '')}
             onProjectsChanged={onProjectsChanged}
           />
-          <RequirementAgentPicker agents={agents} selected={agent} onPick={setAgent} />
         </div>
       )}
       {approval.detail.contexts && approval.detail.contexts.length > 0 && (
@@ -234,7 +232,6 @@ export function ButlerApprovals({
   model,
   projects,
   onProjectsChanged,
-  agents,
   error,
   busy,
   onDecide,
@@ -246,8 +243,6 @@ export function ButlerApprovals({
   projects: RequirementProjectChoice[];
   /** A folder became (or was found as) a project in the card's picker: keep it for the other cards. */
   onProjectsChanged: (projects: RequirementProjectChoice[]) => void;
-  /** 这台收件箱能开的 agent（建卡审批选默认执行 agent 用）。 */
-  agents: RequirementAgentChoice[];
   busy: string | null;
   onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
   onRefresh: () => void;
@@ -295,7 +290,6 @@ export function ButlerApprovals({
                 busy={busy === current.id}
                 projects={projects}
                 onProjectsChanged={onProjectsChanged}
-                agents={agents}
                 onDecide={onDecide}
               />
             )}
@@ -338,6 +332,7 @@ export function ButlerAuthSettings({
     action === 'set-stage' ? (model?.auto[action] === false ? 'ask' : 'auto') : (model?.auto[action] === true ? 'auto' : 'ask');
   return (
     <div className="ib-butler-config">
+      <EngineSettings />
       <section className="ib-butler-switch" aria-label="授权开关">
         <div className="ib-butler-switch-head">
           <b>授权开关</b>
@@ -372,6 +367,7 @@ export function ButlerAuthSettings({
         <p className="ib-butler-switch-note">所有需要您点头的管家动作都在这里；批准后立刻执行，结果送回管家。</p>
       </section>
       <ExpectingConfig />
+      <ButlerData />
       {error && <p className="ib-butler-ap-error" role="alert">{error}</p>}
     </div>
   );
@@ -383,6 +379,56 @@ export function ButlerAuthSettings({
  * 催办节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）：期望未达定时器的闲置阈值。
  * 存管家偏好文件，跨会话生效；改动即存。
  */
+/** 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6「在配置页统一切换」）：全局统一配置——
+ *  新需求的执行会话用哪个引擎起，一个开关定全部，主人不再逐次选。切换立即生效并落行为轨迹。 */
+export function EngineSettings() {
+  const [engine, setEngine] = useState<'claude-code' | 'opencode' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  useEffect(() => {
+    void inboxApi.butlerEngine().then((answer) => setEngine(answer.engine)).catch(() => setEngine(null));
+  }, []);
+  const pick = (next: 'claude-code' | 'opencode') => {
+    if (next === engine || busy) return;
+    setBusy(true);
+    void inboxApi
+      .butlerEngineSave(next)
+      .then((answer) => {
+        setEngine(answer.engine);
+        setSaveError(null);
+      })
+      .catch((cause: unknown) => setSaveError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section className="ib-butler-switch" aria-label="会话引擎">
+      <div className="ib-butler-switch-head">
+        <b>会话引擎</b>
+        <span>需求的执行会话统一用哪个引擎起（全局，立即生效）</span>
+      </div>
+      <div className="ib-butler-switch-row">
+        <span className="ib-butler-switch-name">
+          引擎
+          <small>换引擎后，已登记的项目重开会话取新号（旧号入史）</small>
+        </span>
+        <div className="ib-butler-seg" role="group" aria-label="会话引擎">
+          <button type="button" className={engine === 'claude-code' ? 'is-on' : ''} aria-pressed={engine === 'claude-code'} disabled={busy} onClick={() => pick('claude-code')}>
+            Claude Code
+          </button>
+          <button type="button" className={engine === 'opencode' ? 'is-on' : ''} aria-pressed={engine === 'opencode'} disabled={busy} onClick={() => pick('opencode')}>
+            OpenCode
+          </button>
+        </div>
+      </div>
+      {saveError && (
+        <p className="ib-butler-ap-error" role="alert">
+          {saveError}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function ExpectingConfig() {
   const fields = [
     { key: 'idleMinutes' as const, label: '闲置阈值', hint: '会话闲置超过这么多分钟，管家去催（1–720）' },

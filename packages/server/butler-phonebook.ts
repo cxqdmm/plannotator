@@ -28,6 +28,9 @@ const normalizePath = (path: string): string => path.trim().replace(/\\/g, "/").
 
 export interface ButlerPhonebookOptions {
   dir: string;
+  /** 新登记号码的默认运营商（owner 2026-12-04 spec 管家电话簿 US 6）：全局会话引擎，现读现用。
+   *  缺了走 claude-code（与旧默认一致）。 */
+  defaultEngine?: () => SessionEngine;
 }
 
 export function createPhonebook(options: ButlerPhonebookOptions) {
@@ -68,7 +71,7 @@ export function createPhonebook(options: ButlerPhonebookOptions) {
         save();
         return existing;
       }
-      const entry: PhonebookEntry = { name: name || path, path, engine: "claude-code", sessionId: null, history: [] };
+      const entry: PhonebookEntry = { name: name || path, path, engine: options.defaultEngine?.() ?? "claude-code", sessionId: null, history: [] };
       file.entries.push(entry);
       save();
       return entry;

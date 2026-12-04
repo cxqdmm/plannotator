@@ -20,8 +20,16 @@ export interface ButlerPreferences {
   auto: Record<string, boolean>;
   /** 期望未达定时器的节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）；缺省用代码常量。 */
   expecting?: { idleMinutes?: number; cooldownMinutes?: number; maxNags?: number; everyMinutes?: number };
+  /** 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局统一配置，主人不再逐次选 agent。 */
+  engine?: ButlerEngine;
   updated_at: string | null;
 }
+
+/** 会话引擎的全集：新需求/开工用哪个 agent 起（claude-code | opencode）。 */
+export type ButlerEngine = "claude-code" | "opencode";
+const ENGINES: readonly ButlerEngine[] = ["claude-code", "opencode"];
+/** 未配置时的引擎（与电话簿登记的旧默认一致）。 */
+export const BUTLER_DEFAULT_ENGINE: ButlerEngine = "claude-code";
 
 /** The preferences of a butler folder, normalized (a missing/unreadable file is empty). */
 export function readButlerPreferences(dir: string): ButlerPreferences {
@@ -34,11 +42,13 @@ export function readButlerPreferences(dir: string): ButlerPreferences {
   const l3 = parsed && typeof parsed.l3 === "object" && parsed.l3 !== null && !Array.isArray(parsed.l3) ? (parsed.l3 as ButlerPreferences["l3"]) : {};
   const auto = parsed && typeof parsed.auto === "object" && parsed.auto !== null && !Array.isArray(parsed.auto) ? (parsed.auto as Record<string, boolean>) : {};
   const expecting = parsed && typeof parsed.expecting === "object" && parsed.expecting !== null && !Array.isArray(parsed.expecting) ? (parsed.expecting as ButlerPreferences["expecting"]) : {};
+  const engine = parsed && ENGINES.includes(parsed.engine as ButlerEngine) ? (parsed.engine as ButlerEngine) : undefined;
   return {
     v: 1,
     l3,
     auto,
     expecting,
+    engine,
     updated_at: typeof parsed?.updated_at === "string" ? parsed.updated_at : null,
   };
 }
@@ -93,6 +103,19 @@ export function butlerL3Granted(dir: string, action: string): boolean {
 export function grantButlerL3(dir: string, action: string): ButlerPreferences {
   const preferences = readButlerPreferences(dir);
   preferences.l3[action] = { granted_at: new Date().toISOString() };
+  writeButlerPreferences(dir, preferences);
+  return preferences;
+}
+
+/** 当前会话引擎（owner 2026-12-04 spec 管家电话簿 US 6「在配置页统一切换」）：未配置走默认。 */
+export function butlerEngine(dir: string): ButlerEngine {
+  return readButlerPreferences(dir).engine ?? BUTLER_DEFAULT_ENGINE;
+}
+
+/** 切换会话引擎；返回更新后的偏好（写失败也返回，调用方可重读）。 */
+export function setButlerEngine(dir: string, engine: ButlerEngine): ButlerPreferences {
+  const preferences = readButlerPreferences(dir);
+  preferences.engine = engine;
   writeButlerPreferences(dir, preferences);
   return preferences;
 }

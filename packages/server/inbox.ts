@@ -265,6 +265,8 @@ import { createInboxSessionTerminalRoute } from "./inbox-session-attach";
 import { createInboxStreamRoute, streamSourceOf } from "./inbox-stream";
 import { Butler, butlerDir } from "./inbox-butler";
 import { createButlerEvents } from "./inbox-butler-events";
+import { butlerEngine } from "./inbox-butler-preferences";
+import { createButlerDataRoutes } from "./inbox-butler-data";
 import { butlerTellTarget, createButlerActions, type ButlerActionLaunchInput, type ButlerActionOutcome, type ButlerActionStopInput, type ButlerActionTellInput } from "./inbox-butler-actions";
 import { createInboxApprovals, type InboxApprovalRequest } from "./inbox-approvals";
 import type { InboxAskTimes } from "./inbox-ask-live";
@@ -5134,6 +5136,8 @@ data: {}\n\n`)) : () => {};
     dir: butlerDir(),
     requirementsOn: requirementsSwitchOn(),
     requirements: requirements.store,
+    // 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局配置现读现用，配置页切完立即生效。
+    defaultEngine: () => butlerEngine(butlerDir()),
     recordEvent: (event) => butlerEvents.record(event),
     launch: butlerLaunch,
     tell: butlerTell,
@@ -5168,6 +5172,8 @@ data: {}\n\n`)) : () => {};
   butlerRef = butler;
   butler.init();
   butlerEvents.start();
+  // 数据管理（owner 2026-12-04「删除管家需求 / 删除管家自身记忆的入口」）：设置区的危险区。
+  const butlerData = createButlerDataRoutes({ butler, approvals, requirements: requirements.store, cardsDir: join(dataDir, "requirements", "cards") });
   // Ask AI: the conversation a thread keeps with its agent (packages/server/inbox-ask.ts).
   const ask = createInboxAsk({
     codeReviewOn,
@@ -5797,6 +5803,9 @@ data: {}\n\n`)) : () => {};
         if (acted) return acted;
         const projected = await butlerEvents.route(req, url);
         if (projected) return projected;
+        // 数据管理：需求删除联动与记忆三档（设置区的危险区）。
+        const dataAnswer = await butlerData.route(req, url);
+        if (dataAnswer) return dataAnswer;
         const answer = await butler.route(req, url);
         if (answer) return answer;
       }

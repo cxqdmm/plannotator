@@ -114,8 +114,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
   /** The Inbox's projects, for the card's project picker in the approval tab. */
   const [projects, setProjects] = useState<{ id: string; name: string; root: string }[]>([]);
-  /** 这台收件箱能开的 agent（新建会话同一份），建卡审批选默认执行 agent 用。 */
-  const [agents, setAgents] = useState<{ agent: string; name: string }[]>([]);
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const approvalsPending = approvalsModel?.approvals.pending.length ?? 0;
 
@@ -137,7 +135,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
     if (!open) return;
     loadApprovals();
     void inboxApi.projectsList().then((answer) => setProjects(answer.projects ?? [])).catch(() => setProjects([]));
-    void inboxApi.composeSessions().then((model) => setAgents((model.launch?.agents ?? []).map((entry) => ({ agent: entry.agent, name: entry.name })))).catch(() => setAgents([]));
     const timer = setInterval(loadApprovals, 5000);
     return () => clearInterval(timer);
   }, [open]);
@@ -675,7 +672,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                         model={approvalsModel}
                         projects={projects}
                         onProjectsChanged={setProjects}
-                        agents={agents}
                         error={approvalsError}
                         busy={approvalBusy}
                         onDecide={(id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note)}

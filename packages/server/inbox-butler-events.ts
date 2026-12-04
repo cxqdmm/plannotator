@@ -1082,6 +1082,12 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     const thread = incoming.subject.thread ?? (incoming.subject.session ? options.inbox?.threadOfSession?.(incoming.subject.session) ?? undefined : undefined);
     const owner = incoming.subject.requirement ? null : requirementOfThread(thread);
     const event: ButlerEvent = owner ? { ...incoming, subject: { ...incoming.subject, thread, requirement: owner } } : incoming;
+    // 主人的裁决（2026-12-04「会话没关联到需求，这个事件管家就忽略掉」）：裸会话事实
+    // （started/working/ended/waiting）没有需求归属就整个不入账——不进动态、不进行为
+    // 轨迹、不进台账。主人和任意 agent 的日常对话不再被管家听见；会话挂上需求后，它
+    // 的事件自然恢复入账（thread_linked 起算，只从现在开始）。唯一的豁免是 session.failed
+    // （owner 2026-11-30「启动失败接入管家行为流」）：失败稀少且可行动，不属于对话噪音。
+    if (event.domain === "session" && !event.subject.requirement && event.kind !== "session.failed") return;
     // 审批闭环（owner 2026-11-30 审阅按钮流程）：主人在评审页提交的 verdict 一落账，
     // 对应的待审 request-review 审批单自动销账——不再要求主人在面板里重复点批准。
     if (event.kind === "requirement.verdict" && event.ref?.kind === "deliverable" && event.ref.id) {

@@ -24,7 +24,7 @@ import { createProvider, buildButlerPrompt } from "@plannotator/ai";
 import type { AIQueryOptions } from "@plannotator/ai";
 import { BUTLER_FILE_INLINE_BYTES, BUTLER_FILE_MAX_BYTES, BUTLER_FILE_MAX_COUNT } from "@plannotator/core/inbox-types";
 import { butlerTraceOf, traceBrief } from "./inbox-butler-trace";
-import { readButlerPreferences, writeButlerPreferences } from "./inbox-butler-preferences";
+import { butlerEngine, readButlerPreferences, setButlerEngine, writeButlerPreferences, type ButlerEngine } from "./inbox-butler-preferences";
 
 /** 主人 opencode.json 里的默认模型（`glm/glm-5.3-flash` 之类），读不到给 null。 */
 function readOpencodeDefaultModel(): string | null {
@@ -588,9 +588,46 @@ export class Butler {
     }
   }
 
+  /**
+   * 清记忆三档（owner 2026-12-04「删除管家自身记忆的入口」，inbox-butler-data.ts 调）：
+   * conversation = 对话历史 + 当前 opencode 会话（下次说话按自愈机制起新会话）；ledger = 需求
+   * 台账整个目录；all = 以上 + 行为轨迹 + 附件。人设/技能/白名单是配置，永不在这里删；偏好
+   * （催办节奏）也是配置，保留。管家正在说话时拒绝——清一半的回合没法收拾。
+   */
+  clearMemory(tier: "conversation" | "ledger" | "all"): { ok: boolean; error?: string } {
+    if (this.running > 0 || this.brainSession?.isActive) {
+      return { ok: false, error: "管家正在说话，等这一轮结束再清。" };
+    }
+    try {
+      if (tier === "conversation" || tier === "all") {
+        try {
+          rmSync(this.historyPath, { force: true });
+        } catch {
+          // 历史文件删不掉不挡会话丢弃。
+        }
+        this.forgetSession();
+      }
+      if (tier === "ledger" || tier === "all") {
+        rmSync(join(this.dir, "ledger"), { recursive: true, force: true });
+      }
+      if (tier === "all") {
+        // 轨迹清空（保留文件，读侧吃空文件）；附件清掉。这一条动作本身随后落进新轨迹。
+        try {
+          writeFileSync(join(this.dir, "trace.jsonl"), "", { mode: 0o600 });
+        } catch {
+          // 轨迹清不掉不挡其余。
+        }
+        rmSync(join(this.dir, "files"), { recursive: true, force: true });
+      }
+      butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "action", summary: `主人清空管家记忆（${tier}）`, outcome: "ok" });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   /** 窗口专属（same-origin 才答）：管家路由。 */
-  async route(req: Request, url: URL): Promise<Response | null> {
-    const sameOrigin = req.headers.get("sec-fetch-site")?.trim().toLowerCase() === "same-origin";
+  async route(req: Request, url: URL): Promise<Response | null> {    const sameOrigin = req.headers.get("sec-fetch-site")?.trim().toLowerCase() === "same-origin";
     if (!sameOrigin) return null;
     if (url.pathname === "/api/inbox/butler/chat" && req.method === "POST") {
       return await this.chatRoute(req);
@@ -600,10 +637,20 @@ export class Butler {
     if (url.pathname === "/api/inbox/butler/trace" && req.method === "GET") {
       return Response.json({ entries: butlerTraceOf(this.dir).read() });
     }
+    // 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6「在配置页统一切换」）：全局统一
+    // 配置，主人不再逐次选 agent。切换立即生效（launch 每次现读偏好）并落行为轨迹。
+    if (url.pathname === "/api/inbox/butler/engine" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") return Response.json({ engine: butlerEngine(this.dir) });
+      const body = (await req.json().catch(() => ({}))) as { engine?: unknown };
+      const engine = typeof body.engine === "string" && (body.engine === "claude-code" || body.engine === "opencode") ? (body.engine as ButlerEngine) : null;
+      if (!engine) return Response.json({ error: "engine: claude-code | opencode。" }, { status: 422 });
+      setButlerEngine(this.dir, engine);
+      butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "action", summary: `主人切换会话引擎：${engine}`, outcome: "ok" });
+      return Response.json({ ok: true, engine });
+    }
     // 期望未达定时器的节奏（owner 2026-11-29「闲置 20 分钟要做成配置」）：偏好文件
     // expecting 节的读写。分钟数限 1–720，防手滑把管家变成秒表或哑巴。
-    if (url.pathname === "/api/inbox/butler/expecting-config" && (req.method === "GET" || req.method === "POST")) {
-      const defaults = { idleMinutes: 1, cooldownMinutes: 1, maxNags: 2, everyMinutes: 1 }; // 验证期临时默认
+    if (url.pathname === "/api/inbox/butler/expecting-config" && (req.method === "GET" || req.method === "POST")) {      const defaults = { idleMinutes: 1, cooldownMinutes: 1, maxNags: 2, everyMinutes: 1 }; // 验证期临时默认
       if (req.method === "GET") {
         const prefs = readButlerPreferences(this.dir).expecting ?? {};
         return Response.json({

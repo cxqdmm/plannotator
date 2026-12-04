@@ -48,12 +48,13 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function actions(options: { requirementsOn?: boolean; approvals?: ButlerApprovalGate | null } = {}): ButlerActions {
+function actions(options: { requirementsOn?: boolean; approvals?: ButlerApprovalGate | null; defaultEngine?: () => "claude-code" | "opencode" } = {}): ButlerActions {
   return createButlerActions({
     dir: butlerDir,
     requirementsOn: options.requirementsOn ?? true,
     requirements: routes.store,
-    phonebook: createPhonebook({ dir: butlerDir }),
+    phonebook: createPhonebook({ dir: butlerDir, ...(options.defaultEngine ? { defaultEngine: options.defaultEngine } : {}) }),
+    ...(options.defaultEngine ? { defaultEngine: options.defaultEngine } : {}),
     ...(options.approvals !== undefined ? { approvals: options.approvals } : {}),
     recordEvent: (event) => events.push(event),
     launch: async (input) => {
@@ -147,29 +148,27 @@ describe("meetings with a requirement and the audit", () => {
     expect(sayNotes(id).some((note) => note.startsWith("管家:") && note.includes("开好了执行会话"))).toBe(true);
   });
 
-  test("launch: no agent named uses the card's own; neither the action nor the card names one, agent_required", async () => {
+  test("launch: an explicitly named agent wins; no name falls back to the global engine (owner 2026-12-04 spec 管家电话簿 US 6)", async () => {
+    // 未注入 defaultEngine（配置页还没切过）：默认 claude-code，无名启动用它——不再报 agent_required。
     const api = actions();
-    const made = await act(api, { action: "create-requirement", title: "登录页改版", project_id: "prj_1", agent: "opencode", idempotency_key: "k-card-agent" });
+    const made = await act(api, { action: "create-requirement", title: "登录页改版", project_id: "prj_1", idempotency_key: "k-card-agent" });
     expect(made.status).toBe(200);
     const id = (made.data.requirement as { id: string }).id;
-    expect(routes.store.get(id)!.requirement.agent).toBe("opencode");
-
-    // 管家没点名 agent：卡上的 opencode 就是这一次的 agent。
-    const launched = await act(api, { action: "launch-session", project_id: "prj_1", requirement: id, idempotency_key: "k-launch-agent", authorized: true });
+    const launched = await act(api, { action: "launch-session", project_id: "prj_1", requirement: id, idempotency_key: "k-launch-default", authorized: true });
     expect(launched.status).toBe(200);
-    expect(launchCalls[0]).toMatchObject({ agent: "opencode", requirement: id });
+    expect(launchCalls[0]).toMatchObject({ agent: "claude-code", requirement: id });
 
-    // 卡上选了 opencode，管家这次点名 claude-code：卡是主人的选择，卡上的 agent 赢。
-    const named = await act(api, { action: "launch-session", agent: "claude-code", project_id: "prj_1", requirement: id, idempotency_key: "k-launch-card-wins", authorized: true });
+    // 管家点名（主人原话要求这一次用别的引擎）：点名赢。
+    const named = await act(api, { action: "launch-session", agent: "opencode", project_id: "prj_1", requirement: id, idempotency_key: "k-launch-named", authorized: true });
     expect(named.status).toBe(200);
     expect(launchCalls[1]).toMatchObject({ agent: "opencode", requirement: id });
 
-    // 卡上没选、这次也不点名：明确报给管家，而不是悄悄挑一个。
-    const plain = await act(api, { action: "create-requirement", title: "没有 agent 的卡", project_id: "prj_1", idempotency_key: "k-card-noagent" });
-    const plainId = (plain.data.requirement as { id: string }).id;
-    const refused = await act(api, { action: "launch-session", project_id: "prj_1", requirement: plainId, idempotency_key: "k-launch-noagent", authorized: true });
-    expect(refused.status).toBe(422);
-    expect(refused.data.code).toBe("agent_required");
+    // 配置页切到 opencode：无名启动换用全局引擎。
+    launchCalls.length = 0;
+    const withEngine = actions({ defaultEngine: () => "opencode" });
+    const switched = await act(withEngine, { action: "launch-session", project_id: "prj_1", requirement: id, idempotency_key: "k-launch-global", authorized: true });
+    expect(switched.status).toBe(200);
+    expect(launchCalls[0]).toMatchObject({ agent: "opencode", requirement: id });
   });
 
   test("update-requirement edits the existing card after an approval, nothing-to-change is refused", async () => {

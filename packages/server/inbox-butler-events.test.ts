@@ -11,7 +11,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InboxLine, InboxMessage, InboxQuestionRecord } from "@plannotator/core/inbox-types";
-import { createBunRequirementRoutes } from "./requirements";import {
+import { createBunRequirementRoutes } from "./requirements";
+import { butlerTraceOf } from "./inbox-butler-trace";
+import {
   applyEventToLedger,
   createButlerEvents,
   expectingEventOf,
@@ -195,6 +197,43 @@ describe("the ledger and the brief", () => {
     await Bun.sleep(60);
     const timeline = events.ledger(requirement.id)!.timeline.map((line) => line.summary);
     expect(timeline.some((summary) => summary.includes("开始了一个会话"))).toBe(true);
+    events.stop();
+  });
+
+  // 主人 2026-12-04「会话没关联到需求，这个事件管家就忽略掉」：主人和任意 agent 的日常
+  // 对话（Claude Code 每开一个会话都自动登记）不再被管家听见——不进动态、不进行为轨迹。
+  test("an unlinked session's facts are ignored entirely: no digest, no trace", async () => {
+    const routes = requirements();
+    let sessions: ButlerSessionNow[] = [];
+    const events = createButlerEvents({
+      dir: join(root, "butler"),
+      requirements: { store: routes.store, watch: routes.watch },
+      sessions: () => sessions,
+      pollMs: 10,
+      inbox: {
+        cursor: () => 0,
+        changesSince: () => [],
+        subscribe: () => () => {},
+        message: () => null,
+        threadOfSession: (session) => (session === "ses_linked" ? "msg_1" : null),
+      },
+    });
+    events.start();
+    const requirement = routes.store.create({ title: "登录页改版" });
+    routes.store.link(requirement.id, "msg_1");
+    // 一个挂了需求（ses_linked）和一个没挂（ses_loose——主人自己的日常对话）。
+    sessions = [
+      { session: "ses_loose", host: "claude-code", busy: true, label: "主人的对话", startedAt: 10, root: null },
+      { session: "ses_linked", host: "opencode", busy: true, label: "设计助手", startedAt: 11, root: null },
+    ];
+    await Bun.sleep(60);
+    // 挂了需求的：台账里看得见；没挂的：简报和台账都没有它。
+    expect(events.ledger(requirement.id)!.timeline.some((line) => line.summary.includes("设计助手"))).toBe(true);
+    expect(events.brief().text).not.toContain("主人的对话");
+    // 行为轨迹里也没有裸会话事实（这是主人看见「我的对话被管家收到」的地方）。
+    const trace = butlerTraceOf(join(root, "butler")).read();
+    expect(trace.some((entry) => entry.summary.includes("主人的对话"))).toBe(false);
+    expect(trace.some((entry) => entry.summary.includes("设计助手"))).toBe(true);
     events.stop();
   });
 

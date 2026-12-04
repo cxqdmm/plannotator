@@ -31,6 +31,14 @@ describe("管家电话簿（owner 2026-11-30：项目=人，会话id=号码）",
     expect(pb.resolve("C:\\product\\不存在")).toBeNull();
   });
 
+  test("新登记的默认运营商取全局引擎（owner 2026-12-04 US 6 注入），未注入走 claude-code", () => {
+    const pb = createPhonebook({ dir, defaultEngine: () => "opencode" });
+    const entry = pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    expect(entry.engine).toBe("opencode");
+    const plain = createPhonebook({ dir: dir + "-plain" });
+    expect(plain.register({ name: "另一家", path: "C:\\product\\other" }).engine).toBe("claude-code");
+  });
+
   test("记号码：setSession 写运营商+会话id，读回一致", () => {
     const pb = createPhonebook({ dir });
     pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
