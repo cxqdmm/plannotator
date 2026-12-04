@@ -22,6 +22,8 @@ let cardsDir = "";
 const denied: { id: string; decision: string; note?: string | null }[] = [];
 /** 审批假件的挂单（测试可改）。 */
 let pendingApprovals: { id: string; detail?: { requirement?: string } | null }[] = [];
+/** 审批假件的清空次数：只有「全部清空」这一档该触发。 */
+let approvalsCleared = 0;
 
 const fakeApprovals = {
   list: () => ({ pending: pendingApprovals, decided: [], auto: {} }),
@@ -29,6 +31,10 @@ const fakeApprovals = {
     denied.push({ id, decision, note: options?.note ?? null });
     pendingApprovals = pendingApprovals.filter((entry) => entry.id !== id);
     return { ok: true, approval: { id } };
+  },
+  clear: () => {
+    approvalsCleared += 1;
+    pendingApprovals = [];
   },
 };
 
@@ -71,6 +77,7 @@ function writeRequirement(id: string, title: string, archived = false) {
 beforeEach(() => {
   denied.length = 0;
   pendingApprovals = [];
+  approvalsCleared = 0;
   home = mkdtempSync(join(tmpdir(), "plannotator-butler-data-home-"));
   dataDir = mkdtempSync(join(tmpdir(), "plannotator-butler-data-store-"));
   butlerDirPath = join(home, "plannotator-butler");
@@ -152,6 +159,8 @@ describe("管家数据管理：记忆三档", () => {
     const ledgerResponse = await call(route, "POST", "/api/inbox/butler/data/memory", { tier: "ledger" });
     expect(((await ledgerResponse!.json()) as { ok: boolean }).ok).toBe(true);
     expect(existsSync(join(butlerDirPath, "ledger", "req_x.md"))).toBe(false);
+    // 小档不动审批：只有「全部清空」才清。
+    expect(approvalsCleared).toBe(0);
   });
 
   test("all：轨迹与附件也清，但人设/技能/白名单/偏好完好；坏 tier 拒 422", async () => {
@@ -169,6 +178,8 @@ describe("管家数据管理：记忆三档", () => {
 
     const allResponse = await call(route, "POST", "/api/inbox/butler/data/memory", { tier: "all" });
     expect(((await allResponse!.json()) as { ok: boolean }).ok).toBe(true);
+    // 「全部清空」连审批单一起清（owner 2026-12-04「审批还在」的口径修补）。
+    expect(approvalsCleared).toBe(1);
     expect(existsSync(join(butlerDirPath, "history.jsonl"))).toBe(false);
     expect(existsSync(join(butlerDirPath, "ledger", "req_x.json"))).toBe(false);
     expect(existsSync(join(butlerDirPath, "files", "a.png"))).toBe(false);

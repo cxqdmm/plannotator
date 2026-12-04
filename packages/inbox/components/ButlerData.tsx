@@ -125,7 +125,7 @@ export function ButlerData() {
           <span className="ib-butler-switch-name">
             全部清空
             <small>
-              以上 + 行为轨迹 + 附件{memory ? `（${formatBytes(memory.history + memory.ledger.bytes + memory.trace + memory.files.bytes)}）` : ''}
+              以上 + 行为轨迹 + 附件 + 挂着的审批单{memory ? `（${formatBytes(memory.history + memory.ledger.bytes + memory.trace + memory.files.bytes)}）` : ''}
             </small>
           </span>
           <DeleteLink what="管家全部记忆" onDelete={() => clearMemory('all')} />

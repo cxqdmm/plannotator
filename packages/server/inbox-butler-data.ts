@@ -28,6 +28,8 @@ interface RequirementSlice {
 interface ApprovalSlice {
   list(): { pending: { id: string; detail?: { requirement?: string } | null }[] };
   decide(id: string, decision: "approve" | "deny", options?: { note?: string | null }): Promise<unknown>;
+  /** 「全部清空」时连审批单一起清（owner 2026-12-04「审批还在」的口径修补）。 */
+  clear(): void;
 }
 
 export type ButlerMemoryTier = "conversation" | "ledger" | "all";
@@ -131,7 +133,10 @@ export function createButlerDataRoutes(options: {
       return Response.json({ error: "tier: conversation | ledger | all。" }, { status: 422 });
     }
     const outcome = options.butler.clearMemory(tier as ButlerMemoryTier);
-    return outcome.ok ? Response.json({ ok: true }) : Response.json({ error: outcome.error }, { status: 409 });
+    if (!outcome.ok) return Response.json({ error: outcome.error }, { status: 409 });
+    // 「全部清空」连审批单一起清（owner 2026-12-04「审批还在」）：挂单与已决都算管家的账。
+    if (tier === "all") options.approvals.clear();
+    return Response.json({ ok: true });
   };
 
   const route = async (req: Request, url: URL): Promise<Response | null> => {

@@ -106,6 +106,9 @@ export interface InboxApprovals {
   readonly decide: (id: string, decision: "approve" | "deny", options?: { always?: boolean; note?: string | null; project_id?: string | null; agent?: string | null }) => Promise<{ ok: true; approval: InboxApproval } | { ok: false; code: string; error: string }>;
   /** Retry an approval that was approved but never executed (a daemon crash between the mark and the call). */
   readonly resume: () => Promise<void>;
+  /** 清空全部审批单（挂单与已决；owner 2026-12-04「我把管家所有的信息都清除了，审批还在」
+   *  ——数据管理的「全部清空」要连审批一起清，待审批不该在一片空白里还挂着）。 */
+  readonly clear: () => void;
   /** The routes above. */
   readonly route: (req: Request, url: URL) => Promise<Response | null>;
   readonly onChange: (listener: () => void) => () => void;
@@ -403,6 +406,11 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     auto,
     setAuto,
     list,
+    clear() {
+      file = { v: 1, approvals: [] };
+      save();
+      for (const listener of listeners) listener();
+    },
     resume,
     onChange(listener) {
       listeners.add(listener);
