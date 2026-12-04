@@ -5173,7 +5173,7 @@ data: {}\n\n`)) : () => {};
   butler.init();
   butlerEvents.start();
   // 数据管理（owner 2026-12-04「删除管家需求 / 删除管家自身记忆的入口」）：设置区的危险区。
-  const butlerData = createButlerDataRoutes({ butler, approvals, requirements: requirements.store, cardsDir: join(dataDir, "requirements", "cards") });
+  const butlerData = createButlerDataRoutes({ butler, approvals, requirements: requirements.store, events: butlerEvents, cardsDir: join(dataDir, "requirements", "cards") });
   // Ask AI: the conversation a thread keeps with its agent (packages/server/inbox-ask.ts).
   const ask = createInboxAsk({
     codeReviewOn,

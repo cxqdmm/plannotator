@@ -321,7 +321,8 @@ describe("the cursor", () => {
 });
 
 describe("the Inbox journal and the digest", () => {
-  test("messages and questions land once and reach the brief/digest", () => {
+  test("a linked thread's messages and questions land once and reach the brief/digest", () => {
+    const routes = requirements();
     const lines: InboxLine[] = [];
     const messages = new Map<string, InboxMessage>();
     const listeners = new Set<(line: InboxLine) => void>();
@@ -336,9 +337,11 @@ describe("the Inbox journal and the digest", () => {
       message: (id: string) => messages.get(id) ?? null,
       threadSubject: (threadId: string) => messages.get(threadId)?.subject ?? null,
     };
-    const events = createButlerEvents({ dir: join(root, "butler"), inbox, pollMs: 10, now: () => 10_000 });
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, inbox, pollMs: 10, now: () => 10_000 });
     events.start();
 
+    const requirement = routes.store.create({ title: "登录页改版" });
+    routes.store.link(requirement.id, "msg_1");
     const rootMessage = { id: "msg_1", thread_id: "msg_1", project_id: "p", subject: "登录页", body: "帮我看看", created_at: at(9_000), author: { kind: "person" }, reply_to: null, resolved_at: null, idempotency_key: null } as unknown as InboxMessage;
     const push = (line: InboxLine) => {
       lines.push(line);
@@ -353,14 +356,17 @@ describe("the Inbox journal and the digest", () => {
     const question = { id: "msg_2/q1", project_id: "p", message_id: "msg_2", key: "q1", position: 0, kind: "single", prompt: "用哪个配色？", parsed: {}, stopped: null, holds_up: [], asked_by_agent_id: null, answer: null, revision: 0, sent_revision: 0, picked_by: null, picked_at: null, sent_reply_id: null } as unknown as InboxQuestionRecord;
     push({ v: 1, seq: 3, at: at(9_300), kind: "question", id: question.id, record: question });
 
-    expect(events.recent().map((event) => event.kind).filter((kind) => kind !== "system.first_attach")).toEqual(["thread.person_message", "thread.agent_message", "thread.agent_question"]);
+    expect(events.recent().map((event) => event.kind).filter((kind) => kind !== "system.first_attach" && !kind.startsWith("requirement."))).toEqual(["thread.person_message", "thread.agent_message", "thread.agent_question"]);
     const digest = events.takeDigest();
     expect(digest).toContain("【动态】");
     // The execution session's reply is in the wake, not only its question.
     expect(digest).toContain("遇到一个问题");
     expect(digest).toContain("用哪个配色？");
-    // Said once: the next look has nothing new.
-    expect(events.takeDigest()).toBe("");
+    // Said once: the next look has no NEW content — only the standing picture
+    // （挂了需求且有问题待答，标准像那一行本来就该在）.
+    const again = events.takeDigest();
+    expect(again).not.toContain("遇到一个问题");
+    expect(again).not.toContain("帮我看看");
 
     // 同一线程不到 30 分钟又来一条真回复：内容类事件不被静默吞掉。
     const later = { ...agent, id: "msg_3", body: "新的方案也出好了" } as unknown as InboxMessage;
@@ -400,7 +406,7 @@ describe("the Inbox journal and the digest", () => {
     events.stop();
   });
 
-  test("questions and failed sessions carry their directives too", async () => {
+  test("an unlinked thread's questions and reports are ignored; a failed session still carries its directive (owner 2026-12-04)", async () => {
     const routes = requirements();
     const lines: InboxLine[] = [];
     const messages = new Map<string, InboxMessage>();
@@ -433,8 +439,74 @@ describe("the Inbox journal and the digest", () => {
     const failed = { ...agent, id: "msg_4", body: "额度用完", turn_error: true } as unknown as InboxMessage;
     push({ v: 1, seq: 4, at: at(9_400), kind: "message", id: failed.id, record: failed });
     const digest = events.takeDigest();
-    expect(digest).toContain("→ 把问题转达主人（自己能答则先答），等主人答复");
+    // 未挂需求的线程（owner 2026-12-04「没关联到需求就忽略掉」）：提问与汇报都不再进动态
+    // ——收件箱的问题球照常可见，只是管家不再转达。
+    expect(digest).not.toContain("→ 把问题转达主人（自己能答则先答），等主人答复");
+    expect(digest).not.toContain("汇报了一条消息");
+    // session.failed 仍然豁免（owner 2026-11-30 启动失败感知）。
     expect(digest).toContain("→ 向主人报告失败原因与重试建议");
+    events.stop();
+  });
+
+  // 海报线程现场（owner 2026-12-04）：没挂需求的线程汇报进展，管家不该收到；挂了的照常。
+  test("a linked thread's report lands in the digest; an unlinked one is ignored", async () => {
+    const routes = requirements();
+    const lines: InboxLine[] = [];
+    const messages = new Map<string, InboxMessage>();
+    const listeners = new Set<(line: InboxLine) => void>();
+    let seq = 0;
+    const inbox = {
+      cursor: () => seq,
+      changesSince: (from: number) => lines.filter((line) => line.seq > from),
+      subscribe: (listener: (line: InboxLine) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      message: (id: string) => messages.get(id) ?? null,
+    };
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, inbox, pollMs: 10 });
+    events.start();
+    const requirement = routes.store.create({ title: "PC 横版海报" });
+    routes.store.link(requirement.id, "msg_poster");
+    const push = (message: InboxMessage) => {
+      lines.push({ v: 1, seq: (seq += 1), at: at(Date.now()), kind: "message", id: message.id, record: message });
+      for (const listener of listeners) listener(lines[lines.length - 1]!);
+    };
+    const report = (id: string, threadId: string, body: string) =>
+      ({ id, thread_id: threadId, project_id: "p", subject: null, body, created_at: at(Date.now()), author: { kind: "agent", host: "opencode", session: "ses_x", name: "海报助手" }, reply_to: null, resolved_at: null, idempotency_key: null } as unknown as InboxMessage);
+    push(report("msg_linked_report", "msg_poster", "海报出了两版，等裁决"));
+    push(report("msg_loose_report", "msg_loose", "海报线程自己的进展汇报"));
+    const digest = events.takeDigest();
+    expect(digest).toContain("海报出了两版");
+    expect(digest).not.toContain("海报线程自己的进展汇报");
+    events.stop();
+  });
+
+  // 需求删除联动（owner 2026-12-04「需求删了实况里还在」）：不管哪条删除路径，被删需求
+  // 的台账行要从实况消失，等待清单（标准像）也不再认它。
+  test("a deleted requirement's ledger drops out of the live view and the standing line", async () => {
+    const routes = requirements();
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    events.start();
+    const requirement = routes.store.create({ title: "D2C" });
+    events.record({ id: "be_del_1", at: at(1_000), domain: "session", kind: "thread.agent_question", subject: { requirement: requirement.id, thread: "thr_d" }, actor: "agent", summary: "D2C 在等主人回答：用哪个配色？", dedupe: "dd1", level: "notify" });
+    const first = events.takeDigest();
+    expect(first).toContain("把问题转达主人");
+    // 事实消化后的下一拍：标准像报告这件「等你」。
+    const standing = events.takeDigest();
+    expect(standing).toContain("现在等你 1 件");
+    // 需求被删（任何路径都行：store.remove 就是最低层的真相）。
+    routes.store.remove(requirement.id);
+    const response = await events.route(
+      new Request("http://127.0.0.1:53998/api/inbox/butler/ledger", { headers: { "sec-fetch-site": "same-origin" } }),
+      new URL("http://127.0.0.1:53998/api/inbox/butler/ledger"),
+    );
+    const rows = ((await response!.json()) as { ledgers: { req: string }[] }).ledgers;
+    expect(rows.some((row) => row.req === requirement.id)).toBe(false);
+    // 等待清单也不再为已删需求出标准像。
+    const after = events.takeDigest();
+    expect(after).not.toContain("D2C");
+    expect(after).not.toContain("现在等你");
     events.stop();
   });
 

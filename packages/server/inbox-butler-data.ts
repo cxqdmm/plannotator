@@ -64,6 +64,9 @@ export function createButlerDataRoutes(options: {
   butler: { clearMemory(tier: ButlerMemoryTier): { ok: boolean; error?: string } };
   approvals: ApprovalSlice;
   requirements: RequirementSlice;
+  /** 事件投影器（inbox-butler-events.ts 的结构子集）：删需求/清台账要同步清内存台账，
+   *  否则实况/简报读的还是删掉的那份（owner 2026-12-04「需求删了实况里还在」）。 */
+  events?: { forgetRequirement(requirement: string): void; forgetAllLedgers(): void };
   cardsDir: string;
 }): (req: Request, url: URL) => Promise<Response | null> {
   const requirementIds = (): Set<string> => {
@@ -109,6 +112,8 @@ export function createButlerDataRoutes(options: {
         // 单个文件删不掉不挡其余：残留会在下次删除时再试。
       }
     }
+    // 内存台账同步清：实况/简报/唤醒读的是投影器的内存表，只删文件它们看不见。
+    options.events?.forgetRequirement(id);
     const title = id;
     butlerTraceOf(butlerDir()).append({
       at: new Date().toISOString(),
@@ -136,6 +141,8 @@ export function createButlerDataRoutes(options: {
     if (!outcome.ok) return Response.json({ error: outcome.error }, { status: 409 });
     // 「全部清空」连审批单一起清（owner 2026-12-04「审批还在」）：挂单与已决都算管家的账。
     if (tier === "all") options.approvals.clear();
+    // 台账档与全部档：内存台账同步清（同 forgetRequirement 的道理——实况读的是内存表）。
+    if (tier === "ledger" || tier === "all") options.events?.forgetAllLedgers();
     return Response.json({ ok: true });
   };
 

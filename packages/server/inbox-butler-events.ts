@@ -1082,12 +1082,13 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     const thread = incoming.subject.thread ?? (incoming.subject.session ? options.inbox?.threadOfSession?.(incoming.subject.session) ?? undefined : undefined);
     const owner = incoming.subject.requirement ? null : requirementOfThread(thread);
     const event: ButlerEvent = owner ? { ...incoming, subject: { ...incoming.subject, thread, requirement: owner } } : incoming;
-    // 主人的裁决（2026-12-04「会话没关联到需求，这个事件管家就忽略掉」）：裸会话事实
-    // （started/working/ended/waiting）没有需求归属就整个不入账——不进动态、不进行为
-    // 轨迹、不进台账。主人和任意 agent 的日常对话不再被管家听见；会话挂上需求后，它
-    // 的事件自然恢复入账（thread_linked 起算，只从现在开始）。唯一的豁免是 session.failed
-    // （owner 2026-11-30「启动失败接入管家行为流」）：失败稀少且可行动，不属于对话噪音。
-    if (event.domain === "session" && !event.subject.requirement && event.kind !== "session.failed") return;
+    // 主人的裁决（2026-12-04「会话没关联到需求，这个事件管家就忽略掉」；同日补充：海报
+    // 线程的进展汇报也是没挂需求的会话送进来的——thread 域同样要挡）：没有需求归属的
+    // 会话事实与线程事实（started/working/ended/waiting、汇报/提问/等动手）整个不入账
+    // ——不进动态、不进行为轨迹、不进台账。主人和任意 agent 的日常对话不再被管家听见；
+    // 会话挂上需求后自然恢复入账（thread_linked 起算，只从现在开始）。唯一的豁免是
+    // session.failed（owner 2026-11-30「启动失败接入管家行为流」）：失败稀少且可行动。
+    if ((event.domain === "session" || event.domain === "thread") && !event.subject.requirement && event.kind !== "session.failed") return;
     // 审批闭环（owner 2026-11-30 审阅按钮流程）：主人在评审页提交的 verdict 一落账，
     // 对应的待审 request-review 审批单自动销账——不再要求主人在面板里重复点批准。
     if (event.kind === "requirement.verdict" && event.ref?.kind === "deliverable" && event.ref.id) {
@@ -1191,7 +1192,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     // having been awake for the event. One line; the detail is the ledger the line names. Never
     // with facts that were all silenced — that would be the reminder the silence just forbade.
     if (pending.length === 0 && hidden === 0 && lines.length < maxLines - 1) {
-      const waiting = [...ledgers.values()].filter((ledger) => !ledger.archived && ledger.todos.on_person.length > 0);
+      const waiting = [...ledgers.values()].filter((ledger) => !ledger.archived && ledger.todos.on_person.length > 0 && requirementKnown(ledger.req));
       if (waiting.length > 0) {
         const first = waiting[0]!;
         lines.push(`- 现在等你 ${waiting.length} 件：「${first.title}」${first.todos.on_person[0]}（读 ledger/${first.req}.md 看细节）`);
@@ -1432,9 +1433,13 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     return ledger;
   };
 
+  // 需求记录还在吗（数据管理联动）：被删需求（不管走哪条删除路径）的台账是僵尸——
+  // 实况、简报、摘要的等待清单一概不再认它。没接需求面时（部分测试）不设防。
+  const requirementKnown = (req: string): boolean => !options.requirements || options.requirements.store.get(req) != null;
+
   const brief = () => {
     for (const ledger of ledgers.values()) syncLedger(ledger);
-    return buildBrief([...ledgers.values()], iso());
+    return buildBrief([...ledgers.values()].filter((ledger) => requirementKnown(ledger.req)), iso());
   };
 
   const routes: ButlerEvents = {
@@ -1449,6 +1454,15 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       return ledger ? syncLedger(ledger) : null;
     },
     ledgers: () => [...ledgers.values()].map(syncLedger),
+    // 数据管理联动（owner 2026-12-04「需求删了实况里还在」）：删需求/清台账不能只删
+    // 台账文件——内存里的这张表才是实况/简报/唤醒的读取源，不同步删的话，删掉的需求
+    // 会在实况里一直挂着。清掉即失忆；需求还活着的话，它后续的事件会按需重建台账。
+    forgetRequirement(requirement: string) {
+      ledgers.delete(requirement);
+    },
+    forgetAllLedgers() {
+      ledgers.clear();
+    },
     ledgerMarkdown: (requirement) => {
       const ledger = ledgers.get(requirement);
       return ledger ? renderLedger(syncLedger(ledger)) : null;
@@ -1527,8 +1541,7 @@ for (const ledger of ledgers.values()) {
 queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
         return Response.json({
           queue,
-          ledgers: [...ledgers.values()].map((ledger) => {
-            syncLedger(ledger);
+          ledgers: [...ledgers.values()].map(syncLedger).filter((ledger) => !ledger.tombstone && requirementKnown(ledger.req)).map((ledger) => {
             const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
             const delivered = record?.deliverables.map((entry) => entry.created_at).sort() ?? [];
             const live = liveByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null as number | null };

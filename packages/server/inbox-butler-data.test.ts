@@ -24,6 +24,9 @@ const denied: { id: string; decision: string; note?: string | null }[] = [];
 let pendingApprovals: { id: string; detail?: { requirement?: string } | null }[] = [];
 /** 审批假件的清空次数：只有「全部清空」这一档该触发。 */
 let approvalsCleared = 0;
+/** 内存台账的遗忘记录：删需求→forgetRequirement(id)；清台账档→forgetAllLedgers。 */
+const forgotten: string[] = [];
+let allLedgersForgotten = 0;
 
 const fakeApprovals = {
   list: () => ({ pending: pendingApprovals, decided: [], auto: {} }),
@@ -35,6 +38,13 @@ const fakeApprovals = {
   clear: () => {
     approvalsCleared += 1;
     pendingApprovals = [];
+  },
+};
+
+const fakeEvents = {
+  forgetRequirement: (requirement: string) => forgotten.push(requirement),
+  forgetAllLedgers: () => {
+    allLedgersForgotten += 1;
   },
 };
 
@@ -50,6 +60,7 @@ async function loadRoutes() {
     butler,
     approvals: fakeApprovals,
     requirements: requirements.store,
+    events: fakeEvents,
     cardsDir,
   });
   return { butler, route: dataRoutes.route };
@@ -78,6 +89,8 @@ beforeEach(() => {
   denied.length = 0;
   pendingApprovals = [];
   approvalsCleared = 0;
+  forgotten.length = 0;
+  allLedgersForgotten = 0;
   home = mkdtempSync(join(tmpdir(), "plannotator-butler-data-home-"));
   dataDir = mkdtempSync(join(tmpdir(), "plannotator-butler-data-store-"));
   butlerDirPath = join(home, "plannotator-butler");
@@ -120,6 +133,8 @@ describe("管家数据管理：删除需求四处联动", () => {
     expect(denied.map((d) => d.id)).toEqual(["apr_1"]);
     expect(denied[0]!.note).toContain("需求已删除");
     expect(pendingApprovals.map((p) => p.id)).toEqual(["apr_2"]);
+    // 内存台账同步遗忘（实况读的是它，只删文件它看不见）。
+    expect(forgotten).toEqual(["req_aaaa"]);
   });
 
   test("幽灵台账：Inbox 记录已不在也照清（removedRecord=false），列表带台账标记", async () => {
@@ -132,6 +147,7 @@ describe("管家数据管理：删除需求四处联动", () => {
     const response = await call(route, "POST", "/api/inbox/butler/data/requirements/delete", { id: "req_ghost" });
     expect((await response!.json()) as { removedRecord: boolean }).toEqual({ ok: true, removedRecord: false });
     expect(existsSync(join(butlerDirPath, "ledger", "req_ghost.md"))).toBe(false);
+    expect(forgotten).toEqual(["req_ghost"]);
   });
 
   test("跨域不答；缺 id 拒 422", async () => {
@@ -161,6 +177,8 @@ describe("管家数据管理：记忆三档", () => {
     expect(existsSync(join(butlerDirPath, "ledger", "req_x.md"))).toBe(false);
     // 小档不动审批：只有「全部清空」才清。
     expect(approvalsCleared).toBe(0);
+    // 台账档同步清内存台账。
+    expect(allLedgersForgotten).toBe(1);
   });
 
   test("all：轨迹与附件也清，但人设/技能/白名单/偏好完好；坏 tier 拒 422", async () => {
@@ -180,6 +198,7 @@ describe("管家数据管理：记忆三档", () => {
     expect(((await allResponse!.json()) as { ok: boolean }).ok).toBe(true);
     // 「全部清空」连审批单一起清（owner 2026-12-04「审批还在」的口径修补）。
     expect(approvalsCleared).toBe(1);
+    expect(allLedgersForgotten).toBe(1);
     expect(existsSync(join(butlerDirPath, "history.jsonl"))).toBe(false);
     expect(existsSync(join(butlerDirPath, "ledger", "req_x.json"))).toBe(false);
     expect(existsSync(join(butlerDirPath, "files", "a.png"))).toBe(false);
