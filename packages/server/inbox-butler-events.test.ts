@@ -141,6 +141,28 @@ describe("the semantic projector", () => {
 });
 
 describe("the ledger and the brief", () => {
+
+  test("回顾只看进行中的需求（owner 2026-12-05「已完成和已归档的不需要 15 分钟回顾」）", () => {
+    const routes = requirements();
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    events.start();
+    const working = routes.store.create({ title: "进行中" });
+    const finished = routes.store.create({ title: "已完成" });
+    routes.store.patch(finished.id, { stage: "done" });
+    // 推一事件让两张卡的台账都立起来。
+    for (const made of [working, finished]) {
+      events.record({
+        v: 1, at: new Date().toISOString(), dedupe: `board-${made.id}`, domain: "requirement", kind: "requirement.note", level: "record",
+        summary: "进展一行", subject: { requirement: made.id },
+      } as never);
+    }
+    const board = events.reviewBoard();
+    const titles = board.map((packet) => packet.title);
+    expect(titles).toContain("进行中");
+    expect(titles).not.toContain("已完成"); // done 不进回顾——没有球,只剩催归档的噪声
+    events.stop();
+  });
+
   test("a delivery lands in 等你; a verdict clears it; short bursts of notes fold into one line", () => {
     const routes = requirements();
     const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });

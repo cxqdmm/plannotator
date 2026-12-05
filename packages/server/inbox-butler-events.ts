@@ -154,7 +154,7 @@ export interface ButlerSessionNow {
 
 /** The requirements module, as far as this projector needs it. */
 export interface ButlerRequirementSource {
-  store: Pick<RequirementStore, "get" | "list"> & Pick<Partial<RequirementStore>, "eventsAfter">;
+  store: Pick<RequirementStore, "get" | "list"> & Pick<Partial<RequirementStore>, "eventsAfter" | "link">;
   watch: RequirementStore["watch"];
 }
 
@@ -1127,6 +1127,18 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     handled.push(event.dedupe);
     if (handled.length > BUTLER_HANDLED_KEEP) handled.splice(0, handled.length - BUTLER_HANDLED_KEEP);
     const req = event.subject.requirement;
+    // 自愈重挂（owner 2026-12-05 独角兽案:「会话在干活,卡上却没有关联会话」）：事件
+    // 同时带着需求与会话线程而来,而卡上没挂这条线程——链接是在归档剥链/重开漏接时
+    // 丢的,在这里补回;thread_linked 事件(record 级)照走正常入账,孤儿卡绝根。
+    const threadOfEvent = event.subject.thread;
+    if (req && threadOfEvent && options.requirements?.store.link) {
+      try {
+        const record = options.requirements.store.get(req)?.requirement;
+        if (record && !record.threads.includes(threadOfEvent)) options.requirements.store.link(req, threadOfEvent);
+      } catch {
+        // 挂不上不挡事件本身。
+      }
+    }
     let ledger: ButlerLedger | null = null;
     if (req) {
       ledger = ledgers.get(req) ?? ledgerOf(req, options.requirements?.store.get(req)?.requirement ?? null);
@@ -1288,6 +1300,11 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     const packets: ReviewPacket[] = [];
     for (const ledger of ledgers.values()) {
       if (ledger.archived || ledger.tombstone) continue;
+      // 已完成不进回顾（owner 2026-12-05「已完成和已归档的不需要 15 分钟回顾,只针对
+      // 还在进行中的——降噪声」）:done 的单子没有球,回顾只剩「催主人归档」的噪声;
+      // 归档是主人的私权,不催,主人想收的时候自己在工坊点。
+      const stageOf = options.requirements?.store.get(ledger.req)?.requirement?.stage ?? ledger.stage;
+      if (stageOf === "done") continue;
       if (!requirementKnown(ledger.req)) continue;
       const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
       packets.push(
