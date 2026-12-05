@@ -20,7 +20,6 @@ const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'launch-session': '启动执行会话',
   'annotate-deliverable': '登记交付物',
   'request-review': '送审',
-  'archive-requirement': '归档需求',
   'stop-session': '停止会话',
   'set-stage': '推进阶段',
   'register-project': '登记项目',
@@ -308,10 +307,10 @@ export function ButlerAuthSettings({
 }: {
   model: InboxButlerApprovalsModel | null;
   error: string | null;
-  onMode: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') => void;
+  onMode: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') => void;
 }) {
   // 服务端 auto 表带全量键（含默认直接允许的动作，spec 管家电话簿 Q4/US 2），读表即得。
-  const modeOf = (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project'): 'ask' | 'auto' =>
+  const modeOf = (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project'): 'ask' | 'auto' =>
     model?.auto[action] === true ? 'auto' : 'ask';
   return (
     <div className="ib-butler-config">
@@ -325,7 +324,6 @@ export function ButlerAuthSettings({
           { action: 'create-requirement' as const, label: '建需求卡', hint: '管家整理好的卡，先给您看还是直接创建' },
           { action: 'update-requirement' as const, label: '改需求卡', hint: '按您的调整意见修改已有的卡（改后整卡过目）' },
           { action: 'launch-session' as const, label: '启动执行会话', hint: '从需求卡开一个执行会话（默认直接允许）' },
-          { action: 'archive-requirement' as const, label: '归档需求', hint: '退场并释放全部会话' },
           { action: 'stop-session' as const, label: '停止会话', hint: '打断正在跑的回合' },
           { action: 'set-stage' as const, label: '推进阶段', hint: '验收通过后的机械推进（默认直接允许）' },
           { action: 'annotate-deliverable' as const, label: '登记交付物', hint: '代为补录交付物，随后送审（默认直接允许）' },

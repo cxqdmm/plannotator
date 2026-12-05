@@ -18,7 +18,7 @@ description: 定期回顾的判断框架——逐需求判断「球在谁手里�
 
 | 球在谁手里 | 识别 | 动作 |
 |---|---|---|
-| **我的**（管家欠） | 该送审没送、该归档没归、该转达没转达 | 动作通道执行（request-review / archive-requirement / tell-session），落 `record-review: advanced` |
+| **我的**（管家欠） | 该送审没送、该转达没转达 | 动作通道执行（request-review / tell-session），落 `record-review: advanced`。**归档不存在**（owner 2026-12-05 收权）：收敛由看护自动标记完成,卡片归位是主人的私权,您不提议也不执行归档 |
 | **会话的** | 有活没干完、**且没有约定在等**、闲置且无解释 | 催——但带上下文：说清欠什么（「spec 里 X 还没见到」），不是「你卡了」。落 `record-review: nagged_session` |
 | **主人的** | 审批挂着 / 问题球站着 / 裁决未落 | 在办栈已在显示。刚出现时说过一次就够；搁置超 2 小时温提一次（【对主人说】）；之后每天最多一次。落 `record-review: awaiting_owner`（升级才落 escalated_owner） |
 | **没人**（按约定等） | 您曾明确安排「等裁决」「不做某物」「等输入」，现状与约定一致 | **闭嘴**。落 `record-review: holding`（带复核点，如「批后收尾」） |

@@ -23,7 +23,7 @@ import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionM
 import { butlerAuto, setButlerAuto } from "./inbox-butler-preferences";
 import type { ButlerEvent } from "./inbox-butler-events";
 
-export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
+export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
 export type InboxApprovalStatus = "pending" | "approved" | "denied" | "failed";
 
 /** What the executor answers; only this reaches the approval record and the window. */
@@ -287,7 +287,6 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
         "create-requirement": butlerAuto(options.butlerDir, "create-requirement"),
         "update-requirement": butlerAuto(options.butlerDir, "update-requirement"),
         "launch-session": butlerAuto(options.butlerDir, "launch-session"),
-        "archive-requirement": butlerAuto(options.butlerDir, "archive-requirement"),
         "stop-session": butlerAuto(options.butlerDir, "stop-session"),
         // set-stage / annotate-deliverable / register-project（owner 2026-12-04）：机械簿记类，
         // 默认直接允许——开关照常可关（spec 管家电话簿 Q4/US 2、管家工作流 §8）。
@@ -488,8 +487,8 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
         const refused = windowWrite(req, body);
         if (refused) return refused;
         const action = body.action;
-        if (action !== "create-requirement" && action !== "update-requirement" && action !== "launch-session" && action !== "archive-requirement" && action !== "stop-session" && action !== "set-stage" && action !== "annotate-deliverable" && action !== "register-project" && action !== "record-review" && action !== "record-change") {
-          return json({ error: "action: create-requirement, update-requirement, launch-session, archive-requirement, stop-session, set-stage, annotate-deliverable or register-project.", code: "validation_error" }, 422);
+        if (action !== "create-requirement" && action !== "update-requirement" && action !== "launch-session" && action !== "stop-session" && action !== "set-stage" && action !== "annotate-deliverable" && action !== "register-project" && action !== "record-review" && action !== "record-change") {
+          return json({ error: "action: create-requirement, update-requirement, launch-session, stop-session, set-stage, annotate-deliverable or register-project.", code: "validation_error" }, 422);
         }
         if (body.mode !== "ask" && body.mode !== "auto") return json({ error: "mode: ask or auto.", code: "validation_error" }, 422);
         setAuto(action, body.mode === "auto");

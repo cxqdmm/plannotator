@@ -2355,7 +2355,7 @@ export const inboxApi = {
   butlerApprovalDecide: (id: string, body: { decision: 'approve' | 'deny'; always?: boolean; note?: string; project_id?: string | null; agent?: string | null }) =>
     post<{ approval: InboxButlerApproval }>(inboxUrl(`/butler/approvals/${encodeURIComponent(id)}/decide`), body),
   /** 授权开关：每次审批 / 直接允许。 */
-  butlerApprovalSettings: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') =>
+  butlerApprovalSettings: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') =>
     post<{ auto: Record<string, boolean> }>(inboxUrl('/butler/approvals/settings'), { action, mode }),
   /** 管家会话的终端入口：会话 id 与可直接粘贴的命令（首次调用会先把会话起好）。 */
   butlerSession: () => get<{ sessionId: string; dir: string; command: string }>(inboxUrl('/butler/session')),
@@ -2384,7 +2384,7 @@ export const inboxApi = {
 export interface InboxButlerApproval {
   id: string;
   kind: 'butler-action';
-  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'request-review' | 'annotate-deliverable' | 'register-project' | 'record-review' | 'record-change';
+  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'request-review' | 'annotate-deliverable' | 'register-project' | 'record-review' | 'record-change';
   status: 'pending' | 'approved' | 'denied' | 'failed';
   title: string;
   summary: string;

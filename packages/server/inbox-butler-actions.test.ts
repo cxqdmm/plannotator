@@ -316,26 +316,17 @@ describe("the approval gate", () => {
     expect(fake.requests[1]).toMatchObject({ action: "update-requirement", title: "修改需求卡《旧标题》" });
   });
 
-  test("archive waits for approval and releases the card's sessions", async () => {
+  test("归档动词已退役（owner 2026-12-05 收权）：管家的动作词汇里没有 archive-requirement", async () => {
     const fake = fakeGate();
     fake.auto["create-requirement"] = true;
     const api = actions({ approvals: fake.gate });
-    const made = await act(api, { action: "create-requirement", title: "旧需求", idempotency_key: "k-archive-card" });
+    const made = await act(api, { action: "create-requirement", title: "旧需求", idempotency_key: "k-retired-card" });
     const id = (made.data.requirement as { id: string }).id;
-    routes.store.link(id, "msg_thread");
-    const asked = await act(api, { action: "archive-requirement", requirement: id, idempotency_key: "k-archive" });
-    expect(asked.status).toBe(202);
-    expect(fake.requests.at(-1)).toMatchObject({ action: "archive-requirement", title: "归档需求《旧需求》" });
-    expect(fake.requests.at(-1)!.detail).toMatchObject({ requirement: id, released: 1 });
-
-    const executed = await api.execute("archive-requirement", { requirement: id, idempotency_key: "k-archive-exec" }, { approved: true, eventId: "evt_archive", idempotencyKey: "k-archive-exec" });
-    expect(executed.ok).toBe(true);
-    expect(routes.store.get(id)!.requirement.archived_at).not.toBeNull();
-    expect(routes.store.get(id)!.requirement.threads).toEqual([]);
-    expect(sayNotes(id).some((note) => note.includes("替主人归档了需求") && note.includes("主人批准"))).toBe(true);
-    const again = await act(api, { action: "archive-requirement", requirement: id, idempotency_key: "k-archive-again" });
-    expect(again.status).toBe(409);
-    expect(again.data.code).toBe("already_archived");
+    const asked = await act(api, { action: "archive-requirement", requirement: id, idempotency_key: "k-retired" });
+    expect(asked.status).toBe(422); // 词汇表里没有这个动作——送审单都立不起来
+    const executed = await api.execute("archive-requirement" as never, { requirement: id, idempotency_key: "k-retired-exec" }, { approved: true });
+    expect(executed.ok).toBe(false); // 直行执行也不认
+    expect(routes.store.get(id)!.requirement.archived_at ?? null).toBeNull(); // 谁也别想借管家归档
   });
 
   test("a denied action says so on retry; the approved executor writes the audit", async () => {

@@ -167,18 +167,11 @@ describe("the butler's action channel in a running Inbox", () => {
     const hint = JSON.parse(await Bun.file(join(process.env.PLANNOTATOR_BUTLER_DIR!, "action.json")).text()) as { url: string };
     expect(hint.url).toEndWith("/api/inbox/butler/act");
 
-    // Archiving is an approval too; approving releases the card's sessions and stops the Inbox-started one.
+    // 归档动词已退役（owner 2026-12-05 收权「管家彻底忘记归档」）：送审单立不起来。
     const archiveAsked = await act({ action: "archive-requirement", requirement: id, idempotency_key: "live-archive" });
-    expect(archiveAsked.status).toBe(202);
-    const archiveApprovalId = ((await archiveAsked.json()) as { approval_id: string }).approval_id;
-    const archiveApproval = (await approvals()).approvals.pending.find((approval) => approval.id === archiveApprovalId)!;
-    expect(archiveApproval.action).toBe("archive-requirement");
-    const approvedArchive = await decide(archiveApprovalId, { decision: "approve" });
-    expect(approvedArchive.status).toBe(200);
-    const archived = await requirement(id);
-    expect(archived.requirement.archived_at).toBeTruthy();
-    expect(archived.requirement.threads).toEqual([]);
-    await until(() => fake.calls.some((call) => call.startsWith("stop ")));
+    expect(archiveAsked.status).toBe(422);
+    const stillLive = await requirement(id);
+    expect(stillLive.requirement.archived_at ?? null).toBeNull(); // 管家够不着归档
   });
 
   // Windows 的 cmd 用 GBK 发送命令行时，中文会以 GBK 字节进到 JSON 里：按 UTF-8 硬解会全是 U+FFFD

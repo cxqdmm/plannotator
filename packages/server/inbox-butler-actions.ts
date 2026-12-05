@@ -47,7 +47,7 @@ import { isReviewDecision, REVIEW_DECISION, type ReviewDecisionKey } from "./inb
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
-export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
+export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
 
 export interface ButlerActionLaunchInput {
   agent: string;
@@ -105,7 +105,7 @@ export interface ButlerApprovalGate {
   /** 待批清单（同交付物防重挂用）。缺了 = 不做防重检查。 */
   list?(): { pending: { id: string; action: string; payload: Record<string, unknown> }[] };
   request(input: {
-    action: "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
+    action: "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
     title: string;
     summary: string;
     detail: Record<string, unknown>;
@@ -163,7 +163,7 @@ export interface ButlerActions {
   execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome>;
 }
 
-const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change"];
+const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change"];
 const ACTION_RESULTS_KEEP = 200;
 
 interface ActionResultsFile {
@@ -713,43 +713,9 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     return result;
   };
 
-  interface ArchivePayload {
-    requirement: string;
-    idempotency_key: string;
-  }
-
-  /** 归档：the card document, and how many sessions will be released. */
-  const prepareArchive = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
-    if (!deps.requirementsOn) return { error: failure("requirements_off", "工坊的需求面板关着，这次没有归档。", 409) };
-    const requirement = text(body.requirement, "requirement", 100, true);
-    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
-    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
-    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
-    if (record.archived_at) return { error: failure("already_archived", `需求《${record.title}》已经归档了。`, 409) };
-    const card = deps.requirements.card?.(record.id) ?? renderRequirementCard(record);
-    return {
-      payload: { requirement: record.id, idempotency_key: key, ...(eventId ? { event_id: eventId } : {}) },
-      title: `归档需求《${record.title}》`,
-      summary: `退回归档，释放 ${record.threads.length} 个会话；归档后可以恢复`,
-      detail: {
-        requirement: record.id,
-        card,
-        released: record.threads.length,
-        ...(eventId ? { event_id: eventId } : {}),
-      },
-    };
-  };
-
-  const executeArchive = async (payload: ArchivePayload, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
-    if (!deps.requirements.archive) return failure("archive_unavailable", "这个收件箱不能归档需求。", 500);
-    const record = deps.requirements.get(payload.requirement)?.requirement ?? null;
-    if (!record) return failure("requirement_not_found", `没有需求 ${payload.requirement}。`, 404);
-    const outcome = await deps.requirements.archive(payload.requirement);
-    audit(payload.requirement, `替主人归档了需求${meta.approved ? "（主人批准）" : ""}`, null, meta.eventId ?? null);
-    const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, archived: true, released: outcome.released, stopped: outcome.stopped };
-    remember(meta.idempotencyKey ?? payload.idempotency_key, "archive-requirement", result);
-    return result;
-  };
+  /* 归档动词已拆（owner 2026-12-05「收回归档的能力,管家彻底忘记归档,只能标记成已完成」）：
+   * archive-requirement 从管家的动作词汇里整体移除——归档是主人在工坊的私权,管家够不着。
+   * 历史轨迹里的旧 subtype 由读侧词表继续渲染（ButlerTrace 的 SUBTYPE_WORDS 不删）。 */
 
   /**
    * set-stage（owner 2026-11-29 spec 管家工作流 §8）：checklist 裁决批准后，管家做的机械阶段推进——
@@ -1182,7 +1148,6 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (action === "create-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeCreate(payload as unknown as CardPayload, meta));
     if (action === "update-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeUpdate(payload as unknown as UpdatePayload, meta));
     if (action === "launch-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeLaunch(payload as unknown as LaunchPayload, meta));
-    if (action === "archive-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeArchive(payload as unknown as ArchivePayload, meta));
     if (action === "set-stage") return await traceAction(action, payload, meta.eventId ?? null, () => executeSetStage(payload as unknown as { requirement: string; stage: string; idempotency_key: string }, meta));
     if (action === "annotate-deliverable") return await traceAction(action, payload, meta.eventId ?? null, () => executeAnnotateDeliverable(payload as unknown as { requirement: string; kind: string; ref: string; title?: string }, meta));
     if (action === "request-review") return await traceAction(action, payload, meta.eventId ?? null, () => executeRequestReview(payload as unknown as { requirement: string; deliverable: string; idempotency_key: string }, { ...meta, approved: meta.approved ?? true }));
@@ -1235,8 +1200,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       }
 
       const name = action as ButlerActionName;
-      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "archive-requirement" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change") {
-        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "archive-requirement" ? prepareArchive(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : prepareStop(body, key, event);
+      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change") {
+        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : prepareStop(body, key, event);
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
         if (deps.approvals) {
           const existing = deps.approvals.byKey(key);

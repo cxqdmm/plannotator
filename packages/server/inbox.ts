@@ -5212,21 +5212,17 @@ data: {}\n\n`)) : () => {};
     listProjects: () => store.listProjects().map((project) => ({ id: project.id, name: project.name, root: project.root })),
   });
   butlerActionsRef = butlerActions;
-  // 收敛看护（owner 2026-12-05 spec 管家需求变更与收敛）：退回自动记 R、收敛自动归档
-  // ——归档是收敛的机械结果。执行体走 archive-requirement 的既有路径（释放会话照旧）。
+  // 收敛看护（owner 2026-12-05 spec 管家需求变更与收敛；同日独角兽案拍板改向）：
+  // 退回自动记 R 照旧;收敛的机械终点从「自动归档」改为「标记完成」——归档权收回
+  // 主人（工坊私权）,管家彻底不碰归档。标记完成走 set-stage 动作通道,天然落行为轨迹
+  // （owner 同日「所有管家动作要在最近50条记录里体现,包括修改需求状态」）。
   const butlerConvergence =
     requirementsSwitchOn()
       ? createButlerConvergence({
           watch: requirements.watch as never,
           store: requirements.store,
-          archive: async (req) => {
-            // 收敛扫尾（spec）：先推完成阶段（机械），再走既有归档路径（释放会话照旧）。
-            try {
-              requirements.store.patch(req, { stage: "done" });
-            } catch {
-              // 阶段推不动（已归档等）不挡归档本身。
-            }
-            const outcome = await butlerActionsRef?.execute("archive-requirement", { requirement: req, idempotency_key: `converge:${req}` } as never, { approved: true });
+          markDone: async (req) => {
+            const outcome = await butlerActionsRef?.execute("set-stage", { requirement: req, stage: "done", idempotency_key: `converge:${req}` } as never, { approved: true });
             return outcome?.ok ?? false;
           },
         })

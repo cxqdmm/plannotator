@@ -94,9 +94,9 @@ export function butlerAuto(dir: string, action: string): boolean {
   // record-change（owner 2026-12-05 spec 需求变更与收敛）：变更登记是管家记账,
   // 默认直接允许——变更的决定权在源头（主人的话或裁决）,登记只是誊写。
   if (action === "record-change") return true;
-  // archive-requirement（同 spec「归档语义迁移」）：收敛判定通过后的归档是机械扫尾,
-  // 默认直接允许;审批面板不再出现归档单（收敛看护自动执行,管家也可直行）。
-  if (action === "archive-requirement") return true;
+  // 归档动词已整体退役（owner 2026-12-05「收回归档的能力,管家彻底忘记归档,
+  // 只能标记成已完成」）：管家到头的动作是 set-stage 到 done;归档是主人在
+  // 工坊的私权。
   return false;
 }
 
