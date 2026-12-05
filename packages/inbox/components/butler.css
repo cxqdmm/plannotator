@@ -313,3 +313,263 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-grp-ev[data-level='act'] { color: #c2410c; font-weight: 600; }
 .ib-butler-grp-ev[data-level='record'] { color: var(--muted-foreground); }
 .ib-butler-grp-ev.more { color: var(--muted-foreground); font-size: 10.5px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   实况 · 入乡随俗岛（owner 2026-12-05 三方向实拍拍板「入乡随俗的很好看,
+   50 条记录保持现状」）:不自带视觉体系,直接说应用的 Soft 话——浮起白卡 +
+   应用自家软阴影/浅染令牌,强调色走主题 primary 的 tint,悬停 140ms 浮起;
+   应用换主题,这里自动同源。--lnk-* 令牌仅供下方行为轨迹区（保持现状）使用。
+   ═══════════════════════════════════════════════════════════════ */
+.ib-butler-live {
+  /* Soft 令牌:锚定应用体系（--ib-* 是 inbox.css 的 Soft 词汇）;兜底值与浅色一致 */
+  --s-card: var(--card, #ffffff);
+  --s-raise: var(--ib-raise, color-mix(in oklch, var(--muted, #f1f0ec) 40%, var(--card, #ffffff)));
+  --s-hover: var(--ib-hover, color-mix(in oklch, var(--muted, #f1f0ec) 45%, transparent));
+  --s-lit: var(--ib-lit, color-mix(in oklch, var(--primary, #3b6ef6) 15%, var(--card, #ffffff)));
+  --s-fill: var(--ib-fill, color-mix(in oklch, var(--foreground, #33312d) 7%, transparent));
+  --s-ink: var(--foreground, #33312d);
+  --s-quiet: var(--muted-foreground, #7d7a73);
+  --s-faint: color-mix(in oklch, var(--muted-foreground, #7d7a73) 55%, transparent);
+  --s-accent: var(--primary, #3b6ef6);
+  --s-ok: var(--ib-star, #27a644);
+  --s-mono: var(--mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  --s-shadow: var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground, #33312d) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 24px -12px rgba(58, 54, 44, 0.22));
+  --s-shadow-hover: var(--ib-float-shadow, 0 0 0 1px color-mix(in oklch, var(--foreground, #33312d) 8%, transparent), 0 14px 34px -12px rgba(58, 54, 44, 0.26));
+  /* 轨迹区（保持现状的 Linear 浅色）继续用的令牌 */
+  --lnk-canvas: var(--background, #ffffff);
+  --lnk-s1: color-mix(in oklab, var(--background, #ffffff) 96%, var(--foreground, #16181d));
+  --lnk-s2: color-mix(in oklab, var(--background, #ffffff) 92.5%, var(--foreground, #16181d));
+  --lnk-s3: color-mix(in oklab, var(--background, #ffffff) 89%, var(--foreground, #16181d));
+  --lnk-line: var(--border, #e4e5e7);
+  --lnk-line-strong: color-mix(in oklab, var(--border, #e4e5e7) 55%, var(--foreground, #16181d));
+  --lnk-ink: var(--foreground, #16181d);
+  --lnk-ink-2: color-mix(in oklab, var(--foreground, #16181d) 78%, var(--background, #ffffff));
+  --lnk-ink-3: color-mix(in oklab, var(--foreground, #16181d) 55%, var(--background, #ffffff));
+  --lnk-ink-4: color-mix(in oklab, var(--foreground, #16181d) 40%, var(--background, #ffffff));
+  --lnk-accent: #5e6ad2;
+  --lnk-accent-hover: #4e5ac8;
+  --lnk-ok: #27a644;
+  --lnk-font: Inter, 'SF Pro Display', -apple-system, system-ui, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  --lnk-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Consolas, 'Courier New', monospace;
+  background: transparent;
+  color: var(--s-quiet);
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+/* ── 三数概览:三枚浮起白方瓦,数字大号 tabular,非零强调色 ── */
+.ib-butler-live .ib-butler-live-sum {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.ib-butler-live .ib-butler-live-sum-num {
+  flex: 1;
+  background: var(--s-card);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--s-shadow);
+  padding: 12px 14px;
+  color: var(--s-quiet);
+  font-size: 12px;
+  font-family: inherit;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.ib-butler-live .ib-butler-live-sum-num b {
+  display: block;
+  margin-top: 2px;
+  color: var(--s-ink);
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+.ib-butler-live .ib-butler-live-sum-num.as-btn { cursor: pointer; text-align: left; }
+.ib-butler-live .ib-butler-live-sum-num.as-btn:hover { transform: translateY(-1px); box-shadow: var(--s-shadow-hover); }
+.ib-butler-live .ib-butler-live-sum-num.as-btn b { color: var(--s-accent); }
+
+/* ── 值班单行:浮起白卡 + 软阴影,状态灯出活=强调色光环;悬停 140ms 浮起 ── */
+.ib-butler-live .ib-butler-live-sheet { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+.ib-butler-live .ib-butler-live-line {
+  background: var(--s-card);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--s-shadow);
+  color: var(--s-quiet);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.ib-butler-live .ib-butler-live-line:hover { transform: translateY(-1px); box-shadow: var(--s-shadow-hover); }
+.ib-butler-live .ib-butler-live-line-title { color: var(--s-ink); font-weight: 600; font-size: 13.5px; }
+.ib-butler-live .ib-butler-live-line-stage { color: var(--s-quiet); font-size: 11px; }
+.ib-butler-live .ib-butler-live-dot { background: var(--s-faint); }
+.ib-butler-live .ib-butler-live-line[data-state='busy'] .ib-butler-live-dot { background: var(--s-accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--s-accent) 18%, transparent); }
+.ib-butler-live .ib-butler-live-line[data-state='idle'] .ib-butler-live-dot { background: color-mix(in oklch, var(--s-quiet) 42%, transparent); box-shadow: inset 0 0 0 2px var(--s-card); }
+.ib-butler-live .ib-butler-live-tag {
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-transform: none;
+  color: var(--s-quiet);
+  background: var(--s-raise);
+}
+.ib-butler-live .ib-butler-live-tag.fresh { color: color-mix(in oklab, var(--s-ok) 72%, var(--s-ink)); background: color-mix(in oklab, var(--s-ok) 12%, var(--s-card)); }
+.ib-butler-live .ib-butler-live-tag.warn { color: #8a4a10; background: color-mix(in oklab, #b45309 12%, var(--s-card)); }
+.ib-butler-live .ib-butler-live-line-counts { color: var(--s-quiet); }
+.ib-butler-live .ib-butler-live-line-counts b.ask,
+.ib-butler-live .ib-butler-live-line-counts .sess { color: var(--s-quiet); font-size: 11px; }
+.ib-butler-live .ib-butler-live-line-counts b.ask,
+.ib-butler-live .ib-butler-live-line-counts .review.as-btn {
+  color: var(--s-accent);
+  background: var(--s-lit);
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.ib-butler-live .ib-butler-live-line-cd-v { color: var(--s-quiet); font-family: var(--s-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ib-butler-live .ib-butler-live-line-cd-v.busy { color: var(--s-ink); font-weight: 600; }
+.ib-butler-live .ib-butler-live-line-cd-v.warn { color: #8a4a10; }
+.ib-butler-live .ib-butler-live-line-cd-v.off { color: var(--s-faint); }
+.ib-butler-live .ib-butler-live-act {
+  background: var(--s-raise);
+  border: 0;
+  border-radius: 8px;
+  color: var(--s-ink);
+  transition: background 140ms ease;
+}
+.ib-butler-live .ib-butler-live-act:hover { background: var(--s-hover); color: var(--s-ink); }
+
+/* 问题卡作答区:输入躺在抬升面上,焦点环走主题色浅染 */
+.ib-butler-live .ib-butler-live-ball input,
+.ib-butler-live .ib-butler-live-ball textarea {
+  background: var(--s-raise);
+  border: 1px solid var(--s-fill);
+  border-radius: 8px;
+  color: var(--s-ink);
+  font-family: inherit;
+}
+.ib-butler-live .ib-butler-live-ball input:focus-visible,
+.ib-butler-live .ib-butler-live-ball textarea:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--s-accent) 35%, transparent);
+  outline-offset: 0;
+}
+
+/* ── 事件组 / 未闭环:区块头去线,靠留白与字重分层 ── */
+.ib-butler-live .ib-qproto { margin-bottom: 20px; }
+.ib-butler-live .ib-qproto-hd {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 2px 8px;
+  border-bottom: 0;
+  margin-bottom: 8px;
+}
+.ib-butler-live .ib-qproto-hd b { color: var(--s-ink); font-size: 13px; font-weight: 650; }
+.ib-butler-live .ib-qproto-hd span { color: var(--s-quiet); font-size: 11px; }
+.ib-butler-live .ib-qproto-empty { color: var(--s-quiet); font-size: 12px; padding: 10px 2px; }
+
+/* 未闭环条目:浮起行,未读 = 强调色细环 + 主色未读字 */
+.ib-butler-live .ib-qproto-item {
+  background: var(--s-card);
+  border: 0;
+  border-radius: 10px;
+  box-shadow: var(--s-shadow);
+  color: var(--s-quiet);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.ib-butler-live .ib-qproto-item:hover { transform: translateY(-1px); box-shadow: var(--s-shadow-hover); }
+.ib-butler-live .ib-qproto-item .k,
+.ib-butler-live .ib-qproto-kind {
+  background: var(--s-raise);
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 7px;
+  color: var(--s-quiet);
+  font-size: 10px;
+  font-weight: 500;
+}
+.ib-butler-live .ib-qproto-item[data-tone='amber'] .ib-qproto-kind { color: #8a4a10; background: color-mix(in oklab, #b45309 12%, var(--s-card)); }
+.ib-butler-live .ib-qproto-item[data-tone='red'] .ib-qproto-kind { color: #922018; background: color-mix(in oklab, #b42318 10%, var(--s-card)); }
+.ib-butler-live .ib-qproto-main b { color: var(--s-ink); font-weight: 600; }
+.ib-butler-live .ib-qproto-main .d { color: var(--s-quiet); }
+.ib-butler-live .ib-qproto-read { color: var(--s-faint); font-size: 10px; }
+.ib-butler-live .ib-qproto-read.unread { color: var(--s-accent); font-weight: 650; }
+.ib-butler-live .ib-qproto-item:has(.ib-qproto-read.unread) { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--s-accent) 28%, transparent), var(--s-shadow); }
+.ib-butler-live .ib-qproto-since { color: var(--s-faint); font-family: var(--s-mono); font-size: 10.5px; }
+
+/* 事件组卡:浮起白卡,认领中 = 强调色细环;来源徽灰胶囊,主人=浅染 */
+.ib-butler-live .ib-butler-grp {
+  background: var(--s-card);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: var(--s-shadow);
+}
+.ib-butler-live .ib-butler-grp[data-state='claimed'] { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--s-accent) 32%, transparent), var(--s-shadow); }
+.ib-butler-live .ib-butler-grp-title { color: var(--s-ink); font-weight: 600; }
+.ib-butler-live .ib-butler-grp-state { color: var(--s-quiet); font-size: 10.5px; }
+.ib-butler-live .ib-butler-grp[data-state='claimed'] .ib-butler-grp-state { color: var(--s-accent); font-weight: 600; }
+.ib-butler-live .ib-butler-grp-level { color: #8a4a10; font-size: 10px; font-weight: 700; }
+.ib-butler-live .ib-butler-grp-meta { color: var(--s-quiet); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ib-butler-live .ib-butler-grp-ev { color: var(--s-quiet); font-size: 11px; }
+.ib-butler-live .ib-butler-grp-ev i { color: var(--s-faint); font-family: var(--s-mono); font-size: 10px; }
+.ib-butler-live .ib-butler-grp-ev[data-level='record'] { color: var(--s-faint); }
+.ib-butler-live .ib-butler-grp-src {
+  color: var(--s-quiet);
+  border: 0;
+  background: var(--s-raise);
+  border-radius: 999px;
+  font-size: 9.5px;
+}
+.ib-butler-live .ib-butler-grp-src[data-actor='person'] { color: var(--s-accent); background: var(--s-lit); }
+.ib-butler-live .ib-butler-grp-src[data-actor='butler'] { color: var(--s-ink); }
+
+/* 轨迹区字体续命:根不再设 Inter 栈,轨迹（保持现状）自取 --lnk 字体 */
+.ib-butler-live .ib-butler-trc { font-family: var(--lnk-font); }
+
+/* ── 行为轨迹:changelog 风——行躺在画布上,发丝线分隔,胶囊小签 ── */
+.ib-butler-live .ib-butler-trc { margin-top: 4px; }
+.ib-butler-live .ib-butler-trc-count { color: var(--lnk-ink-4); font-size: 11px; letter-spacing: 0.2px; }
+.ib-butler-live .ib-butler-trc-day-hh {
+  color: var(--lnk-ink-4);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+}
+.ib-butler-live .ib-butler-trc-type {
+  background: var(--lnk-s2);
+  border: 1px solid var(--lnk-line);
+  border-radius: 9999px;
+  padding: 1px 8px;
+  color: var(--lnk-ink-3);
+  font-size: 9.5px;
+  font-weight: 500;
+}
+.ib-butler-live .ib-butler-trc-sub { color: var(--lnk-ink-4); font-size: 9px; }
+.ib-butler-live .ib-butler-trc-sum { color: var(--lnk-ink-2); }
+.ib-butler-live .ib-butler-trc-row[data-open] .ib-butler-trc-sum,
+.ib-butler-live .ib-butler-trc-row:hover .ib-butler-trc-sum { color: var(--lnk-ink); }
+.ib-butler-live .ib-butler-trc-when { color: var(--lnk-ink-4); font-family: var(--lnk-mono); font-size: 10px; }
+.ib-butler-live .ib-butler-trc-out { background: var(--lnk-s2); border: 1px solid var(--lnk-line); color: var(--lnk-ink-3); border-radius: 9999px; }
+.ib-butler-live .ib-butler-trc-out.is-ok {
+  background: color-mix(in oklab, var(--lnk-ok) 14%, transparent);
+  border-color: color-mix(in oklab, var(--lnk-ok) 30%, var(--lnk-line));
+  color: color-mix(in oklab, var(--lnk-ok) 72%, var(--lnk-ink));
+}
+.ib-butler-live .ib-butler-trc-out.is-warn {
+  background: color-mix(in oklab, #d0a83c 12%, transparent);
+  border-color: color-mix(in oklab, #d0a83c 30%, var(--lnk-line));
+  color: #8a6a17; /* 浅底暖意文字态:压暗保证对比 */
+}
+.ib-butler-live .ib-butler-trc-row { border-bottom: 1px solid color-mix(in oklch, var(--lnk-line) 60%, transparent); }
+.ib-butler-live .ib-butler-trc-detail { background: var(--lnk-s1); border: 1px solid var(--lnk-line); border-radius: 0 0 8px 8px; color: var(--lnk-ink-3); }

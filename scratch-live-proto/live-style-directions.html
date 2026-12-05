@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实况样式 · 三方向原型（A 入乡随俗 / B 值班台账 / C 工具感）</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   实况页样式 · 三方向探索（owner 2026-12-05「还是有点丑,用 web-design-engineer 设计」）
+   原型规矩：真实类名（与 LiveDuty.tsx/ButlerTrace.tsx 一一对应）+ 真实数据形状，
+   胜出方向的 CSS 可 1:1 落回 butler.css 的实况岛；被否即删整个文件。
+   三方向（不同流派,刻意拉开差距）：
+     A 入乡随俗 —— 应用自己的 Soft 体系：浮起卡、软阴影、灰胶囊、12px 句签
+     B 值班台账 —— Tufte 数据墨水：暖纸、衬线、零卡片零阴影、层级全靠排版
+     C 工具感   —— Linear 浅色精修：白画布、发丝线、6/12 圆角、薰衣草<5%
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── 原型舞台：中性环境 + 顶栏切换（非交付物的一部分） ── */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 20% -10%, rgba(0,0,0,0.03), transparent 60%),
+    #eceae6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+}
+.proto-bar {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; gap: 8px; align-items: center;
+  padding: 10px 16px;
+  background: rgba(255,255,255,0.85);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+  width: 100%; justify-content: center;
+  font-size: 12px; color: #6f6c66;
+}
+.proto-bar button {
+  font: 600 12px/1 inherit; font-family: inherit;
+  padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.12);
+  background: #fff; color: #444; cursor: pointer;
+  transition: all 140ms ease;
+}
+.proto-bar button[aria-pressed="true"] { background: #1b1b1a; color: #fff; border-color: #1b1b1a; }
+.proto-bar .hint { margin-left: 10px; font-weight: 400; }
+.stage { padding: 28px 20px 60px; width: 100%; max-width: 560px; }
+.stage-label { font-size: 11px; letter-spacing: 0.4px; color: #8a867e; text-align: center; margin-bottom: 10px; }
+.phone {
+  width: 430px; max-width: 100%;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.05), 0 24px 60px -20px rgba(30,28,24,0.25);
+}
+/* 模拟实况所在的管家面板头（环境示意） */
+.pane-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 16px; font-size: 13px; font-weight: 600; color: #3c3a36;
+}
+.pane-head .dot { width: 8px; height: 8px; border-radius: 99px; background: #27a644; }
+.pane-head .sub { font-weight: 400; font-size: 11px; color: #98948c; margin-left: auto; }
+.pane-body { padding: 0 14px 18px; }
+
+/* ═════════════ 共用结构（三个方向共享的骨架布局） ═════════════ */
+.ib-butler-live { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 2px 2px 0; }
+.ib-butler-live-sum { display: flex; gap: 8px; }
+.ib-butler-live-sum-num { flex: 1; padding: 10px 12px; }
+.ib-butler-live-sum-num b { display: block; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.ib-butler-live-sum-num.as-btn { cursor: pointer; }
+.ib-butler-live-sheet { display: flex; flex-direction: column; gap: 8px; }
+.ib-butler-live-line { position: relative; }
+.ib-butler-live-line-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.ib-butler-live-dot { flex: none; width: 8px; height: 8px; border-radius: 99px; }
+.ib-butler-live-line-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.ib-butler-live-line-title { font-weight: 600; }
+.ib-butler-live-line-stage { font-size: 11px; }
+.ib-butler-live-tag { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.ib-butler-live-line-counts { display: flex; gap: 8px; align-items: center; font-size: 11px; white-space: nowrap; }
+.ib-butler-live-line-counts .ask { font-weight: 600; }
+.ib-butler-live-line-counts .review.as-btn { font: inherit; cursor: pointer; }
+.ib-butler-live-line-cd { display: flex; gap: 8px; align-items: center; font-size: 10.5px; white-space: nowrap; }
+.ib-butler-live-line-cd-v { font-variant-numeric: tabular-nums; }
+.ib-butler-live-line-acts { display: flex; gap: 6px; }
+.ib-butler-live-act { font-size: 11px; cursor: pointer; padding: 3px 10px; border-radius: 8px; border: 0; background: none; font-family: inherit; }
+
+.ib-qproto-hd { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.ib-qproto-hd b { font-size: 13px; }
+.ib-qproto-hd span { font-size: 11px; }
+.ib-qproto-empty { font-size: 12px; padding: 10px 2px; }
+.ib-butler-grps .ib-butler-grp + .ib-butler-grp { margin-top: 8px; }
+.ib-butler-grp-hd { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 10px 12px 4px; background: none; border: 0; cursor: pointer; font-family: inherit; text-align: left; }
+.ib-butler-grp-state { font-size: 10.5px; white-space: nowrap; }
+.ib-butler-grp-level { font-size: 10px; font-weight: 700; }
+.ib-butler-grp-title { font-size: 12.5px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-butler-grp-meta { margin-left: auto; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ib-butler-grp-events { display: flex; flex-direction: column; gap: 3px; padding: 2px 12px 10px; max-height: 132px; overflow-y: auto; }
+.ib-butler-grp-ev { display: flex; align-items: baseline; gap: 6px; font-size: 11px; }
+.ib-butler-grp-ev i { font-style: normal; font-size: 10px; font-variant-numeric: tabular-nums; flex: none; }
+.ib-butler-grp-ev-text { flex: 1 1 auto; min-width: 0; }
+.ib-butler-grp-src { flex: none; font-size: 9.5px; padding: 0 6px; border-radius: 999px; }
+.ib-butler-grp-ev.more { font-size: 10.5px; }
+
+.ib-qproto .ib-qproto-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.ib-qproto .ib-qproto-item + .ib-qproto-item { margin-top: 6px; }
+.ib-qproto-read { flex: none; font-size: 10px; }
+.ib-qproto-kind { flex: none; font-size: 10px; padding: 1px 7px; border-radius: 999px; }
+.ib-qproto-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ib-qproto-main b { font-size: 12px; font-weight: 600; }
+.ib-qproto-main .d { font-size: 10.5px; }
+.ib-qproto-since { flex: none; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+.ib-butler-trc-count { font-size: 11px; margin-bottom: 6px; }
+.ib-butler-trc-day-hh { font-size: 11px; font-weight: 600; margin: 10px 0 2px; }
+.ib-butler-trc-row { }
+.ib-butler-trc-line { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 4px; font-family: inherit; font-size: inherit; text-align: left; cursor: pointer; }
+.ib-butler-trc-tag { flex: none; width: 88px; display: inline-flex; gap: 4px; align-items: center; }
+.ib-butler-trc-type { font-size: 9.5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.ib-butler-trc-sub { font-size: 9px; white-space: nowrap; }
+.ib-butler-trc-main { flex: 1 1 auto; min-width: 0; }
+.ib-butler-trc-sum { font-size: 11.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-butler-trc-side { flex: none; display: flex; gap: 8px; align-items: center; }
+.ib-butler-trc-out { font-size: 9.5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.ib-butler-trc-when { font-size: 10px; font-variant-numeric: tabular-nums; }
+
+/* ═══════════════════════════════════════════════════════════
+   方向 A · 入乡随俗 —— 应用自己的 Soft 体系
+   浮起卡 + 软阴影（ring 1px + 顶缘内高光 + 24px 漫射）+ 灰胶囊 +
+   12px 句式小签 + 140ms 渐隐；强调色只走「tint」不走描边
+   ═══════════════════════════════════════════════════════════ */
+[data-variant="soft"] {
+  --s-ground: #f6f5f2;
+  --s-card: #ffffff;
+  --s-raise: color-mix(in oklch, #eceae4 40%, #ffffff);
+  --s-hover: color-mix(in oklch, #eceae4 45%, transparent);
+  --s-ink: #33312d;
+  --s-quiet: #7d7a73;
+  --s-line: rgba(51, 49, 45, 0.07);
+  --s-accent: #4f46e5;
+  --s-lit: color-mix(in oklch, #4f46e5 10%, #ffffff);
+  --s-shadow: 0 0 0 1px rgba(51,49,45,0.055), inset 0 1px 0 rgba(255,255,255,0.9), 0 10px 26px -14px rgba(58,54,44,0.28);
+  --s-shadow-s: 0 0 0 1px rgba(51,49,45,0.05), inset 0 1px 0 rgba(255,255,255,0.85), 0 4px 14px -8px rgba(58,54,44,0.2);
+  --s-r: 14px;
+  --s-font: -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  --s-mono: ui-monospace, 'SF Mono', Consolas, monospace;
+}
+[data-variant="soft"] .phone { background: var(--s-ground); }
+[data-variant="soft"] .pane-head { color: var(--s-ink); }
+[data-variant="soft"] .ib-butler-live { font-family: var(--s-font); color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-live-sum-num {
+  background: var(--s-card); border-radius: var(--s-r); box-shadow: var(--s-shadow-s);
+  color: var(--s-quiet); font-size: 12px; padding: 12px 14px;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+[data-variant="soft"] .ib-butler-live-sum-num b { font-size: 22px; font-weight: 650; color: var(--s-ink); letter-spacing: -0.3px; }
+[data-variant="soft"] .ib-butler-live-sum-num.as-btn b { color: var(--s-accent); }
+[data-variant="soft"] .ib-butler-live-sum-num.as-btn:hover { transform: translateY(-1px); box-shadow: var(--s-shadow); }
+[data-variant="soft"] .ib-butler-live-line {
+  background: var(--s-card); border-radius: var(--s-r); box-shadow: var(--s-shadow-s);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+[data-variant="soft"] .ib-butler-live-line:hover { transform: translateY(-1px); box-shadow: var(--s-shadow); }
+[data-variant="soft"] .ib-butler-live-line[data-state="busy"] .ib-butler-live-dot { background: var(--s-accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--s-accent) 18%, transparent); }
+[data-variant="soft"] .ib-butler-live-line[data-state="idle"] .ib-butler-live-dot { background: #d8d5cd; box-shadow: inset 0 0 0 2px #fff; }
+[data-variant="soft"] .ib-butler-live-line-title { color: var(--s-ink); font-size: 13.5px; }
+[data-variant="soft"] .ib-butler-live-line-stage { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-live-tag { background: var(--s-raise); color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-live-tag.fresh { background: color-mix(in oklab, #27a644 12%, #fff); color: #17703a; }
+[data-variant="soft"] .ib-butler-live-tag.warn { background: color-mix(in oklab, #b45309 12%, #fff); color: #8a4a10; }
+[data-variant="soft"] .ib-butler-live-line-counts { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-live-line-counts .ask,
+[data-variant="soft"] .ib-butler-live-line-counts .review.as-btn { color: var(--s-accent); background: var(--s-lit); border-radius: 999px; padding: 1px 8px; border: 0; font-weight: 600; font-size: 10.5px; }
+[data-variant="soft"] .ib-butler-live-line-cd-v { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-live-line-cd-v.busy { color: var(--s-ink); font-weight: 600; }
+[data-variant="soft"] .ib-butler-live-line-cd-v.off { color: #a8a49b; }
+[data-variant="soft"] .ib-butler-live-act { background: var(--s-raise); color: var(--s-ink); transition: background 140ms ease; }
+[data-variant="soft"] .ib-butler-live-act:hover { background: var(--s-hover); }
+[data-variant="soft"] .ib-qproto-hd b { color: var(--s-ink); font-weight: 650; }
+[data-variant="soft"] .ib-qproto-hd span { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-grp { background: var(--s-card); border-radius: 12px; box-shadow: var(--s-shadow-s); }
+[data-variant="soft"] .ib-butler-grp[data-state="claimed"] { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--s-accent) 32%, transparent), 0 8px 20px -12px rgba(58,54,44,0.22); }
+[data-variant="soft"] .ib-butler-grp-title { color: var(--s-ink); }
+[data-variant="soft"] .ib-butler-grp-state { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-grp[data-state="claimed"] .ib-butler-grp-state { color: var(--s-accent); font-weight: 600; }
+[data-variant="soft"] .ib-butler-grp-level { color: #8a4a10; }
+[data-variant="soft"] .ib-butler-grp-meta { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-grp-ev { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-grp-ev i { color: #a8a49b; font-family: var(--s-mono); }
+[data-variant="soft"] .ib-butler-grp-src { background: var(--s-raise); color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-grp-src[data-actor="person"] { background: var(--s-lit); color: var(--s-accent); }
+[data-variant="soft"] .ib-qproto-item {
+  background: var(--s-card); border-radius: 10px; box-shadow: var(--s-shadow-s);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+[data-variant="soft"] .ib-qproto-item:hover { transform: translateY(-1px); }
+[data-variant="soft"] .ib-qproto-read { color: #b3afa6; }
+[data-variant="soft"] .ib-qproto-read.unread { color: var(--s-accent); font-weight: 650; }
+[data-variant="soft"] .ib-qproto-item:has(.ib-qproto-read.unread) { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--s-accent) 26%, transparent), var(--s-shadow-s); }
+[data-variant="soft"] .ib-qproto-kind { background: var(--s-raise); color: var(--s-quiet); }
+[data-variant="soft"] .ib-qproto-item[data-tone="amber"] .ib-qproto-kind { background: color-mix(in oklab, #b45309 12%, #fff); color: #8a4a10; }
+[data-variant="soft"] .ib-qproto-item[data-tone="red"] .ib-qproto-kind { background: color-mix(in oklab, #b42318 10%, #fff); color: #922018; }
+[data-variant="soft"] .ib-qproto-main b { color: var(--s-ink); }
+[data-variant="soft"] .ib-qproto-main .d { color: var(--s-quiet); }
+[data-variant="soft"] .ib-qproto-since { color: #a8a49b; font-family: var(--s-mono); }
+[data-variant="soft"] .ib-butler-trc-count { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-trc-day-hh { color: var(--s-quiet); font-weight: 500; }
+[data-variant="soft"] .ib-butler-trc-row { border-bottom: 1px solid var(--s-line); }
+[data-variant="soft"] .ib-butler-trc-type { background: var(--s-raise); color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-trc-sub { color: #a8a49b; }
+[data-variant="soft"] .ib-butler-trc-sum { color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-trc-line:hover .ib-butler-trc-sum { color: var(--s-ink); }
+[data-variant="soft"] .ib-butler-trc-out { background: var(--s-raise); color: var(--s-quiet); }
+[data-variant="soft"] .ib-butler-trc-out.is-ok { background: color-mix(in oklab, #27a644 10%, #fff); color: #17703a; }
+[data-variant="soft"] .ib-butler-trc-out.is-warn { background: color-mix(in oklab, #b45309 10%, #fff); color: #8a4a10; }
+[data-variant="soft"] .ib-butler-trc-when { color: #a8a49b; font-family: var(--s-mono); }
+
+/* ═══════════════════════════════════════════════════════════
+   方向 B · 值班台账 —— Tufte 数据墨水
+   暖纸 #FBFAF6 · 墨 #1B1B1A · 参考线 #D8D2C2 · 零卡片零阴影零圆角；
+   层级全靠字号/衬线/表格数字；两个数据色：暖红=要人看,石板蓝=数据
+   ═══════════════════════════════════════════════════════════ */
+[data-variant="tufte"] {
+  --t-ground: #fbfaf6;
+  --t-ink: #1b1b1a;
+  --t-quiet: #5c5550;
+  --t-faint: #9a928a;
+  --t-rule: #d8d2c2;
+  --t-red: #a6300e;
+  --t-slate: #3e4a5c;
+  --t-serif: Georgia, 'Nimbus Roman', 'Songti SC', 'SimSun', serif;
+  --t-sans: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --t-num: 'Consolas', ui-monospace, monospace;
+}
+[data-variant="tufte"] .phone { background: var(--t-ground); box-shadow: 0 0 0 1px rgba(0,0,0,0.08), 0 24px 60px -20px rgba(30,28,24,0.22); border-radius: 6px; }
+[data-variant="tufte"] .pane-head { color: var(--t-ink); font-family: var(--t-serif); border-bottom: 1px solid var(--t-rule); }
+[data-variant="tufte"] .ib-butler-live { font-family: var(--t-serif); color: var(--t-ink); gap: 0; }
+[data-variant="tufte"] .ib-butler-live-sum { border-bottom: 1px solid var(--t-rule); padding: 4px 0 14px; }
+[data-variant="tufte"] .ib-butler-live-sum-num { font-family: var(--t-sans); color: var(--t-quiet); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; }
+[data-variant="tufte"] .ib-butler-live-sum-num b { font-family: var(--t-serif); font-size: 30px; font-weight: 400; color: var(--t-ink); line-height: 1.1; margin-top: 4px; }
+[data-variant="tufte"] .ib-butler-live-sum-num.as-btn b { color: var(--t-red); border-bottom: 1px solid var(--t-red); display: inline-block; }
+[data-variant="tufte"] .ib-butler-live-sheet { gap: 0; padding: 8px 0 14px; border-bottom: 1px solid var(--t-rule); }
+[data-variant="tufte"] .ib-butler-live-line-row { padding: 8px 0; gap: 10px; }
+[data-variant="tufte"] .ib-butler-live-line + .ib-butler-live-line { border-top: 1px dotted var(--t-rule); }
+[data-variant="tufte"] .ib-butler-live-dot { width: 6px; height: 6px; }
+[data-variant="tufte"] .ib-butler-live-line[data-state="busy"] .ib-butler-live-dot { background: var(--t-slate); }
+[data-variant="tufte"] .ib-butler-live-line[data-state="idle"] .ib-butler-live-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--t-faint); }
+[data-variant="tufte"] .ib-butler-live-line-title { font-size: 15px; font-weight: 400; }
+[data-variant="tufte"] .ib-butler-live-line-stage { font-style: italic; color: var(--t-quiet); }
+[data-variant="tufte"] .ib-butler-live-tag { font-family: var(--t-sans); font-size: 10px; color: var(--t-red); border: 0; padding: 0; letter-spacing: 0.3px; }
+[data-variant="tufte"] .ib-butler-live-tag::before { content: '·'; margin-right: 5px; }
+[data-variant="tufte"] .ib-butler-live-line-counts { font-family: var(--t-sans); font-size: 10.5px; color: var(--t-quiet); }
+[data-variant="tufte"] .ib-butler-live-line-counts .ask,
+[data-variant="tufte"] .ib-butler-live-line-counts .review.as-btn { color: var(--t-red); border: 0; padding: 0; font-family: var(--t-sans); font-size: 10.5px; background: none; text-decoration: underline; text-underline-offset: 2px; }
+[data-variant="tufte"] .ib-butler-live-line-cd { font-family: var(--t-sans); font-size: 10px; color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-live-line-cd-v.busy { color: var(--t-slate); }
+[data-variant="tufte"] .ib-butler-live-act { font-family: var(--t-sans); font-size: 10.5px; color: var(--t-quiet); padding: 2px 0; border-radius: 0; text-decoration: underline; text-underline-offset: 3px; }
+[data-variant="tufte"] .ib-butler-live-act:hover { color: var(--t-ink); }
+[data-variant="tufte"] .ib-qproto { padding: 12px 0 14px; border-bottom: 1px solid var(--t-rule); }
+[data-variant="tufte"] .ib-qproto-hd { border: 0; padding: 0 0 6px; }
+[data-variant="tufte"] .ib-qproto-hd b { font-family: var(--t-sans); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: var(--t-quiet); }
+[data-variant="tufte"] .ib-qproto-hd span { font-family: var(--t-serif); font-style: italic; font-size: 12px; color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-grp { padding: 6px 0; }
+[data-variant="tufte"] .ib-butler-grp + .ib-butler-grp { border-top: 1px dotted var(--t-rule); margin-top: 4px; padding-top: 10px; }
+[data-variant="tufte"] .ib-butler-grp-hd { padding: 0; gap: 10px; }
+[data-variant="tufte"] .ib-butler-grp-state { font-family: var(--t-sans); font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--t-quiet); }
+[data-variant="tufte"] .ib-butler-grp[data-state="claimed"] .ib-butler-grp-state { color: var(--t-red); }
+[data-variant="tufte"] .ib-butler-grp-level { color: var(--t-red); font-family: var(--t-sans); }
+[data-variant="tufte"] .ib-butler-grp-title { font-size: 14.5px; font-weight: 400; }
+[data-variant="tufte"] .ib-butler-grp-meta { font-family: var(--t-num); font-size: 10px; color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-grp-events { padding: 4px 0 2px 16px; }
+[data-variant="tufte"] .ib-butler-grp-ev { font-size: 13px; color: var(--t-ink); }
+[data-variant="tufte"] .ib-butler-grp-ev[data-level="record"] { color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-grp-ev i { font-family: var(--t-num); font-size: 10px; color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-grp-src { font-family: var(--t-sans); font-size: 9px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--t-quiet); border: 0; padding: 0; }
+[data-variant="tufte"] .ib-butler-grp-src[data-actor="person"] { color: var(--t-red); }
+[data-variant="tufte"] .ib-qproto-item { padding: 5px 0; gap: 10px; }
+[data-variant="tufte"] .ib-qproto .ib-qproto-item + .ib-qproto-item { border-top: 1px dotted var(--t-rule); margin-top: 0; }
+[data-variant="tufte"] .ib-qproto-read { font-family: var(--t-sans); font-size: 9.5px; color: var(--t-faint); width: 30px; }
+[data-variant="tufte"] .ib-qproto-read.unread { color: var(--t-red); font-weight: 700; }
+[data-variant="tufte"] .ib-qproto-kind { font-family: var(--t-sans); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--t-slate); border: 0; padding: 0; }
+[data-variant="tufte"] .ib-qproto-main b { font-size: 14px; font-weight: 400; }
+[data-variant="tufte"] .ib-qproto-main .d { font-style: italic; font-size: 12px; color: var(--t-quiet); }
+[data-variant="tufte"] .ib-qproto-since { font-family: var(--t-num); font-size: 10px; color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-trc { padding-top: 10px; }
+[data-variant="tufte"] .ib-butler-trc-count { font-family: var(--t-sans); font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-trc-day-hh { font-family: var(--t-serif); font-style: italic; font-size: 12px; color: var(--t-faint); font-weight: 400; }
+[data-variant="tufte"] .ib-butler-trc-row { border: 0; }
+[data-variant="tufte"] .ib-butler-trc-line { padding: 3px 0; gap: 10px; }
+[data-variant="tufte"] .ib-butler-trc-type { font-family: var(--t-sans); font-size: 9.5px; border: 0; padding: 0; color: var(--t-quiet); letter-spacing: 0.4px; }
+[data-variant="tufte"] .ib-butler-trc-sub { font-family: var(--t-sans); font-size: 9px; color: var(--t-faint); }
+[data-variant="tufte"] .ib-butler-trc-tag { width: 96px; }
+[data-variant="tufte"] .ib-butler-trc-sum { font-size: 13px; color: var(--t-ink); }
+[data-variant="tufte"] .ib-butler-trc-out { font-family: var(--t-serif); font-style: italic; font-size: 12px; border: 0; padding: 0; color: var(--t-quiet); }
+[data-variant="tufte"] .ib-butler-trc-out.is-ok { color: var(--t-slate); }
+[data-variant="tufte"] .ib-butler-trc-out.is-warn { color: var(--t-red); }
+[data-variant="tufte"] .ib-butler-trc-when { font-family: var(--t-num); font-size: 10px; color: var(--t-faint); }
+
+/* ═══════════════════════════════════════════════════════════
+   方向 C · 工具感 —— Linear 浅色精修
+   白画布 · 发丝线 rgba(0,0,0,0.08) · 圆角 6/12 绝不超 16 · 极淡投影；
+   Inter Tight 式紧字距标题 · mono 小签 · 薰衣草 #5E6AD2 <5% 像素
+   ═══════════════════════════════════════════════════════════ */
+[data-variant="tool"] {
+  --l-canvas: #ffffff;
+  --l-s1: #f9f9fa;
+  --l-s2: #f4f4f5;
+  --l-line: rgba(0, 0, 0, 0.08);
+  --l-line-strong: rgba(0, 0, 0, 0.14);
+  --l-ink: #17171c;
+  --l-ink-2: #4b4b57;
+  --l-ink-3: #747480;
+  --l-ink-4: #9c9ca8;
+  --l-accent: #5e6ad2;
+  --l-ok: #27a644;
+  --l-font: Inter, 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  --l-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+[data-variant="tool"] .phone { background: var(--l-canvas); border-radius: 12px; }
+[data-variant="tool"] .pane-head { color: var(--l-ink); font-family: var(--l-font); letter-spacing: -0.01em; border-bottom: 1px solid var(--l-line); }
+[data-variant="tool"] .ib-butler-live { font-family: var(--l-font); color: var(--l-ink-2); letter-spacing: -0.005em; }
+[data-variant="tool"] .ib-butler-live-sum-num {
+  background: var(--l-s1); border: 1px solid var(--l-line); border-radius: 8px;
+  color: var(--l-ink-3); font-size: 11.5px; font-weight: 500; padding: 10px 12px;
+  transition: border-color 150ms cubic-bezier(0.22,1,0.36,1);
+}
+[data-variant="tool"] .ib-butler-live-sum-num b { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; color: var(--l-ink-3); }
+[data-variant="tool"] .ib-butler-live-sum-num.as-btn b { color: var(--l-accent); }
+[data-variant="tool"] .ib-butler-live-sum-num.as-btn:hover { border-color: var(--l-line-strong); background: var(--l-s2); }
+[data-variant="tool"] .ib-butler-live-line {
+  background: var(--l-canvas); border: 1px solid var(--l-line); border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  transition: border-color 150ms cubic-bezier(0.22,1,0.36,1);
+}
+[data-variant="tool"] .ib-butler-live-line:hover { border-color: var(--l-line-strong); }
+[data-variant="tool"] .ib-butler-live-dot { width: 7px; height: 7px; }
+[data-variant="tool"] .ib-butler-live-line[data-state="busy"] .ib-butler-live-dot { background: var(--l-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--l-accent) 15%, transparent); }
+[data-variant="tool"] .ib-butler-live-line[data-state="idle"] .ib-butler-live-dot { background: var(--l-ink-4); }
+[data-variant="tool"] .ib-butler-live-line-title { color: var(--l-ink); font-size: 13px; letter-spacing: -0.01em; }
+[data-variant="tool"] .ib-butler-live-line-stage { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-butler-live-tag { background: var(--l-s2); color: var(--l-ink-3); border: 1px solid transparent; }
+[data-variant="tool"] .ib-butler-live-tag.fresh { color: var(--l-ok); background: color-mix(in srgb, var(--l-ok) 9%, white); }
+[data-variant="tool"] .ib-butler-live-tag.warn { color: #a2540d; background: color-mix(in srgb, #d0a83c 12%, white); }
+[data-variant="tool"] .ib-butler-live-line-counts { color: var(--l-ink-3); }
+[data-variant="tool"] .ib-butler-live-line-counts .ask,
+[data-variant="tool"] .ib-butler-live-line-counts .review.as-btn { color: var(--l-accent); background: none; border: 0; font-weight: 500; font-size: 11px; padding: 0; }
+[data-variant="tool"] .ib-butler-live-line-cd-v { color: var(--l-ink-4); font-family: var(--l-mono); font-size: 10px; }
+[data-variant="tool"] .ib-butler-live-line-cd-v.busy { color: var(--l-ink-2); font-weight: 500; }
+[data-variant="tool"] .ib-butler-live-act { background: var(--l-s1); border: 1px solid var(--l-line); color: var(--l-ink-2); border-radius: 6px; transition: all 150ms cubic-bezier(0.22,1,0.36,1); }
+[data-variant="tool"] .ib-butler-live-act:hover { background: var(--l-s2); border-color: var(--l-line-strong); }
+[data-variant="tool"] .ib-qproto-hd { border-bottom: 1px solid var(--l-line); padding-bottom: 7px; }
+[data-variant="tool"] .ib-qproto-hd b { color: var(--l-ink); font-weight: 600; letter-spacing: -0.01em; }
+[data-variant="tool"] .ib-qproto-hd span { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-butler-grp { background: var(--l-canvas); border: 1px solid var(--l-line); border-radius: 12px; }
+[data-variant="tool"] .ib-butler-grp[data-state="claimed"] { border-color: color-mix(in srgb, var(--l-accent) 42%, var(--l-line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--l-accent) 18%, transparent); }
+[data-variant="tool"] .ib-butler-grp-title { color: var(--l-ink); letter-spacing: -0.01em; }
+[data-variant="tool"] .ib-butler-grp-state { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-butler-grp[data-state="claimed"] .ib-butler-grp-state { color: var(--l-accent); }
+[data-variant="tool"] .ib-butler-grp-level { color: #a2761c; }
+[data-variant="tool"] .ib-butler-grp-meta { color: var(--l-ink-4); font-family: var(--l-mono); }
+[data-variant="tool"] .ib-butler-grp-ev { color: var(--l-ink-2); }
+[data-variant="tool"] .ib-butler-grp-ev i { color: var(--l-ink-4); font-family: var(--l-mono); }
+[data-variant="tool"] .ib-butler-grp-ev[data-level="record"] { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-butler-grp-src { background: var(--l-s2); color: var(--l-ink-3); }
+[data-variant="tool"] .ib-butler-grp-src[data-actor="person"] { color: var(--l-accent); }
+[data-variant="tool"] .ib-qproto-item { background: var(--l-canvas); border: 1px solid var(--l-line); border-radius: 8px; transition: all 150ms cubic-bezier(0.22,1,0.36,1); }
+[data-variant="tool"] .ib-qproto-item:hover { background: var(--l-s1); border-color: var(--l-line-strong); }
+[data-variant="tool"] .ib-qproto-read { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-qproto-read.unread { color: var(--l-accent); font-weight: 500; }
+[data-variant="tool"] .ib-qproto-item:has(.ib-qproto-read.unread) { border-left: 2px solid var(--l-accent); }
+[data-variant="tool"] .ib-qproto-kind { background: var(--l-s2); color: var(--l-ink-3); }
+[data-variant="tool"] .ib-qproto-main b { color: var(--l-ink); }
+[data-variant="tool"] .ib-qproto-main .d { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-qproto-since { color: var(--l-ink-4); font-family: var(--l-mono); }
+[data-variant="tool"] .ib-butler-trc-count { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-butler-trc-day-hh { color: var(--l-ink-4); font-weight: 500; }
+[data-variant="tool"] .ib-butler-trc-row { border-bottom: 1px solid color-mix(in srgb, var(--l-line) 60%, transparent); }
+[data-variant="tool"] .ib-butler-trc-type { background: var(--l-s2); color: var(--l-ink-3); }
+[data-variant="tool"] .ib-butler-trc-sub { color: var(--l-ink-4); }
+[data-variant="tool"] .ib-butler-trc-sum { color: var(--l-ink-2); }
+[data-variant="tool"] .ib-butler-trc-line:hover .ib-butler-trc-sum { color: var(--l-ink); }
+[data-variant="tool"] .ib-butler-trc-out { background: var(--l-s2); color: var(--l-ink-3); }
+[data-variant="tool"] .ib-butler-trc-out.is-ok { background: color-mix(in srgb, var(--l-ok) 10%, white); color: color-mix(in srgb, var(--l-ok) 80%, #17171c); }
+[data-variant="tool"] .ib-butler-trc-out.is-warn { background: color-mix(in srgb, #d0a83c 12%, white); color: #8a6a17; }
+[data-variant="tool"] .ib-butler-trc-when { color: var(--l-ink-4); font-family: var(--l-mono); }
+</style>
+</head>
+<body data-variant="soft">
+
+<div class="proto-bar" role="toolbar" aria-label="样式方向切换">
+  <button data-v="soft" aria-pressed="true">A · 入乡随俗</button>
+  <button data-v="tufte" aria-pressed="false">B · 值班台账</button>
+  <button data-v="tool" aria-pressed="false">C · 工具感</button>
+  <span class="hint">按 1 / 2 / 3 也可切换</span>
+</div>
+
+<div class="stage">
+  <div class="stage-label">环境示意（真实位置：收件箱 → 管家 → 实况标签页）</div>
+  <div class="phone">
+    <div class="pane-head"><span class="dot"></span>管家 · 实况<span class="sub">五秒一刷</span></div>
+    <div class="pane-body">
+
+      <!-- ↓↓↓ 与 LiveDuty.tsx 同构的骨架,胜出方向可 1:1 落回 butler.css ↓↓↓ -->
+      <div class="ib-butler-live">
+        <div class="ib-butler-live-sum">
+          <span class="ib-butler-live-sum-num">需要你 <b>0</b></span>
+          <span class="ib-butler-live-sum-num">在跑 <b>1</b></span>
+          <button type="button" class="ib-butler-live-sum-num as-btn">待批 <b>1</b></button>
+        </div>
+
+        <div class="ib-butler-live-sheet">
+          <div class="ib-butler-live-line" data-state="busy">
+            <div class="ib-butler-live-line-row">
+              <span class="ib-butler-live-dot"></span>
+              <span class="ib-butler-live-line-main">
+                <b class="ib-butler-live-line-title">泾县旅游海报</b>
+                <span class="ib-butler-live-line-stage">交付</span>
+                <span class="ib-butler-live-tag fresh">新交付物</span>
+              </span>
+              <span class="ib-butler-live-line-counts">
+                <button type="button" class="review as-btn">待批 1</button>
+                <span class="sess">会话 1</span>
+              </span>
+              <span class="ib-butler-live-line-cd">
+                <span class="ib-butler-live-line-cd-v busy">干活中</span>
+                <span class="ib-butler-live-line-cd-v">等主人</span>
+              </span>
+              <span class="ib-butler-live-line-acts">
+                <button type="button" class="ib-butler-live-act">台账</button>
+                <button type="button" class="ib-butler-live-act">催</button>
+              </span>
+            </div>
+          </div>
+          <div class="ib-butler-live-line" data-state="idle">
+            <div class="ib-butler-live-line-row">
+              <span class="ib-butler-live-dot"></span>
+              <span class="ib-butler-live-line-main">
+                <b class="ib-butler-live-line-title">探针收件箱</b>
+                <span class="ib-butler-live-line-stage">开发</span>
+                <span class="ib-butler-live-tag warn">R2·变更中</span>
+              </span>
+              <span class="ib-butler-live-line-counts">
+                <b class="ask">问题 1</b>
+                <span class="sess">会话 2</span>
+              </span>
+              <span class="ib-butler-live-line-cd">
+                <span class="ib-butler-live-line-cd-v">闲置 03:12</span>
+                <span class="ib-butler-live-line-cd-v">管家推进</span>
+              </span>
+              <span class="ib-butler-live-line-acts">
+                <button type="button" class="ib-butler-live-act">台账</button>
+                <button type="button" class="ib-butler-live-act">催</button>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ib-qproto ib-butler-grps">
+          <div class="ib-qproto-hd">
+            <b>事件组</b>
+            <span>2 组未消费 · 管家空闲时逐组批处理 · 处理完清组</span>
+          </div>
+          <div class="ib-butler-grp" data-state="claimed" data-level="act">
+            <button type="button" class="ib-butler-grp-hd">
+              <span class="ib-butler-grp-state">处理中</span>
+              <span class="ib-butler-grp-level" data-level="act">紧急</span>
+              <b class="ib-butler-grp-title">泾县旅游海报</b>
+              <span class="ib-butler-grp-meta">3 条 · 14:52–14:55</span>
+            </button>
+            <div class="ib-butler-grp-events">
+              <span class="ib-butler-grp-ev">
+                <i>14:52</i>
+                <span class="ib-butler-grp-ev-text">会话汇报：泾县海报巨图 v1 生成完毕</span>
+                <span class="ib-butler-grp-src" data-actor="agent">会话</span>
+              </span>
+              <span class="ib-butler-grp-ev">
+                <i>14:53</i>
+                <span class="ib-butler-grp-ev-text">阶段推进：进入交付阶段</span>
+                <span class="ib-butler-grp-src" data-actor="system">系统</span>
+              </span>
+              <span class="ib-butler-grp-ev">
+                <i>14:55</i>
+                <span class="ib-butler-grp-ev-text">主人裁决：退回，主视觉换宣纸底色</span>
+                <span class="ib-butler-grp-src" data-actor="person">主人</span>
+              </span>
+            </div>
+          </div>
+          <div class="ib-butler-grp" data-state="pending" data-level="record">
+            <button type="button" class="ib-butler-grp-hd">
+              <span class="ib-butler-grp-state" data-kind="banked">攒着</span>
+              <b class="ib-butler-grp-title">探针收件箱</b>
+              <span class="ib-butler-grp-meta">5 条 · 13:40–14:31</span>
+            </button>
+            <div class="ib-butler-grp-events">
+              <span class="ib-butler-grp-ev" data-level="record">
+                <i>14:31</i>
+                <span class="ib-butler-grp-ev-text">会话开始：按 R2 delta 返工中</span>
+                <span class="ib-butler-grp-src" data-actor="agent">会话</span>
+              </span>
+              <span class="ib-butler-grp-ev more">…前 4 条省略</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ib-qproto">
+          <div class="ib-qproto-hd">
+            <b>未闭环</b>
+            <span>2 件 · 1 件管家未读 · 闭环自动出栈</span>
+          </div>
+          <button type="button" class="ib-qproto-item" data-tone="blue">
+            <span class="ib-qproto-read unread">未读</span>
+            <span class="ib-qproto-kind" data-tone="blue">待批</span>
+            <span class="ib-qproto-main">
+              <b>泾县旅游海报</b>
+              <span class="d">→ 巨图 v1 挂审批，批准后自动收敛归档</span>
+            </span>
+            <span class="ib-qproto-since">12:47</span>
+          </button>
+          <button type="button" class="ib-qproto-item" data-tone="amber">
+            <span class="ib-qproto-read">已读</span>
+            <span class="ib-qproto-kind" data-tone="amber">催办</span>
+            <span class="ib-qproto-main">
+              <b>探针收件箱</b>
+              <span class="d">→ 会话闲置超 20 分钟，回顾时判断要不要催</span>
+            </span>
+            <span class="ib-qproto-since">09:31</span>
+          </button>
+        </div>
+
+        <div class="ib-butler-trc">
+          <div class="ib-butler-trc-count">50 条记录 · 最近 50 条</div>
+          <div class="ib-butler-trc-body">
+            <div class="ib-butler-trc-day">
+              <div class="ib-butler-trc-day-hh">今天</div>
+              <div class="ib-butler-trc-list">
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">事件</span><span class="ib-butler-trc-sub">会话汇报</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">会话开工：按 R1 delta 改主视觉</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out is-ok">已消费</span><span class="ib-butler-trc-when">15:03</span></span>
+                  </button>
+                </div>
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">事件</span><span class="ib-butler-trc-sub">变更</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">R1 登记：主视觉换宣纸底色，阶段回开发</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out is-ok">已消费</span><span class="ib-butler-trc-when">15:01</span></span>
+                  </button>
+                </div>
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">动作</span><span class="ib-butler-trc-sub">记变更</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">R1 主视觉换宣纸底色（裁决退回自动记）</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out is-ok">成功</span><span class="ib-butler-trc-when">15:01</span></span>
+                  </button>
+                </div>
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">开口</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">【对主人说】海报 v1 退回已记 R1，会话按 delta 返工</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out is-ok">已开口</span><span class="ib-butler-trc-when">15:00</span></span>
+                  </button>
+                </div>
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">回顾</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">整板回顾：在跑 1 · 待批 1 · 未闭环 2</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out">无事</span><span class="ib-butler-trc-when">15:00</span></span>
+                  </button>
+                </div>
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">组处理</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">处理了事件组「泾县旅游海报」（3 条）</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out is-ok">已消费</span><span class="ib-butler-trc-when">14:55</span></span>
+                  </button>
+                </div>
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">动作</span><span class="ib-butler-trc-sub">送审</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">泾县海报巨图 v1 挂审批</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out">待裁决</span><span class="ib-butler-trc-when">14:47</span></span>
+                  </button>
+                </div>
+                <div class="ib-butler-trc-row">
+                  <button type="button" class="ib-butler-trc-line">
+                    <span class="ib-butler-trc-tag"><span class="ib-butler-trc-type">动作</span><span class="ib-butler-trc-sub">开工</span></span>
+                    <span class="ib-butler-trc-main"><span class="ib-butler-trc-sum">会话「泾县海报巨图 v1」开工</span></span>
+                    <span class="ib-butler-trc-side"><span class="ib-butler-trc-out is-warn">已归还</span><span class="ib-butler-trc-when">14:39</span></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- ↑↑↑ 骨架结束 ↑↑↑ -->
+
+    </div>
+  </div>
+</div>
+
+<script>
+  const bar = document.querySelector('.proto-bar');
+  const setVariant = (v) => {
+    document.body.dataset.variant = v;
+    for (const btn of bar.querySelectorAll('button')) btn.setAttribute('aria-pressed', String(btn.dataset.v === v));
+    const label = { soft: 'A · 入乡随俗（应用 Soft 体系）', tufte: 'B · 值班台账（Tufte 数据墨水）', tool: 'C · 工具感（Linear 浅色）' }[v];
+    document.querySelector('.stage-label').textContent = label + ' — 环境示意（真实位置：收件箱 → 管家 → 实况）';
+  };
+  bar.addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) setVariant(b.dataset.v); });
+  addEventListener('keydown', (e) => {
+    const map = { '1': 'soft', '2': 'tufte', '3': 'tool' };
+    if (map[e.key]) setVariant(map[e.key]);
+  });
+  setVariant('soft');
+</script>
+</body>
+</html>
