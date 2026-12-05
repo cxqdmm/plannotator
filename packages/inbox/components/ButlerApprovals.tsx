@@ -14,7 +14,7 @@ import { Icon } from '../icons';
 import { deliverableContent, reviewDeliverable } from '../requirements/api';
 import { ButlerData } from './ButlerData';
 
-const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
+export const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'create-requirement': '建需求卡',
   'update-requirement': '改需求卡',
   'launch-session': '启动执行会话',
@@ -81,7 +81,7 @@ function RequestReviewPreview({ requirement, deliverable }: { requirement: strin
   );
 }
 
-function ApprovalCard({
+export function ApprovalCard({
   approval,
   busy,
   onDecide,

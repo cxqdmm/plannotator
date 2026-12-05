@@ -1,0 +1,358 @@
+/**
+ * 管家台（owner 2026-12-05 拍板「左侧菜单消失,左=主人管家对话,右=实况+审批+台账融合;
+ * 变体 B 需求为中心」）：右侧融合面板——需求列表 | 选中需求的聚焦视图。
+ *
+ * 审批归位（owner 同日稍晚「审批不该塞进需求卡;全局待批可点,点开右侧就是审批页,
+ * 风格和改造前的批阅台一样」）：右侧两态切换——需求聚焦（四区块）/ 审批页（原样
+ * 复用改造前的 ButlerApprovals 批阅台组件）。入口是需求列表顶部的全局待批条。
+ *
+ * 模块化纪律（owner 同日「组件开发按模块划分,方便维护和管理」）：本文件只是布局壳,
+ * 零件全部复用既有模块组件——ButlerApprovals、GroupsView/QueueView/Workie（LiveDuty）、
+ * ButlerLedger、ButlerTrace。能力一个不删（owner「不要把现有能力删掉」）：
+ * 审批/台账/事件组/未闭环/轨迹/配置全在;工坊入口按拍板暂撤;配置收进 ⚙。
+ */
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import type { InboxButlerApproval, InboxButlerApprovalsModel, InboxButlerGroupItem, InboxButlerLedgerRow, InboxButlerQueueItem } from '../api';
+import { inboxApi } from '../api';
+import { reviewDeliverable } from '../requirements/api';
+import { requirementStageLabel, type RequirementStage, type Requirement } from '@plannotator/core/requirements-types';
+import { Tip } from '@plannotator/ui/components/inbox-thread/Tip';
+import { Icon } from '../icons';
+import { ButlerApprovals, ACTION_LABEL } from './ButlerApprovals';
+import { RequirementSessions, useArchivedRows } from '../requirements/components/RequirementsPanel';
+import { useRequirements } from '../requirements/useRequirements';
+import { subscribeRequirementFrames } from '../requirements/frames';
+import { EmbeddedThread } from '../requirements/EmbeddedThread';
+import { useListModel } from '../data/queries/list';
+import { putThread } from '../data/queries/thread';
+import { GroupsView, QueueView, Workie } from './LiveDuty';
+import { ButlerLedger } from './ButlerLedger';
+import { ButlerTrace } from './ButlerTrace';
+
+/** 回顾决定词（与 LiveDuty 同一张词表）。 */
+const REVIEW_DECISION_WORD: Record<string, string> = { nagged_session: '已催会话', escalated_owner: '已上报', awaiting_owner: '等主人', holding: '按约定待命', advanced: '管家推进', noop: '看过无事' };
+
+const stageWord = (stage: string): string => {
+  try {
+    return requirementStageLabel(stage as RequirementStage);
+  } catch {
+    return stage;
+  }
+};
+
+export function ButlerDesk({
+  rows,
+  queue,
+  groups,
+  totals,
+  approvalsModel,
+  approvalsError,
+  approvalBusy,
+  onDecide,
+  onRefreshApprovals,
+  onReloadLedger,
+  ledgerReload,
+  onMarkDelivSeen,
+  delivSeen,
+  onOpenConfig,
+  sessionCopy,
+  onCopySession,
+  onToast = () => {},
+}: {
+  rows: InboxButlerLedgerRow[];
+  queue: InboxButlerQueueItem[];
+  groups: InboxButlerGroupItem[];
+  totals: { needYou: number; running: number; pending: number };
+  approvalsModel: InboxButlerApprovalsModel | null;
+  approvalsError: string | null;
+  approvalBusy: string | null;
+  onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
+  onRefreshApprovals: () => void;
+  onReloadLedger: () => void;
+  ledgerReload: number;
+  onMarkDelivSeen: (req: string) => void;
+  delivSeen: string | null;
+  onOpenConfig: () => void;
+  sessionCopy: 'idle' | 'copied';
+  onCopySession: () => void;
+  onToast?: (toast: unknown, ms?: number) => void;
+}) {
+  // 会话区数据（owner 2026-12-05 工坊会话迁入「功能样式全部复用」）：需求对象走
+  // useRequirements（帧实时）,会话行走 useListModel + useArchivedRows——与工坊
+  // RequirementsPanel 完全同源,行列表渲染同一个 RequirementSessions 组件。
+  const queryClient = useQueryClient();
+  const { requirements } = useRequirements(true, subscribeRequirementFrames);
+  const list = useListModel(queryClient);
+  const rowsByThread = new Map(
+    [...(list?.sections ?? []).flatMap((s) => s.threads), ...(list?.snoozed ?? []), ...(list?.pins ?? [])].map((row) => [row.thread_id, row]),
+  );
+  const knownThreadIds = [...new Set((requirements ?? []).flatMap((r) => r.threads))].filter((tid) => !rowsByThread.has(tid));
+  const archivedByThread = useArchivedRows(true, knownThreadIds);
+  const rowsForCards = new Map([...archivedByThread, ...rowsByThread]);
+  // 归档会话显示与工坊同一份记忆键（工坊菜单里改,这里跟着变?不——读同键同默认,本页不设菜单）。
+  const [hideArchivedSessions] = useState(() => {
+    try {
+      return localStorage.getItem('plannotator-workshop-hide-archived-sessions') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  // 弹层挂载点（工坊同款:svg 描边样式依赖 .pn-inbox）。
+  const deskRef = useRef<HTMLDivElement | null>(null);
+  const [portal, setPortal] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const root = deskRef.current?.closest<HTMLElement>('.pn-inbox');
+    if (root) setPortal(root);
+  });
+
+  const pending = approvalsModel?.approvals.pending ?? [];
+  // 待批按需求归属：聚焦视图给对应需求;没有需求归属的（登记项目等）走「全局待批」条。
+  const pendingByReq = new Map<string, InboxButlerApproval[]>();
+  const globalPending: InboxButlerApproval[] = [];
+  for (const approval of pending) {
+    const req = approval.detail.requirement;
+    if (req) pendingByReq.set(req, [...(pendingByReq.get(req) ?? []), approval]);
+    else globalPending.push(approval);
+  }
+  const pendingCountByReq = new Map<string, number>();
+  for (const [req, list] of pendingByReq) pendingCountByReq.set(req, list.length);
+  const groupsByReq = new Map<string, number>();
+  for (const group of groups) groupsByReq.set(group.req, (groupsByReq.get(group.req) ?? 0) + group.count);
+
+  // 需求列表三块（owner 2026-12-05「分成 进行中 已完成 已归档」）——与工坊的三视图同一套分类。
+  const inProgress = rows.filter((row) => !row.archived && row.stage !== 'done');
+  const doneRows = rows.filter((row) => !row.archived && row.stage === 'done');
+  const archivedRows = rows.filter((row) => row.archived);
+  // 聚焦游标：默认第一条进行中;数据刷新后夹回合法区间（三块都能点进去看）。
+  const [pick, setPick] = useState<string | null>(null);
+  // 右侧两态（owner 2026-12-05「全局待批可点,点开右侧就是审批页」）：需求聚焦 / 审批。
+  // 会话不走两态——工坊同款语义（owner 纠偏「点击会话后出现在会话模块旁,不是替换整个右侧」）：
+  // 点会话行,面板在本区右侧补位。
+  const [view, setView] = useState<'focus' | 'approvals'>('focus');
+  const [sessionThread, setSessionThread] = useState<string | null>(null);
+  const candidates = [...inProgress, ...doneRows, ...archivedRows];
+  const pickRow = pick ? candidates.find((row) => row.req === pick) ?? null : null;
+  const current = pickRow ?? inProgress[0] ?? null;
+  const currentRequirement: Requirement | null = current ? (requirements ?? []).find((r) => r.id === current.req) ?? null : null;
+  const sessionRequirement = sessionThread ? (requirements ?? []).find((r) => r.threads.includes(sessionThread)) ?? null : null;
+
+  // 未闭环走秒（QueueView 的停留时长每秒递增）。
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((v) => v + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const live = current?.live ?? { sessions: 0, working: false, idleMs: null as number | null };
+  const review = (current as (InboxButlerLedgerRow & { review?: { decision: string; why?: string; checkpoint?: string; at: string } }) | undefined)?.review ?? null;
+  const currentQueue = queue.filter((item) => item.req === current?.req);
+  const currentGroups = groups.filter((group) => group.req === current?.req);
+
+  return (
+    <div className="ib-butler-desk" ref={deskRef}>
+      <header className="ib-desk-head">
+        <h2>管家台</h2>
+        <div className="ib-desk-tri" aria-label="全局三数">
+          <span className="chip deep">需要你 <b>{totals.needYou}</b></span>
+          <span className="chip">在跑 <b>{totals.running}</b></span>
+          <span className="chip">待批 <b>{totals.pending}</b></span>
+        </div>
+        <div className="ib-desk-tools">
+          <Tip content="刷新台账与审批">
+            <button type="button" className="ib-desk-tool" onClick={() => { onRefreshApprovals(); onReloadLedger(); }} aria-label="刷新">
+              <Icon name="restart" size={14} />
+            </button>
+          </Tip>
+          <Tip content="复制在终端打开管家会话的命令">
+            <button type="button" className="ib-desk-tool" onClick={onCopySession} aria-label="复制管家会话的终端命令">
+              <Icon name={sessionCopy === 'copied' ? 'check' : 'terminal'} size={14} />
+            </button>
+          </Tip>
+          <Tip content="配置">
+            <button type="button" className="ib-desk-tool" onClick={onOpenConfig} aria-label="配置">
+              <Icon name="settings" size={14} />
+            </button>
+          </Tip>
+        </div>
+      </header>
+
+      <div className="ib-desk-body">
+        {/* 需求列表：进行中在上（带徽）,已完成/已归档沉底。 */}
+        <aside className="ib-desk-list" aria-label="需求列表">
+          {/* 全局待批 = 审批页入口（owner 2026-12-05「顶部的全局待批可点击,点开右侧
+              就是审批页面,风格和改造前一样」）。 */}
+          {pending.length > 0 && (
+            <button
+              type="button"
+              className={`ib-desk-gpending${view === 'approvals' ? ' on' : ''}`}
+              onClick={() => setView('approvals')}
+              title="打开审批页（批阅台）"
+            >
+              <b>全局待批 · {pending.length}</b>
+              {pending.slice(0, 3).map((approval) => (
+                <span key={approval.id} className="ib-desk-gpending-row">
+                  <i>{ACTION_LABEL[approval.action]}</i> {approval.title}
+                </span>
+              ))}
+            </button>
+          )}
+          {/* 三块（owner 2026-12-05「分成 进行中 已完成 已归档」）——与工坊三视图同一套分类。
+              进行中带活徽（待批/事件/R号/新交付物/干活小工）;已完成标「待您归档」;已归档沉底。 */}
+          {([
+            { key: 'run', label: '进行中', list: inProgress },
+            { key: 'done', label: '已完成', list: doneRows },
+            { key: 'arch', label: '已归档', list: archivedRows },
+          ] as const).map(({ key, label, list }) =>
+            list.length > 0 ? (
+              <Fragment key={key}>
+                <div className="ib-desk-list-h">{label} · {list.length}</div>
+                {list.map((row) => {
+                  const badges: { text: string; hot?: boolean }[] = [];
+                  if (key === 'arch') badges.push({ text: '已归档' });
+                  else {
+                    const pc = pendingCountByReq.get(row.req) ?? 0;
+                    if (pc > 0) badges.push({ text: `待批 ${pc}`, hot: true });
+                    const gc = groupsByReq.get(row.req) ?? 0;
+                    if (gc > 0) badges.push({ text: `事件 ${gc}`, hot: true });
+                    if ((row.changes?.open ?? 0) > 0) badges.push({ text: `R${row.changes!.total}·变更中` });
+                    if ((row.deliverables ?? 0) > 0 && row.deliverable_at && (!delivSeen || row.deliverable_at > delivSeen)) badges.push({ text: '新交付物' });
+                    if (key === 'done') badges.push({ text: '待您归档' });
+                  }
+                  return (
+                    <button
+                      type="button"
+                      key={row.req}
+                      className={`ib-desk-item${key !== 'run' ? ' done' : ''}${view === 'focus' && current?.req === row.req ? ' on' : ''}`}
+                      onClick={() => { setSessionThread(null); setPick(row.req); setView('focus'); }}
+                    >
+                      <span className="t">
+                        <b>{row.title}</b>
+                        <span className="stage">{stageWord(row.stage)}</span>
+                      </span>
+                      <span className="badges">
+                        {key !== 'arch' && (row.live?.working ? (
+                          <span className="vb-badge work"><Workie /></span>
+                        ) : (row.live?.sessions ?? 0) > 0 ? (
+                          <span className="vb-badge">会话 {row.live!.sessions}</span>
+                        ) : null)}
+                        {badges.map((badge) => (
+                          <span key={badge.text} className={`vb-badge${badge.hot ? ' hot' : ''}`}>{badge.text}</span>
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
+              </Fragment>
+            ) : null,
+          )}
+        </aside>
+
+        {/* 右侧两态（owner 2026-12-05）：审批页 = 改造前的批阅台原样;需求聚焦 = 四区块
+            （行动区不塞审批）。会话面板不在这里——它是第三列（工坊同款「列表收窄,
+            面板补位」）。双类名继承两个 Soft 岛的令牌与样式。 */}
+        <section className="ib-desk-focus ib-butler-live ib-butler-approvals" aria-label={view === 'approvals' ? '审批' : '需求聚焦'}>
+          {view === 'approvals' ? (
+            <ButlerApprovals
+              model={approvalsModel}
+              error={approvalsError}
+              busy={approvalBusy}
+              onDecide={onDecide}
+              onRefresh={onRefreshApprovals}
+            />
+          ) : current ? (
+            <>
+              <div className="ib-desk-fhead">
+                <h3>{current.title}</h3>
+                <span className="stage">{stageWord(current.stage)}</span>
+                <span className="facts">
+                  {live.working ? (
+                    <span className="fact-live"><Workie /></span>
+                  ) : (live.sessions ?? 0) > 0 ? (
+                    <span className="fact">会话 {live.sessions}</span>
+                  ) : (
+                    <span className="fact">无会话</span>
+                  )}
+                  {review && <span className="fact">{REVIEW_DECISION_WORD[review.decision] ?? review.decision}</span>}
+                </span>
+              </div>
+
+              {/* 区一 · 行动区:未闭环 + 事件组（owner 同日「审批不该塞进需求卡」——审批
+                  只在审批页批）。QueueView/GroupsView 自带区头（标题+动态说明）,这里不再
+                  包一层重复小标（owner「行动区展示冗余」：标题和说明原来各出现两遍）。 */}
+              <div className="ib-desk-zone">
+                <div className="ib-desk-zone-h"><b>行动区</b><span>这一单还欠什么、管家还不知道什么</span></div>
+                {currentQueue.length > 0 && <QueueView items={currentQueue} tick={tick} onOpenReq={() => {}} onOpenApprovals={() => {}} />}
+                {currentGroups.length > 0 && <GroupsView groups={currentGroups} onOpenReq={() => {}} />}
+                {currentQueue.length === 0 && currentGroups.length === 0 && (
+                  <p className="ib-desk-zone-empty">这一单现在没有要行动的事。</p>
+                )}
+              </div>
+
+              {/* 区二/区三 · 台账 | 行为轨迹,双栏各滚各的。 */}
+              <div className="ib-desk-zones-grid">
+                <div className="ib-desk-zone">
+                  <div className="ib-desk-zone-h"><b>台账</b><span>这一单的完整历史</span></div>
+                  <div className="ib-desk-zone-scroll">
+                    <ButlerLedger open pick={current.req} onPick={() => {}} reload={ledgerReload} onOpenDetail={() => onMarkDelivSeen('')} />
+                  </div>
+                </div>
+                <div className="ib-desk-zone">
+                  <div className="ib-desk-zone-h"><b>行为轨迹</b><span>最近 50 条 · 全局</span></div>
+                  <div className="ib-desk-zone-scroll">
+                    <ButlerTrace open rows={rows} limit={50} />
+                  </div>
+                </div>
+              </div>
+
+              {/* 区四 · 会话（owner 2026-12-05 工坊会话迁入；同日纠偏「会话面板放在
+                  ib-desk-zone 中的右侧」）：区卡片内部分左右——左会话行列表（工坊同一份
+                  RequirementSessions）,右会话面板（工坊同一份 EmbeddedThread）,不出区块。 */}
+              <div className={`ib-desk-zone${sessionThread ? ' ib-desk-zone-open' : ''}`}>
+                <div className="ib-desk-zone-h"><b>会话</b><span>{currentRequirement ? `${currentRequirement.threads.length} 个 · 点行在本区右侧打开（工坊同款）` : '这一单的会话'}</span></div>
+                {currentRequirement ? (
+                  <div className="ib-desk-zone-sess">
+                    <div className="ib-desk-zone-sess-rows">
+                      <RequirementSessions
+                        requirement={currentRequirement}
+                        rowsByThread={rowsForCards}
+                        hideArchivedSessions={hideArchivedSessions}
+                        selectedThreadId={sessionThread}
+                        onSession={(tid) => setSessionThread((cur) => (cur === tid ? null : tid))}
+                        onReview={(reqId, dlvId) => {
+                          // 与工坊同一条评审路径：守护进程自起门控会话,登记簿拿地址,窗口打开。
+                          onToast({ icon: 'clock', lead: '正在打开评审页…' });
+                          void reviewDeliverable(reqId, dlvId).then((o) => {
+                            if (!o.ok) { onToast({ icon: 'excl', lead: `审阅没能打开：${o.error}`, wrap: true }); return; }
+                            if (o.answer.url) window.open(o.answer.url, '_blank', 'noreferrer');
+                          });
+                        }}
+                        onToast={onToast}
+                        portal={portal}
+                      />
+                    </div>
+                    {sessionThread && (
+                      <div className="ib-desk-zone-sess-pane">
+                        <EmbeddedThread
+                          threadId={sessionThread}
+                          requirement={sessionRequirement}
+                          onToast={onToast}
+                          onClose={() => setSessionThread(null)}
+                          onChanged={() => { void inboxApi.thread(sessionThread).then((read) => putThread(queryClient, sessionThread, read)); }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="ib-desk-zone-empty">需求读取中…</p>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="ib-butler-ap-empty" style={{ padding: '40px 18px' }}>还没有需求。和管家说想做什么,卡立起来这里就是您的工作台。</div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -12,9 +12,8 @@ import { Tip } from '@plannotator/ui/components/inbox-thread/Tip';
 import { Icon } from '../icons';
 import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerGroupItem, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
 
-import { ButlerApprovals, ButlerAuthSettings } from './ButlerApprovals';
-import { ButlerLedger } from './ButlerLedger';
-import { LiveDuty } from './LiveDuty';
+import { ButlerAuthSettings } from './ButlerApprovals';
+import { ButlerDesk } from './ButlerDesk';
 import { ButlerCharacter, type ButlerMood } from './ButlerCharacter';
 import { ButlerRichText } from './ButlerCards';
 import { cardReplyOf } from './butler-card-protocol';
@@ -47,7 +46,7 @@ interface PendingFile {
   data: string;
 }
 
-export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpenChange?: (open: boolean) => void } = {}) {
+export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boolean; onOpenChange?: (open: boolean) => void; onToast?: (toast: unknown, ms?: number) => void } = {}) {
   // 开着不由内存丢（owner 2026-11-25「管家是一个单独的页面…现在一刷新就不见了」）：
   // 传入 open/onOpenChange 时由路由管（#butler，App 写地址），否则本地内存（旧行为）。
   const [openState, setOpenState] = useState(false);
@@ -83,8 +82,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
   const [ledgerRows, setLedgerRows] = useState<InboxButlerLedgerRow[]>([]);
   const [butlerQueue, setButlerQueue] = useState<InboxButlerQueueItem[]>([]);
   const [butlerGroups, setButlerGroups] = useState<InboxButlerGroupItem[]>([]);
-  // 台账抽屉的定位（owner 2026-11-28 联动）：点概览行直达详情。
-  const [ledgerPick, setLedgerPick] = useState<string | null>(null);
   /** header 上的刷新（owner 2026-11-28「刷新也放在 header 上」）：计数变化即触发台账重读。 */
   const [ledgerReload, setLedgerReload] = useState(0);
   // 新产物（owner 2026-11-28「有新的产物也有提示」）：看过台账详情即记下时点，
@@ -97,18 +94,15 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
     try { localStorage.setItem('ib-butler-deliv-seen', nowIso); } catch { /* 隐私模式等写不进就算了 */ }
     setDelivSeen(nowIso);
   };
-  const openLedgerOf = (req: string | null) => {
-    setLedgerPick(req);
-    setSection('ledger');
-  };
-  const delivUnseen = ledgerRows.some((row) => (row.deliverables ?? 0) > 0 && row.deliverable_at && (!delivSeen || row.deliverable_at > delivSeen));
   const loadedRef = useRef(false);
   /**
    * 左侧菜单 + 右侧内容（owner 2026-11-27「改成 inbox 主页的风格，分成菜单和右侧内容
    * 区域」）：`section` 是菜单选中的一栏——对话、审批、台账；配置是菜单底部的一个入口，
    * 点开内容区整体换成配置。对话常驻为默认一栏。
    */
-  const [section, setSection] = useState<'chat' | 'approvals' | 'ledger' | 'live' | 'config'>('chat');
+  // 融合布局（owner 2026-12-05 拍板「左侧菜单消失,左=对话,右=管家台融合」）：不再分
+  // section 平级页签——配置是管家台头上的 ⚙ 浮层,其余能力都在融合面板里。
+  const [configOpen, setConfigOpen] = useState(false);
 
   const [approvalsModel, setApprovalsModel] = useState<InboxButlerApprovalsModel | null>(null);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
@@ -156,7 +150,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
     }
   };
 
-  const setApprovalMode = async (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') => {
+  const setApprovalMode = async (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') => {
     setApprovalsError(null);
     try {
       await inboxApi.butlerApprovalSettings(action, mode);
@@ -217,8 +211,9 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
       void inboxApi
         .butlerLedger()
         .then((answer) => {
-          const active = (answer?.ledgers ?? []).filter((row) => !row.archived);
-          setLedgerRows(active);
+          // 全量行都收（owner 2026-12-05 融合布局）：管家台列表沉底展示已完成/已归档;
+          // LiveDuty 等消费方自理 archived 过滤。
+          setLedgerRows(answer?.ledgers ?? []);
           setButlerQueue(answer?.queue ?? []);
           setButlerGroups(answer?.groups ?? []);
         })
@@ -391,77 +386,18 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
       : presence === 'sleep'
         ? '管家打盹中 · 有一阵子没说话了'
         : '管家在线';
-  // 待批按需求归属（owner 2026-11-28「状态也要体现到需求卡上」）：审批单自带目标需求。
-  const pendingByReq = new Map<string, number>();
+  // 三数（owner 2026-11-27 概览起,2026-12-05 融合后归管家台头部）：需要你/在跑/待批。
   const totalsNeedYou = ledgerRows.reduce((sum, row) => sum + row.waiting, 0);
   const totalsRunning = ledgerRows.reduce((sum, row) => sum + (row.live?.sessions ?? 0), 0);
   const totalsPending = approvalsPending;
-  for (const approval of approvalsModel?.approvals.pending ?? []) {
-    const req = approval.detail.requirement;
-    if (req) pendingByReq.set(req, (pendingByReq.get(req) ?? 0) + 1);
-  }
-  const pendingByReqRecord = Object.fromEntries(pendingByReq);
 
   return (
     <>
       {open && (
         <div className="ib-butler-pane" role="dialog" aria-label="管家">
-          {/* 第一列菜单（owner 2026-11-27「猫头鹰图标和对话按钮去掉；概览内容放菜单下方」）：
-              审批/台账 + 概览统计 + 底部 配置/终端。对话是常驻页，不设按钮。 */}
-          <nav className="ib-butler-nav" aria-label="管家面板">
-            <div className="ib-butler-nav-group" role="tablist" aria-label="管家视图">
-              <button type="button" className="ib-butler-navbtn" role="tab" aria-selected={section === 'approvals'} data-on={section === 'approvals'} onClick={() => setSection(section === 'approvals' ? 'chat' : 'approvals')}>
-                <Icon name="checkCircle" size={15} />
-                审批
-                {approvalsPending > 0 && <span className="ib-butler-railbadge">{approvalsPending}</span>}
-              </button>
-              <button type="button" className="ib-butler-navbtn" role="tab" aria-selected={section === 'ledger'} data-on={section === 'ledger'} onClick={() => setSection(section === 'ledger' ? 'chat' : 'ledger')}>
-                <Icon name="book" size={15} />
-                台账
-                {delivUnseen && <span className="ib-butler-raildot" title="有新交付物" />}
-              </button>
-              {/* 工坊入口（owner 2026-11-30「工坊融合进管家页面作为菜单」，先选最简的跳转桥）：
-                  点击直达工坊整页（#requirements）；融合深度以后要升级再说。 */}
-              <button
-                type="button"
-                className="ib-butler-navbtn"
-                onClick={() => (location.hash = '#requirements')}
-              >
-                <Icon name="doc" size={15} />
-                工坊
-              </button>
-              <button type="button" className="ib-butler-navbtn" role="tab" aria-selected={section === 'live'} data-on={section === 'live'} onClick={() => setSection(section === 'live' ? 'chat' : 'live')}>
-                <Icon name="play" size={15} />
-                实况
-              </button>
-            </div>
-            <div className="ib-butler-nav-foot">
-              <button
-                type="button"
-                className="ib-butler-navbtn"
-                role="tab"
-                aria-selected={section === 'config'}
-                data-on={section === 'config'}
-                onClick={() => setSection(section === 'config' ? 'chat' : 'config')}
-              >
-                <Icon name="settings" size={15} />
-                配置
-              </button>
-              <Tip content="复制在终端打开管家会话的命令">
-                <button
-                  type="button"
-                  className="ib-butler-navbtn ib-butler-nav-ico"
-                  aria-label="复制管家会话的终端命令"
-                  data-butler-session-copy={sessionCopy}
-                  onClick={() => void copySession()}
-                >
-                  <Icon name={sessionCopy === 'copied' ? 'check' : 'terminal'} size={15} />
-                </button>
-              </Tip>
-            </div>
-          </nav>
-          {/* 对话常驻；审批/台账/配置从右侧抽屉盖上来。 */}
-          <div className="ib-butler-content">
+          {/* 左列：主人 ↔ 管家 对话（owner 2026-12-05 融合布局拍板「左侧菜单消失,
+              左=对话,右=融合面板」）。对话常驻,不再有平级页签。 */}
+          <div className="ib-butler-chatcol">
             <div className="ib-butler-chat" data-empty={turns.length === 0 && !pending ? '' : undefined}>
               {/* 猫头鹰悬浮在对话区顶部中间（owner 2026-11-28「ib-butler-top 太占地方，去掉，
                   avatar 悬浮在顶部中间就够了，关闭按钮也去掉」）：不占布局高度，内容从它身下
@@ -628,69 +564,44 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                   />
                 </div>
               </div>
-              <aside className="ib-butler-side" data-open={section !== 'chat'} aria-hidden={section === 'chat'} aria-label={section === 'config' ? '配置' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '审批'}>
-                <div className="ib-butler-side-inner">
-                  <header className="ib-butler-side-head">
-                    <div>
-                      {section !== 'ledger' && section !== 'live' && <span className="ib-butler-side-kicker">{section === 'config' ? 'SETTINGS' : 'APPROVALS'}</span>}
-                      {/* 台账详情：返回箭头进大标题（owner 2026-11-28「放 header 大标题前面加个返回箭头」）。 */}
-                      {section === 'ledger' && ledgerPick ? (
-                        <h2 className="is-back">
-                          <button type="button" className="ib-butler-led-backbtn" onClick={() => setLedgerPick(null)} aria-label="返回全部台账">
-                            <Icon name="chevL" size={15} />
-                          </button>
-                          <span>{ledgerRows.find((row) => row.req === ledgerPick)?.title ?? '台账'}</span>
-                        </h2>
-                      ) : (
-                        <h2>{section === 'config' ? '配置' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '待批事项'}</h2>
-                      )}
-                    </div>
-                    <div className="ib-butler-side-acts">
-                      {section === 'ledger' && (
-                        <Tip content="刷新">
-                          <button type="button" className="ib-iconbtn" onClick={() => setLedgerReload((v) => v + 1)} aria-label="刷新台账">
-                            <Icon name="restart" size={14} />
-                          </button>
-                        </Tip>
-                      )}
-                      <Tip content="收起">
-                        <button type="button" className="ib-iconbtn" onClick={() => setSection('chat')} aria-label="收起侧栏">
-                          <Icon name="x" />
-                        </button>
-                      </Tip>
-                    </div>
-                  </header>
-                  <div className="ib-butler-side-body">
-                    {section === 'approvals' && (
-                      <ButlerApprovals
-                        model={approvalsModel}
-                        error={approvalsError}
-                        busy={approvalBusy}
-                        onDecide={(id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note)}
-                        onRefresh={loadApprovals}
-                      />
-                    )}
-                    {section === 'live' && <LiveDuty rows={ledgerRows} queue={butlerQueue} groups={butlerGroups} totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }} pendingByReq={pendingByReqRecord} delivSeen={delivSeen} onOpenReq={openLedgerOf} onOpenApprovals={() => setSection('approvals')} />}
-                    {section === 'ledger' && (
-                      <ButlerLedger
-                        open={section === 'ledger'}
-                        pick={ledgerPick}
-                        onPick={setLedgerPick}
-                        reload={ledgerReload}
-                        onOpenDetail={markDelivSeen}
-                      />
-                    )}
-                    {section === 'config' && (
-                      <ButlerAuthSettings
-                        model={approvalsModel}
-                        error={approvalsError}
-                        onMode={(action, mode) => void setApprovalMode(action, mode)}
-                      />
-                    )}
-                  </div>
-                </div>
-              </aside>
           </div>
+          {/* 右列：管家台（融合面板）——pane 的第二个子,与对话列并排（不是叠在对话下面!）。
+              配置是 ⚙ 浮层;工坊入口按拍板暂撤。 */}
+          <ButlerDesk
+                rows={ledgerRows}
+                queue={butlerQueue}
+                groups={butlerGroups}
+                totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }}
+                approvalsModel={approvalsModel}
+                approvalsError={approvalsError}
+                approvalBusy={approvalBusy}
+                onToast={onToast}
+                onDecide={(id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note)}
+                onRefreshApprovals={loadApprovals}
+                onReloadLedger={() => setLedgerReload((v) => v + 1)}
+                ledgerReload={ledgerReload}
+                onMarkDelivSeen={() => markDelivSeen()}
+                delivSeen={delivSeen}
+                onOpenConfig={() => setConfigOpen(true)}
+                sessionCopy={sessionCopy === 'copied' ? 'copied' : 'idle'}
+                onCopySession={() => void copySession()}
+              />
+          {/* 配置浮层（owner 2026-12-05 融合布局：配置不再是页签,从管家台 ⚙ 呼出）。 */}
+          {configOpen && (
+            <div className="ib-desk-config" role="dialog" aria-label="配置">
+              <div className="ib-desk-config-inner">
+                <header className="ib-desk-config-head">
+                  <h2>配置</h2>
+                  <button type="button" className="ib-iconbtn" onClick={() => setConfigOpen(false)} aria-label="收起配置">
+                    <Icon name="x" />
+                  </button>
+                </header>
+                <div className="ib-desk-config-body">
+                  <ButlerAuthSettings model={approvalsModel} error={approvalsError} onMode={(action, mode) => void setApprovalMode(action, mode)} />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </>

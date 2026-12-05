@@ -774,18 +774,18 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
    剧本（1.7s 循环）：弯腰到左堆 → 抱起一块（手上砖显形/堆上砖消失）→
    直腰 → 码上右垛（垛顶砖显形/手上砖消失）→ 回卷复位（17px 下复位不可见）。
    上身绕胯弯转,手臂在肩处再补一点伸展;prefers-reduced-motion 静止成弯腰抱砖像。 */
-.ib-butler-live .ib-butler-live-workie { display: inline-flex; align-items: center; gap: 5px; }
-.ib-butler-live .ib-butler-live-workie svg { height: 17px; width: auto; display: block; }
-.ib-butler-live .ib-butler-live-workie .wk-label { font-size: 10.5px; font-weight: 650; color: var(--s-ink); }
-.ib-butler-live .wk-head { fill: var(--s-ink); }
-.ib-butler-live .wk-torso,
-.ib-butler-live .wk-arm,
-.ib-butler-live .wk-leg { fill: none; stroke: var(--s-ink); stroke-width: 2; stroke-linecap: round; }
-.ib-butler-live .wk-hat { fill: var(--s-accent); }
-.ib-butler-live .wk-brick { fill: #d0a83c; }
-.ib-butler-live .wk-brick-dim { fill: color-mix(in oklab, #d0a83c 62%, var(--s-ink) 12%); }
+.ib-butler-live-workie { display: inline-flex; align-items: center; gap: 5px; }
+.ib-butler-live-workie svg { height: 17px; width: auto; display: block; }
+.ib-butler-live-workie .wk-label { font-size: 10.5px; font-weight: 650; color: var(--s-ink, var(--foreground, #33312d)); }
+.ib-butler-live-workie .wk-head { fill: var(--s-ink, var(--foreground, #33312d)); }
+.ib-butler-live-workie .wk-torso,
+.ib-butler-live-workie .wk-arm,
+.ib-butler-live-workie .wk-leg { fill: none; stroke: var(--s-ink, var(--foreground, #33312d)); stroke-width: 2; stroke-linecap: round; }
+.ib-butler-live-workie .wk-hat { fill: var(--s-accent, var(--primary, #3b6ef6)); }
+.ib-butler-live-workie .wk-brick { fill: #d0a83c; }
+.ib-butler-live-workie .wk-brick-dim { fill: color-mix(in oklab, #d0a83c 62%, var(--s-ink) 12%); }
 /* 上身（头/帽/躯干/手+手上砖）绕胯(17,15)弯转：0直立→28%弯到位→55%抱起→78%直腰 */
-.ib-butler-live .wk-body {
+.ib-butler-live-workie .wk-body {
   transform-box: view-box;
   transform-origin: 17px 15px;
   animation: wk-bend 1.7s ease-in-out infinite;
@@ -796,7 +796,7 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
   78%, 100% { transform: rotate(-3deg); }
 }
 /* 手臂绕肩(17,10.6)补伸展：弯腰时多探 26° 去够砖 */
-.ib-butler-live .wk-arm {
+.ib-butler-live-workie .wk-arm {
   transform-box: view-box;
   transform-origin: 17px 10.6px;
   animation: wk-reach 1.7s ease-in-out infinite;
@@ -807,33 +807,212 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
   78%, 100% { transform: rotate(6deg); }
 }
 /* 手上的砖：34% 抓住显形,88% 码完消失 */
-.ib-butler-live .wk-hand-brick { animation: wk-carry 1.7s ease-in-out infinite; }
+.ib-butler-live-workie .wk-hand-brick { animation: wk-carry 1.7s ease-in-out infinite; }
 @keyframes wk-carry {
   0%, 30% { opacity: 0; }
   36%, 82% { opacity: 1; }
   90%, 100% { opacity: 0; }
 }
 /* 左堆被抱走的那块：30% 消失（入手）,循环回卷复位（右垛顶砖带 wk-stack-top,排除） */
-.ib-butler-live .wk-scene .wk-brick:not(.wk-stack-top) { animation: wk-take 1.7s ease-in-out infinite; }
+.ib-butler-live-workie .wk-scene .wk-brick:not(.wk-stack-top) { animation: wk-take 1.7s ease-in-out infinite; }
 @keyframes wk-take {
   0%, 28% { opacity: 1; }
   34%, 100% { opacity: 0; }
 }
 /* 右垛顶上新码的那块：88% 显形（手上砖同时消失）,回卷复位 */
-.ib-butler-live .wk-stack-top { animation: wk-stack-pop 1.7s ease-in-out infinite; }
+.ib-butler-live-workie .wk-stack-top { animation: wk-stack-pop 1.7s ease-in-out infinite; }
 @keyframes wk-stack-pop {
   0%, 84% { opacity: 0; }
   91%, 100% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ib-butler-live .wk-body,
-  .ib-butler-live .wk-arm,
-  .ib-butler-live .wk-hand-brick,
-  .ib-butler-live .wk-scene .wk-brick,
-  .ib-butler-live .wk-stack-top { animation: none; }
-  .ib-butler-live .wk-scene .wk-brick:not(.wk-stack-top) { opacity: 1; }
-  .ib-butler-live .wk-hand-brick,
-  .ib-butler-live .wk-stack-top { opacity: 0; }
-  .ib-butler-live .wk-body { transform: rotate(-62deg); }
-  .ib-butler-live .wk-arm { transform: rotate(26deg); }
+  .ib-butler-live-workie .wk-body,
+  .ib-butler-live-workie .wk-arm,
+  .ib-butler-live-workie .wk-hand-brick,
+  .ib-butler-live-workie .wk-scene .wk-brick,
+  .ib-butler-live-workie .wk-stack-top { animation: none; }
+  .ib-butler-live-workie .wk-scene .wk-brick:not(.wk-stack-top) { opacity: 1; }
+  .ib-butler-live-workie .wk-hand-brick,
+  .ib-butler-live-workie .wk-stack-top { opacity: 0; }
+  .ib-butler-live-workie .wk-body { transform: rotate(-62deg); }
+  .ib-butler-live-workie .wk-arm { transform: rotate(26deg); }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   管家页融合布局（owner 2026-12-05 拍板,变体 B 需求为中心）：
+   左=主人管家对话（常驻）,右=管家台（需求列表 | 聚焦融合视图）。
+   左侧菜单/页签退役;配置=⚙ 浮层;工坊入口按拍板暂撤。
+   视觉底座沿用入乡随俗 Soft 令牌;零件样式由 .ib-butler-live /
+   .ib-butler-approvals 两个既有岛在聚焦容器上继续供着。
+   ═══════════════════════════════════════════════════════════════ */
+.ib-butler-pane { flex-direction: row; }
+/* 左列对话:固定占比,窄屏下限。 */
+.ib-butler-chatcol { flex: 0 0 37%; min-width: 360px; display: flex; flex-direction: column; min-height: 0; padding: 10px 0 10px 10px; }
+.ib-butler-chatcol .ib-butler-chat { flex: 1; min-height: 0; }
+
+/* ── 管家台外壳 ── */
+.ib-butler-desk {
+  --s-card: var(--card, #ffffff);
+  --s-raise: var(--ib-raise, color-mix(in oklch, var(--muted, #f1f0ec) 40%, var(--card, #ffffff)));
+  --s-quiet: var(--muted-foreground, #7d7a73);
+  --s-faint: color-mix(in oklch, var(--muted-foreground, #7d7a73) 55%, transparent);
+  --s-ink: var(--foreground, #33312d);
+  --s-accent: var(--primary, #3b6ef6);
+  --s-shadow: var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground, #33312d) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 24px -12px rgba(58, 54, 44, 0.22));
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 10px 10px 10px 8px;
+  background: var(--s-card);
+  border-radius: 16px;
+  box-shadow: var(--s-shadow);
+  overflow: hidden;
+}
+
+/* 头:标题 + 三数胶囊 + 工具 */
+.ib-desk-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid color-mix(in oklch, var(--foreground, #33312d) 7%, transparent); flex: none; }
+.ib-desk-head h2 { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--s-ink); }
+.ib-desk-tri { display: flex; gap: 6px; }
+.ib-desk-tri .chip { display: inline-flex; gap: 5px; align-items: center; font-size: 11px; font-weight: 600; color: var(--s-quiet); background: var(--s-raise); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.ib-desk-tri .chip b { font-variant-numeric: tabular-nums; color: var(--s-ink); }
+.ib-desk-tri .chip.deep b { color: var(--s-accent); }
+.ib-desk-tools { margin-left: auto; display: flex; gap: 6px; }
+.ib-desk-tool { width: 28px; height: 28px; border: 0; border-radius: 9px; background: var(--s-raise); color: var(--s-quiet); cursor: pointer; display: grid; place-items: center; transition: color 140ms ease, background 140ms ease; }
+.ib-desk-tool:hover { color: var(--s-ink); }
+
+/* 体:需求列表 | 聚焦 */
+.ib-desk-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); }
+
+/* 需求列表 */
+.ib-desk-list { border-right: 1px solid color-mix(in oklch, var(--foreground, #33312d) 7%, transparent); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ib-desk-list-h { font-size: 10.5px; font-weight: 650; color: var(--s-faint); letter-spacing: 0.3px; margin: 8px 2px 2px; }
+.ib-desk-item { border: 0; background: var(--s-raise); border-radius: 12px; padding: 10px 12px; text-align: left; font-family: inherit; cursor: pointer; transition: background 140ms ease, box-shadow 140ms ease; }
+.ib-desk-item:hover { background: color-mix(in oklch, var(--muted, #f1f0ec) 30%, transparent); }
+.ib-desk-item.on { background: var(--s-card); box-shadow: var(--s-shadow); }
+.ib-desk-item .t { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.ib-desk-item .t b { font-size: 12.5px; font-weight: 600; color: var(--s-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ib-desk-item .t .stage { margin-left: auto; flex: none; font-size: 10px; color: var(--s-faint); white-space: nowrap; }
+.ib-desk-item .badges { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+.vb-badge { font-size: 9.5px; font-weight: 600; border-radius: 999px; padding: 1px 7px; background: var(--s-card); color: var(--s-quiet); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--foreground, #33312d) 8%, transparent); white-space: nowrap; }
+.vb-badge.hot { background: color-mix(in oklch, var(--primary, #3b6ef6) 10%, var(--card, #ffffff)); color: var(--primary, #3b6ef6); box-shadow: none; }
+.vb-badge.work { background: none; box-shadow: none; padding: 0; display: inline-flex; }
+.ib-desk-item.done { opacity: 0.72; }
+.ib-desk-item.done.on { opacity: 1; }
+
+/* 全局待批（无需求归属:登记项目等） */
+.ib-desk-gpending { background: color-mix(in oklch, var(--primary, #3b6ef6) 8%, var(--card, #ffffff)); border-radius: 12px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px; }
+.ib-desk-gpending > b { font-size: 11px; font-weight: 650; color: var(--s-ink); }
+.ib-desk-gpending-row { font-size: 10.5px; color: var(--s-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ib-desk-gpending-row i { font-style: normal; color: var(--s-accent); font-weight: 600; margin-right: 4px; }
+
+/* 聚焦列 */
+.ib-desk-focus { overflow-y: auto; padding: 12px 14px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ib-desk-fhead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ib-desk-fhead h3 { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.ib-desk-fhead .stage { font-size: 11px; color: var(--s-quiet); }
+.ib-desk-fhead .facts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.ib-desk-fhead .fact { font-size: 10.5px; color: var(--s-faint); white-space: nowrap; }
+.ib-desk-fhead .fact-live { display: inline-flex; }
+
+.ib-desk-sec { display: flex; flex-direction: column; gap: 7px; }
+.ib-desk-sec-h { display: flex; align-items: baseline; gap: 8px; }
+.ib-desk-sec-h b { font-size: 12.5px; font-weight: 650; color: var(--s-ink); }
+.ib-desk-sec-h span { font-size: 10.5px; color: var(--s-faint); }
+
+/* 配置浮层 */
+.ib-desk-config { position: absolute; inset: 0; z-index: 30; display: flex; align-items: stretch; justify-content: flex-end; background: color-mix(in oklch, oklch(0.22 0.02 260) 32%, transparent); animation: ib-desk-config-in 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes ib-desk-config-in { from { opacity: 0; } to { opacity: 1; } }
+.ib-desk-config-inner { width: min(420px, 92%); background: var(--card, #fff); border-radius: 16px 0 0 16px; box-shadow: 0 24px 60px -20px rgba(30, 28, 24, 0.35); display: flex; flex-direction: column; overflow: hidden; }
+.ib-desk-config-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px 18px; border-bottom: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent); }
+.ib-desk-config-head h2 { font-size: 14px; font-weight: 650; }
+.ib-desk-config-body { flex: 1; overflow-y: auto; padding: 4px 14px 16px; }
+
+/* 窄屏:对话上、管家台下（保留全部能力,只是叠放）。 */
+@media (max-width: 900px) {
+  .ib-butler-pane { flex-direction: column; overflow-y: auto; }
+  .ib-butler-chatcol { flex: none; min-height: 46vh; min-width: 0; padding: 10px 10px 0; }
+  .ib-butler-desk { flex: none; min-height: 52vh; margin: 10px; }
+  .ib-desk-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .ib-desk-list { border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent); max-height: 200px; }
+}
+
+/* ── 管家台四区块（owner 2026-12-05「右侧分区」）:行动区（需要你+未闭环+事件组）/
+   台账 | 行为轨迹双栏 / 会话预留。区块=抬升面卡,区头小签,各滚各的。 */
+.ib-desk-zone {
+  background: var(--s-raise, color-mix(in oklch, var(--muted, #f1f0ec) 40%, var(--card, #ffffff)));
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ib-desk-zone-h { display: flex; align-items: baseline; gap: 8px; }
+.ib-desk-zone-h b { font-size: 12.5px; font-weight: 650; color: var(--s-ink, var(--foreground, #33312d)); }
+.ib-desk-zone-h span { font-size: 10.5px; color: var(--s-faint, color-mix(in oklch, var(--muted-foreground, #7d7a73) 55%, transparent)); }
+.ib-desk-zone-empty { font-size: 11.5px; color: var(--s-faint, color-mix(in oklch, var(--muted-foreground, #7d7a73) 55%, transparent)); padding: 4px 2px; }
+.ib-desk-zones-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+/* 区内滚动:双栏各自 bounded,整列不被台账/轨迹无限拉长。 */
+.ib-desk-zone-scroll { max-height: 420px; overflow-y: auto; min-width: 0; border-radius: 10px; }
+.ib-desk-zone-scroll .ib-butler-trc { margin-top: 0; }
+/* 会话预留区:轻到只剩一条线。 */
+.ib-desk-zone-reserved { opacity: 0.55; padding: 10px 12px; }
+@media (max-width: 1200px) {
+  .ib-desk-zones-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 全局待批条 = 审批页入口（owner 2026-12-05「顶部全局待批可点击」）:按钮化,选中态高亮。 */
+button.ib-desk-gpending {
+  border: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: color-mix(in oklch, var(--primary, #3b6ef6) 8%, var(--card, #ffffff));
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+button.ib-desk-gpending:hover { background: color-mix(in oklch, var(--primary, #3b6ef6) 13%, var(--card, #ffffff)); }
+button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6ef6) 16%, var(--card, #ffffff)); box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--primary, #3b6ef6) 35%, transparent); }
+.ib-desk-gpending > b { font-size: 11px; font-weight: 650; color: var(--s-ink, var(--foreground, #33312d)); }
+/* 审批页嵌进管家台:批阅台组件原样,只补容器留白。 */
+.ib-desk-focus .ib-butler-approvals { padding: 2px 2px 6px; }
+
+/* 会话面板收进会话卡片自己的右侧（owner 2026-12-05「放在 ib-desk-zone 中的右侧」）：
+   区卡片内部分左右——左会话行,右会话面板,不出区块。 */
+.ib-desk-zone-sess { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2.1fr); gap: 10px; align-items: stretch; }
+.ib-desk-zone-sess-rows { min-width: 0; }
+.ib-desk-zone-sess-pane {
+  min-width: 0;
+  height: clamp(420px, 56vh, 620px);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--card, #ffffff);
+  box-shadow: var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground) 6%, transparent), 0 8px 24px -12px rgba(58, 54, 44, 0.22));
+}
+.ib-desk-zone-sess-pane .ib-pane { height: 100%; }
+@media (max-width: 1100px) {
+  .ib-desk-zone-sess { grid-template-columns: minmax(0, 1fr); }
+  .ib-desk-zone-sess-pane { height: clamp(360px, 50vh, 560px); }
+}
+
+/* 管家台不显滚动条（owner 2026-12-05「管家台的右侧不能出现滚动条了」）：
+   滚动能力保留（滚轮/触摸板/键盘照滚）,滚动条本身一律不渲染——右侧整列、
+   台账/轨迹区滚、会话面板（ThreadPane 自滚）统一收口。 */
+.ib-butler-desk { scrollbar-width: none; }
+.ib-butler-desk * { scrollbar-width: none; }
+.ib-butler-desk::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.ib-butler-desk *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* 管家台不显滚动条（owner 2026-12-05「管家台的右侧不能出现滚动条了」）：
+   滚动能力保留（滚轮/触摸板/键盘照滚）,滚动条本身一律不渲染——右侧整列、
+   台账/轨迹区滚、会话面板（ThreadPane 自滚）统一收口。 */
+.ib-butler-desk { scrollbar-width: none; }
+.ib-butler-desk * { scrollbar-width: none; }
+.ib-butler-desk::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.ib-butler-desk *::-webkit-scrollbar { display: none; width: 0; height: 0; }

@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>管家页融合 · 三变体原型（A 需要你置顶 / B 需求为中心 / C 上下分区）</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   管家页融合重设计（owner 2026-12-05「左侧菜单消失,左=主人管家对话,
+   右=实况+审批+台账融合模块;组件开发仍按模块划分方便维护」）。
+   三变体只差右栏的融合方式：
+     A 需要你置顶——右栏一条「现在时」流:三数→待批区→值班单→事件组→
+       未闭环→轨迹;台账=需求行钻取(slide-over);配置/工坊=右上角图标
+     B 需求为中心——右栏内部再分两列:需求列(带徽) | 选中需求的融合聚焦
+       (台账+其待批+其事件组);全局快批条在顶;轨迹贴底
+     C 上下分区——最保守:上段审批(批阅台微缩,可折叠) 下段实况;台账钻取
+   视觉底座 = 入乡随俗 Soft（--s-* 同实况/审批岛）。左列对话三变体共享。
+   ═══════════════════════════════════════════════════════════════ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  --card: #ffffff;
+  --raise: #efeee9;
+  --hover: rgba(239, 238, 233, 0.6);
+  --lit: color-mix(in oklch, #3b6ef6 9%, #ffffff);
+  --ink: #33312d;
+  --quiet: #7d7a73;
+  --faint: #a8a49b;
+  --accent: #3b6ef6;
+  --ok: #27a644;
+  --warn-ink: #8a4a10;
+  --warn-bg: color-mix(in oklab, #b45309 10%, #ffffff);
+  --line: rgba(51, 49, 45, 0.07);
+  --shadow: 0 0 0 1px rgba(51,49,45,0.055), inset 0 1px 0 rgba(255,255,255,0.9), 0 8px 22px -12px rgba(58,54,44,0.22);
+  --shadow-hover: 0 0 0 1px rgba(51,49,45,0.08), 0 14px 32px -12px rgba(58,54,44,0.26);
+  --mono: ui-monospace, 'SF Mono', Consolas, monospace;
+  --ground: #f6f5f2;
+  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: var(--ink);
+  background: radial-gradient(110% 64% at 50% -10%, rgba(59,110,246,0.05), transparent 62%), var(--ground);
+}
+
+/* ── 原型顶栏（非交付物） ── */
+.proto-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 40;
+  display: flex; gap: 8px; align-items: center; justify-content: center;
+  padding: 9px 16px;
+  background: rgba(255,255,255,0.9); backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+  font-size: 12px; color: #6f6c66;
+}
+.proto-bar button {
+  font: 600 12px/1 inherit; font-family: inherit;
+  padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.12);
+  background: #fff; color: #444; cursor: pointer; transition: all 140ms ease;
+}
+.proto-bar button[aria-pressed="true"] { background: #1b1b1a; color: #fff; border-color: #1b1b1a; }
+.proto-bar .hint { margin-left: 8px; }
+
+/* ═════════ 舞台：全屏管家页（左对话 38% + 右融合 62%） ═════════ */
+.stage { display: flex; height: 100vh; padding-top: 34px; gap: 8px; padding-left: 8px; padding-right: 8px; padding-bottom: 8px; }
+
+/* ── 左：主人 ↔ 管家 对话（三变体共享,现 chat 组件直接搬） ── */
+.chat-col {
+  flex: 0 0 37%; min-width: 340px;
+  display: flex; flex-direction: column;
+  background: var(--card); border-radius: 16px; box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.chat-head .who { width: 26px; height: 26px; border-radius: 8px; background: var(--lit); display: grid; place-items: center; font-size: 13px; color: var(--accent); }
+.chat-head b { font-size: 13.5px; font-weight: 650; }
+.chat-head span { font-size: 11px; color: var(--faint); }
+.chat-body { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 86%; padding: 9px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.6; }
+.msg.person { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+.msg.butler { align-self: flex-start; background: var(--raise); color: var(--ink); border-bottom-left-radius: 4px; }
+.msg .ref { display: block; margin-top: 6px; font-size: 11px; padding: 6px 9px; border-radius: 8px; background: rgba(255,255,255,0.75); color: var(--quiet); border: 1px solid var(--line); }
+.chat-foot { padding: 10px 14px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.chat-foot input { flex: 1; border: 1px solid var(--line); background: var(--raise); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 12.5px; color: var(--ink); }
+.chat-foot button { font: 600 12px/1 inherit; font-family: inherit; border: 0; background: var(--accent); color: #fff; border-radius: 10px; padding: 0 16px; cursor: pointer; }
+
+/* ── 右：融合面板骨架（三变体共享外壳） ── */
+.fuse { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.fuse-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.fuse-head h2 { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.tri { display: flex; gap: 6px; }
+.tri .chip { display: inline-flex; gap: 5px; align-items: center; font-size: 11px; font-weight: 600; color: var(--quiet); background: var(--raise); border-radius: 999px; padding: 3px 10px; }
+.tri .chip b { font-family: var(--mono); color: var(--ink); }
+.tri .chip.deep b { color: var(--accent); }
+.fuse-tools { margin-left: auto; display: flex; gap: 6px; }
+.fuse-tools button { width: 28px; height: 28px; border: 0; border-radius: 9px; background: var(--raise); color: var(--quiet); cursor: pointer; font-size: 13px; }
+.fuse-tools button:hover { color: var(--ink); }
+.fuse-body { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* 共用件 */
+.sect-h { display: flex; align-items: baseline; gap: 8px; margin: 14px 2px 7px; }
+.sect-h:first-child { margin-top: 2px; }
+.sect-h b { font-size: 12.5px; font-weight: 650; }
+.sect-h span { font-size: 10.5px; color: var(--faint); }
+.kind { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--quiet); background: var(--raise); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.kind.deep { color: var(--accent); background: var(--lit); }
+.kind::before { content: ''; width: 5px; height: 5px; border-radius: 99px; background: currentColor; opacity: 0.7; }
+.notebox { width: 100%; border: 1px solid var(--line); background: var(--raise); border-radius: 8px; font: 400 12px/1.5 inherit; font-family: inherit; color: var(--ink); padding: 7px 10px; }
+.vbtn { font: 600 12px/1 inherit; font-family: inherit; border-radius: 10px; padding: 8px 13px; cursor: pointer; border: 0; }
+.vbtn.primary { background: var(--accent); color: #fff; }
+.vbtn.retreat { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.vbtn.ghost { background: none; color: var(--quiet); }
+.mini { font: 600 10.5px/1 inherit; font-family: inherit; border-radius: 999px; padding: 5px 12px; cursor: pointer; border: 0; }
+.mini.approve { background: var(--lit); color: var(--accent); }
+.mini.deny { background: var(--raise); color: var(--quiet); }
+.quick-row { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 10px; box-shadow: var(--shadow); padding: 8px 12px; }
+.quick-row .q-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.quick-row .q-main b { font-size: 12.5px; font-weight: 600; }
+.quick-row .q-main span { font-size: 11px; color: var(--quiet); }
+.quick-row .q-age { font-size: 10px; color: var(--faint); font-family: var(--mono); }
+.req-row { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); padding: 11px 14px; cursor: pointer; transition: transform 140ms ease, box-shadow 140ms ease; }
+.req-row:hover { transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+.req-row .dot { flex: none; width: 8px; height: 8px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 18%, transparent); }
+.req-row.idle .dot { background: color-mix(in oklch, var(--quiet) 42%, transparent); box-shadow: inset 0 0 0 2px var(--card); }
+.req-row .main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.req-row .main b { font-size: 13.5px; font-weight: 650; }
+.req-row .main .stage { font-size: 11px; color: var(--quiet); }
+.tag { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--raise); color: var(--quiet); }
+.tag.fresh { background: color-mix(in oklab, #27a644 12%, #fff); color: #17703a; }
+.tag.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.req-row .right { display: flex; gap: 8px; align-items: center; font-size: 10.5px; color: var(--quiet); }
+.req-row .right .pill { background: var(--lit); color: var(--accent); border-radius: 999px; padding: 1px 8px; font-weight: 600; font-size: 10.5px; }
+.workie { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 650; }
+.workie svg { height: 16px; width: auto; }
+.grp { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); }
+.grp-hd { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 10px 12px 4px; }
+.grp-ev { display: flex; gap: 6px; align-items: baseline; font-size: 11px; color: var(--quiet); padding: 2px 12px 4px; }
+.grp-ev i { font-style: normal; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.hist-row { display: flex; gap: 8px; align-items: baseline; padding: 6px 4px; font-size: 11.5px; border-bottom: 1px solid var(--line); }
+.hist-row:last-child { border-bottom: 0; }
+.hist-row .h-title { flex: 1; color: var(--ink); }
+.hist-row .h-status { font-size: 10px; font-weight: 600; }
+.hist-row .h-status.ok { color: var(--ok); }
+.hist-row .h-status.back { color: var(--warn-ink); }
+.hist-row .h-time { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.trc-row { display: flex; gap: 8px; align-items: center; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.trc-tag { flex: none; width: 84px; display: inline-flex; gap: 4px; align-items: center; }
+.trc-type { font-size: 9.5px; padding: 1px 8px; border-radius: 999px; background: var(--raise); color: var(--quiet); white-space: nowrap; }
+.trc-sub { font-size: 9px; color: var(--faint); white-space: nowrap; }
+.trc-sum { flex: 1; font-size: 11.5px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trc-out { font-size: 9.5px; padding: 1px 8px; border-radius: 999px; background: color-mix(in oklab, #27a644 10%, #fff); color: #17703a; white-space: nowrap; }
+.trc-when { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+
+/* ═════════ 变体 A · 需要你置顶：一条「现在时」流 ═════════ */
+.va-body { padding: 4px 14px 16px; }
+.va-pending { background: var(--lit); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.va-pending .vp-hd { display: flex; gap: 8px; align-items: baseline; }
+.va-pending .vp-hd b { font-size: 13px; font-weight: 650; color: var(--ink); }
+.va-pending .vp-hd span { font-size: 11px; color: var(--accent); }
+.va-card { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.va-card .vc-top { display: flex; gap: 8px; align-items: center; }
+.va-card .vc-top .t { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.va-card h4 { font-size: 14px; font-weight: 650; }
+.va-card .vc-sum { font-size: 12px; color: var(--quiet); }
+.va-card .vc-mat { border: 1px solid var(--line); border-radius: 10px; height: 130px; display: grid; place-items: center; background: repeating-conic-gradient(rgba(0,0,0,0.018) 0% 25%, transparent 0% 50%) 0 0 / 16px 16px; color: var(--faint); font-size: 11px; }
+.va-card .vc-acts { display: flex; gap: 7px; align-items: center; }
+.ledger-overlay { position: absolute; inset: 0; background: var(--card); border-radius: 16px; padding: 18px; overflow-y: auto; box-shadow: var(--shadow); display: none; z-index: 5; }
+.ledger-overlay.open { display: block; }
+
+/* ═════════ 变体 B · 需求为中心：需求列 | 聚焦 ═════════ */
+.vb-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 268px 1fr; }
+.vb-list { border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+.vb-item { background: var(--raise); border-radius: 12px; padding: 10px 12px; cursor: pointer; transition: background 140ms ease, box-shadow 140ms ease; }
+.vb-item:hover { background: var(--hover); }
+.vb-item.on { background: var(--card); box-shadow: var(--shadow); }
+.vb-item .t { display: flex; gap: 6px; align-items: baseline; }
+.vb-item .t b { font-size: 12.5px; font-weight: 600; }
+.vb-item .t span { margin-left: auto; font-size: 10px; color: var(--faint); font-family: var(--mono); }
+.vb-item .badges { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+.vb-badge { font-size: 9.5px; font-weight: 600; border-radius: 999px; padding: 1px 7px; background: var(--card); color: var(--quiet); box-shadow: inset 0 0 0 1px var(--line); }
+.vb-badge.hot { background: var(--lit); color: var(--accent); box-shadow: none; }
+.vb-focus { overflow-y: auto; padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.vb-focus h3 { font-size: 15px; font-weight: 650; }
+.vb-sec { background: var(--raise); border-radius: 12px; padding: 10px 12px; }
+.vb-sec .s-h { font-size: 11px; font-weight: 650; color: var(--quiet); margin-bottom: 6px; display: flex; gap: 6px; align-items: baseline; }
+.vb-sec .s-h .more { margin-left: auto; font-weight: 500; color: var(--accent); font-size: 10.5px; cursor: pointer; }
+
+/* ═════════ 变体 C · 上下分区：审批上,实况下 ═════════ */
+.vc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.vc-top { border-bottom: 1px solid var(--line); padding: 12px 14px; }
+.vc-fold { display: flex; gap: 8px; align-items: baseline; margin-bottom: 8px; cursor: pointer; }
+.vc-fold b { font-size: 12.5px; font-weight: 650; }
+.vc-fold .n { font-size: 11px; color: var(--accent); font-weight: 600; }
+.vc-fold .caret { margin-left: auto; color: var(--faint); }
+.vc-desk { display: grid; grid-template-columns: 170px 1fr; gap: 8px; }
+.vc-rail { display: flex; flex-direction: column; gap: 5px; }
+.vc-rail .it { background: var(--raise); border-radius: 10px; padding: 8px 10px; font-size: 11px; }
+.vc-rail .it.on { background: var(--card); box-shadow: var(--shadow); }
+.vc-rail .it b { display: block; font-size: 11.5px; font-weight: 600; margin-top: 2px; }
+.vc-main { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 12px; }
+.vc-live { flex: 1; overflow-y: auto; padding: 4px 14px 16px; }
+
+body[data-variant="a"] .vb-only, body[data-variant="a"] .vc-only { display: none; }
+body[data-variant="b"] .va-only, body[data-variant="b"] .vc-only { display: none; }
+body[data-variant="c"] .va-only, body[data-variant="c"] .vb-only { display: none; }
+body[data-variant="b"] .fuse-body { overflow: hidden; }
+body[data-variant="c"] .fuse-body { overflow: hidden; }
+</style>
+</head>
+<body data-variant="a">
+
+<div class="proto-bar">
+  <button data-v="a" aria-pressed="true">A · 需要你置顶</button>
+  <button data-v="b" aria-pressed="false">B · 需求为中心</button>
+  <button data-v="c" aria-pressed="false">C · 上下分区</button>
+  <span class="hint">按 1 / 2 / 3 切换；A 里点需求行演示台账钻取</span>
+</div>
+
+<div class="stage">
+
+  <!-- ═══ 左：主人 ↔ 管家 对话（三变体共享,真实组件 = 现 chat 原样搬） ═══ -->
+  <div class="chat-col">
+    <div class="chat-head">
+      <span class="who">🦉</span>
+      <b>管家</b>
+      <span>五感在线 · 事件组驱动</span>
+    </div>
+    <div class="chat-body">
+      <div class="msg person">给 owl-pet 也做个独角兽灵宠,风格和 owl-v8 同体,要 SMIL 动效</div>
+      <div class="msg butler">收到。我先立卡——按 owl-v8 的设计规范同体,SMIL 走 4.6s 无限循环,出三个候选给您选。
+        <span class="ref">建需求卡《为 owl-pet 设计独角兽形象》→ 已送审批</span>
+      </div>
+      <div class="msg person">三个候选里 v3 歪头好奇的最有灵气,v1 v2 退回</div>
+      <div class="msg butler">裁决收到:v3 中选,v1/v2 落选。会话按「迪士尼萌化」方向出 v4。
+        <span class="ref">R1 · R2 已登记 · 会话开工</span>
+      </div>
+      <div class="msg butler">【对主人说】v4 迪士尼萌化稿出好了,挂在审批里等您;改前→改后对比图一并附上。</div>
+    </div>
+    <div class="chat-foot">
+      <input placeholder="和管家说话…">
+      <button>发送</button>
+    </div>
+  </div>
+
+  <!-- ═══ 右：融合面板（外壳共享;内部按变体切换） ═══ -->
+  <div class="fuse">
+    <div class="fuse-head">
+      <h2>管家台</h2>
+      <div class="tri">
+        <span class="chip deep">需要你 <b>1</b></span>
+        <span class="chip">在跑 <b>1</b></span>
+        <span class="chip">待批 <b>1</b></span>
+      </div>
+      <div class="fuse-tools">
+        <button title="工坊">◧</button>
+        <button title="配置">⚙</button>
+      </div>
+    </div>
+
+    <!-- ── 变体 A · 需要你置顶:一条现在时流 ── -->
+    <div class="fuse-body va-body va-only" style="position:relative">
+      <div class="va-pending">
+        <div class="vp-hd"><b>需要你</b><span>1 件深批 · 2 件快批</span></div>
+        <div class="va-card">
+          <div class="vc-top"><span class="kind deep">送审</span><span class="t">14:47 · 等了 4.2h</span></div>
+          <h4>泾县旅游海报</h4>
+          <div class="vc-sum">巨图 v1 第二轮送审（R1 宣纸底色已返工）· 批准即收敛标记完成</div>
+          <div class="vc-mat">泾县旅游长图海报.png · 1500×23650（点击展开画布）</div>
+          <div class="vc-acts">
+            <button class="vbtn primary">批准 · 收敛完成</button>
+            <button class="vbtn retreat">退回 → R2</button>
+            <button class="vbtn ghost">逐条批注 ↗</button>
+          </div>
+        </div>
+        <div class="quick-row"><span class="kind">停止会话</span><span class="q-main"><b>探针收件箱</b><span>闲置 46 分钟</span></span><span class="q-age">11:03</span><button class="mini approve">批准</button><button class="mini deny">拒绝</button></div>
+        <div class="quick-row"><span class="kind">登记项目</span><span class="q-main"><b>owl-pet 桌面宠物</b><span>电话簿新户口</span></span><span class="q-age">10:12</span><button class="mini approve">批准</button><button class="mini deny">拒绝</button></div>
+      </div>
+
+      <div class="sect-h"><b>进行中</b><span>值班单 · 点行进台账</span></div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div class="req-row" onclick="document.querySelector('.ledger-overlay').classList.add('open')">
+          <span class="dot"></span>
+          <span class="main"><b>独角兽形象</b><span class="stage">开发</span><span class="tag warn">R3·变更中</span></span>
+          <span class="right"><span class="workie"><svg viewBox="0 0 38 22"><g fill="none" stroke="#33312d" stroke-width="2" stroke-linecap="round"><path d="M17 15 L13.6 20.6"/><path d="M17 15 L20.4 20.6"/></g><g><path d="M17 9 L17 15" stroke="#33312d" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="6.6" r="2.9" fill="#33312d"/></g></svg>干活中</span><span class="pill">待批 1</span></span>
+        </div>
+        <div class="req-row idle">
+          <span class="dot"></span>
+          <span class="main"><b>探针收件箱</b><span class="stage">开发</span></span>
+          <span class="right"><span>闲置 03:12</span><span>管家推进</span></span>
+        </div>
+      </div>
+
+      <div class="sect-h"><b>事件组</b><span>管家还不知道什么</span></div>
+      <div class="grp">
+        <div class="grp-hd"><span class="kind deep">处理中</span><b style="font-size:12.5px">泾县旅游海报</b><span style="margin-left:auto;font-size:10.5px;color:var(--faint);font-family:var(--mono)">3 条</span></div>
+        <div class="grp-ev"><i>14:52</i><span>会话汇报:v1 生成完毕</span><span class="kind">会话</span></div>
+        <div class="grp-ev"><i>14:55</i><span>主人裁决:退回改图</span><span class="kind">主人</span></div>
+      </div>
+
+      <div class="sect-h"><b>未闭环</b><span>还欠什么</span></div>
+      <div class="quick-row"><span class="kind">待批</span><span class="q-main"><b>泾县海报 v1</b><span>→ 批准后收敛标记完成</span></span><span class="q-age">12:47</span></div>
+
+      <div class="sect-h"><b>行为轨迹</b><span>最近 50 条 · 管家干过什么</span></div>
+      <div class="trc-row"><span class="trc-tag"><span class="trc-type">动作</span><span class="trc-sub">推阶段</span></span><span class="trc-sum">阶段推进:《独角兽形象》→ 已完成</span><span class="trc-out">成功</span><span class="trc-when">15:01</span></div>
+      <div class="trc-row"><span class="trc-tag"><span class="trc-type">组处理</span></span><span class="trc-sum">处理了事件组「独角兽形象」（4 条）</span><span class="trc-out">已消费</span><span class="trc-when">14:58</span></div>
+      <div class="trc-row"><span class="trc-tag"><span class="trc-type">开口</span></span><span class="trc-sum">【对主人说】v4 萌化稿出好了,挂审批等您</span><span class="trc-out">已开口</span><span class="trc-when">14:40</span></div>
+
+      <!-- 台账钻取 slide-over（A 的台账形态:不再是 tab） -->
+      <div class="ledger-overlay" onclick="this.classList.remove('open')">
+        <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px"><b style="font-size:14px">独角兽形象 · 台账</b><span style="font-size:11px;color:var(--faint)">点空白处返回</span></div>
+        <div class="hist-row"><span class="h-title">v4 迪士尼萌化稿交付,等裁决</span><span class="h-status ok">交付</span><span class="h-time">14:36</span></div>
+        <div class="hist-row"><span class="h-title">R2 团子坐姿柳叶鬃 退回</span><span class="h-status back">退回</span><span class="h-time">11:56</span></div>
+        <div class="hist-row"><span class="h-title">R1 云朵鬃站姿 退回</span><span class="h-status back">退回</span><span class="h-time">11:56</span></div>
+        <div class="hist-row"><span class="h-title">v1/v2/v3 三候选交付</span><span class="h-status ok">交付</span><span class="h-time">11:50</span></div>
+        <div class="hist-row"><span class="h-title">建卡 · 开工</span><span class="h-status ok">批准</span><span class="h-time">11:38</span></div>
+      </div>
+    </div>
+
+    <!-- ── 变体 B · 需求为中心:需求列 | 聚焦 ── -->
+    <div class="fuse-body vb-body vb-only">
+      <div class="vb-list">
+        <div class="vb-item on"><div class="t"><b>独角兽形象</b><span>开发</span></div><div class="badges"><span class="vb-badge hot">待批 1</span><span class="vb-badge hot">事件 2</span><span class="vb-badge">R3·变更中</span></div></div>
+        <div class="vb-item"><div class="t"><b>泾县旅游海报</b><span>交付</span></div><div class="badges"><span class="vb-badge">新交付物</span><span class="vb-badge">待批 1</span></div></div>
+        <div class="vb-item"><div class="t"><b>探针收件箱</b><span>开发</span></div><div class="badges"><span class="vb-badge">闲置 03:12</span></div></div>
+        <div class="vb-item"><div class="t"><b>web-design-engineer 调研</b><span>已完成</span></div><div class="badges"><span class="vb-badge">待您归档</span></div></div>
+      </div>
+      <div class="vb-focus">
+        <h3>独角兽形象 <span style="font-size:11px;color:var(--quiet);font-weight:400">开发 · R3 变更中 · 会话干活中</span></h3>
+        <div class="vb-sec">
+          <div class="s-h">需要你 <span class="more">全部 ›</span></div>
+          <div class="quick-row" style="box-shadow:none;background:var(--card)"><span class="kind deep">送审</span><span class="q-main"><b>v4 迪士尼萌化稿</b><span>批准即收敛标记完成</span></span><button class="mini approve">批准</button><button class="mini deny">退回</button></div>
+        </div>
+        <div class="vb-sec">
+          <div class="s-h">台账（最新五条）<span class="more">展开全账 ›</span></div>
+          <div class="hist-row"><span class="h-title">v4 萌化稿交付,等裁决</span><span class="h-status ok">交付</span><span class="h-time">14:36</span></div>
+          <div class="hist-row"><span class="h-title">R2 退回 · R1 退回</span><span class="h-status back">退回</span><span class="h-time">11:56</span></div>
+          <div class="hist-row"><span class="h-title">三候选 v1/v2/v3 交付</span><span class="h-status ok">交付</span><span class="h-time">11:50</span></div>
+        </div>
+        <div class="vb-sec">
+          <div class="s-h">事件组（2 条未消费）<span class="more"> ›</span></div>
+          <div class="grp-ev"><i>14:52</i><span>会话汇报:v1 生成完毕</span><span class="kind">会话</span></div>
+          <div class="grp-ev"><i>14:55</i><span>主人裁决:退回改图</span><span class="kind">主人</span></div>
+        </div>
+        <div class="vb-sec">
+          <div class="s-h">行为轨迹 <span class="more">全部 ›</span></div>
+          <div class="trc-row"><span class="trc-tag"><span class="trc-type">动作</span><span class="trc-sub">推阶段</span></span><span class="trc-sum">阶段推进:《独角兽形象》→ 已完成</span><span class="trc-out">成功</span><span class="trc-when">15:01</span></div>
+          <div class="trc-row"><span class="trc-tag"><span class="trc-type">组处理</span></span><span class="trc-sum">处理了事件组「独角兽形象」（4 条）</span><span class="trc-out">已消费</span><span class="trc-when">14:58</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 变体 C · 上下分区:审批上,实况下 ── -->
+    <div class="fuse-body vc-body vc-only">
+      <div class="vc-top">
+        <div class="vc-fold"><b>需要你</b><span class="n">1 深批 · 2 快批</span><span class="caret">收起 ▾</span></div>
+        <div class="vc-desk">
+          <div class="vc-rail">
+            <div class="it on">送审<span><b>泾县海报 v1</b></span></div>
+            <div class="it">停会话<span><b>探针收件箱</b></span></div>
+            <div class="it">登记项目<span><b>owl-pet</b></span></div>
+          </div>
+          <div class="vc-main">
+            <div class="vc-top" style="padding:0 0 8px"><span class="kind deep">送审</span><span class="t" style="margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--faint)">14:47</span></div>
+            <h4 style="font-size:14px;font-weight:650">泾县旅游海报 · 巨图 v1（第二轮）</h4>
+            <div style="font-size:12px;color:var(--quiet);margin:4px 0 8px">批准即收敛标记完成;退回记 R2 返工</div>
+            <div style="display:flex;gap:7px"><button class="vbtn primary">批准 · 收敛完成</button><button class="vbtn retreat">退回 → R2</button><button class="vbtn ghost">逐条批注 ↗</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="vc-live">
+        <div class="sect-h" style="margin-top:2px"><b>进行中</b><span>值班单</span></div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+          <div class="req-row"><span class="dot"></span><span class="main"><b>独角兽形象</b><span class="stage">开发</span><span class="tag warn">R3·变更中</span></span><span class="right"><span>干活中</span><span class="pill">待批 1</span></span></div>
+          <div class="req-row idle"><span class="dot"></span><span class="main"><b>探针收件箱</b><span class="stage">开发</span></span><span class="right"><span>闲置 03:12</span><span>管家推进</span></span></div>
+        </div>
+        <div class="sect-h"><b>事件组</b></div>
+        <div class="grp" style="margin-bottom:10px">
+          <div class="grp-hd"><span class="kind deep">处理中</span><b style="font-size:12.5px">泾县旅游海报</b><span style="margin-left:auto;font-size:10.5px;color:var(--faint);font-family:var(--mono)">3 条</span></div>
+          <div class="grp-ev"><i>14:52</i><span>会话汇报:v1 生成完毕</span><span class="kind">会话</span></div>
+        </div>
+        <div class="sect-h"><b>行为轨迹</b><span>最近 50 条</span></div>
+        <div class="trc-row"><span class="trc-tag"><span class="trc-type">动作</span><span class="trc-sub">推阶段</span></span><span class="trc-sum">阶段推进:《独角兽形象》→ 已完成</span><span class="trc-out">成功</span><span class="trc-when">15:01</span></div>
+        <div class="trc-row"><span class="trc-tag"><span class="trc-type">开口</span></span><span class="trc-sum">【对主人说】v4 萌化稿出好了</span><span class="trc-out">已开口</span><span class="trc-when">14:40</span></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  const bar = document.querySelector('.proto-bar');
+  const setVariant = (v) => {
+    document.body.dataset.variant = v;
+    for (const b of bar.querySelectorAll('button[data-v]')) b.setAttribute('aria-pressed', String(b.dataset.v === v));
+  };
+  bar.addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) setVariant(b.dataset.v); });
+  addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea')) return;
+    if (e.key === '1') setVariant('a');
+    if (e.key === '2') setVariant('b');
+    if (e.key === '3') setVariant('c');
+  });
+</script>
+</body>
+</html>

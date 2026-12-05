@@ -129,7 +129,7 @@ const GROUP_LEVEL_LABEL: Record<string, string> = { act: '紧急', notify: '通�
  *  事件组与台账进展时间线共用。 */
 export const GROUP_ACTOR_LABEL: Record<string, string> = { person: '主人', agent: '会话', butler: '管家', system: '系统' };
 
-function GroupsView({ groups, onOpenReq }: { groups: InboxButlerGroupItem[]; onOpenReq: (req: string) => void }) {
+export function GroupsView({ groups, onOpenReq }: { groups: InboxButlerGroupItem[]; onOpenReq: (req: string) => void }) {
   const clock = (iso: string | null): string => (iso ? iso.slice(11, 16) : '');
   // 组态标签：认领中＝管家正在处理；有 notify/act＝待处理（调度候选）；只有 record＝攒着
   // （选组策略：背景事实不成候选，等下一个行动级事件带着一起消费——不是卡住）。
@@ -175,7 +175,7 @@ function GroupsView({ groups, onOpenReq }: { groups: InboxButlerGroupItem[]; onO
  *  定稿「弯下腰搬砖的动画」）：二维 SVG + CSS 动效（形象纪律：精灵类一律 2D）。
  *  循环剧本：弯腰→从左边的砖堆抱起一块→直腰→码到右边的垛上,周而复始——
  *  左堆一块块少、右垛一层层高（循环回卷时复位,17px 下不可见）。 */
-function Workie() {
+export function Workie() {
   return (
     <span className="ib-butler-live-workie" role="img" aria-label="会话在出活">
       <svg viewBox="0 0 38 22" aria-hidden="true">
@@ -427,7 +427,7 @@ const Q_KIND_TONE: Record<InboxButlerQueueItem['kind'], string> = { approve: 'bl
 /** 在办栈（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完自动出栈」）：
  *  账本路由派生的真实条目——类型徽 + 需求 + 编排指令 + 停留时长走秒，最久的最上；
  *  点条目跳对应台账（审批单跳审批面板）。空栈：管家没有在办的事。 */
-function QueueView({ items, tick, onOpenReq, onOpenApprovals }: { items: InboxButlerQueueItem[]; tick: number; onOpenReq: (req: string) => void; onOpenApprovals: () => void }) {
+export function QueueView({ items, tick, onOpenReq, onOpenApprovals }: { items: InboxButlerQueueItem[]; tick: number; onOpenReq: (req: string) => void; onOpenApprovals: () => void }) {
   const sinceSecOf = (item: InboxButlerQueueItem): number => {
     const base = Math.floor((Date.now() - Date.parse(item.since)) / 1000);
     return Math.max(0, base) + (tick % 60) * 0;

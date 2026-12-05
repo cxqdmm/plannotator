@@ -6671,6 +6671,7 @@ function Inbox() {
         if (next) go({ page: 'butler', project: null, thread: null });
         else go(routeOf(butlerReturn.current));
       }}
+      onToast={(toast, ms) => showToast(toast as Omit<InboxToastModel, 'id'>, ms)}
     />
     </div>
     </SideButtonContext.Provider>
