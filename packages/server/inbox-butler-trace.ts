@@ -21,7 +21,7 @@ export interface ButlerTraceEntry {
   /** 事件条目沿用事件自己的语义 id（因果能对上）；其余 `trc_` + ULID。 */
   id: string;
   at: string;
-  type: "event" | "wake" | "turn" | "action" | "fuse";
+  type: "event" | "wake" | "turn" | "action" | "fuse" | "group" | "review";
   summary: string;
   /** 排障细节：动作参数、错误码、失败原因。 */
   detail?: string;
