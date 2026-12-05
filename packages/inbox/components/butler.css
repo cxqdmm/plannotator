@@ -770,3 +770,70 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-approvals .ib-butler-ap-hist-time { font-family: var(--s-mono); font-size: 10px; color: var(--s-faint); }
 .ib-butler-approvals .ib-butler-ap-hist-note { color: var(--s-faint); font-size: 10.5px; }
 
+/* ── 干活小工：弯下腰搬砖（owner 2026-12-05 定稿「弯下腰搬砖的动画」）──
+   剧本（1.7s 循环）：弯腰到左堆 → 抱起一块（手上砖显形/堆上砖消失）→
+   直腰 → 码上右垛（垛顶砖显形/手上砖消失）→ 回卷复位（17px 下复位不可见）。
+   上身绕胯弯转,手臂在肩处再补一点伸展;prefers-reduced-motion 静止成弯腰抱砖像。 */
+.ib-butler-live .ib-butler-live-workie { display: inline-flex; align-items: center; gap: 5px; }
+.ib-butler-live .ib-butler-live-workie svg { height: 17px; width: auto; display: block; }
+.ib-butler-live .ib-butler-live-workie .wk-label { font-size: 10.5px; font-weight: 650; color: var(--s-ink); }
+.ib-butler-live .wk-head { fill: var(--s-ink); }
+.ib-butler-live .wk-torso,
+.ib-butler-live .wk-arm,
+.ib-butler-live .wk-leg { fill: none; stroke: var(--s-ink); stroke-width: 2; stroke-linecap: round; }
+.ib-butler-live .wk-hat { fill: var(--s-accent); }
+.ib-butler-live .wk-brick { fill: #d0a83c; }
+.ib-butler-live .wk-brick-dim { fill: color-mix(in oklab, #d0a83c 62%, var(--s-ink) 12%); }
+/* 上身（头/帽/躯干/手+手上砖）绕胯(17,15)弯转：0直立→28%弯到位→55%抱起→78%直腰 */
+.ib-butler-live .wk-body {
+  transform-box: view-box;
+  transform-origin: 17px 15px;
+  animation: wk-bend 1.7s ease-in-out infinite;
+}
+@keyframes wk-bend {
+  0% { transform: rotate(0deg); }
+  28%, 50% { transform: rotate(-62deg); }
+  78%, 100% { transform: rotate(-3deg); }
+}
+/* 手臂绕肩(17,10.6)补伸展：弯腰时多探 26° 去够砖 */
+.ib-butler-live .wk-arm {
+  transform-box: view-box;
+  transform-origin: 17px 10.6px;
+  animation: wk-reach 1.7s ease-in-out infinite;
+}
+@keyframes wk-reach {
+  0% { transform: rotate(0deg); }
+  28%, 50% { transform: rotate(26deg); }
+  78%, 100% { transform: rotate(6deg); }
+}
+/* 手上的砖：34% 抓住显形,88% 码完消失 */
+.ib-butler-live .wk-hand-brick { animation: wk-carry 1.7s ease-in-out infinite; }
+@keyframes wk-carry {
+  0%, 30% { opacity: 0; }
+  36%, 82% { opacity: 1; }
+  90%, 100% { opacity: 0; }
+}
+/* 左堆被抱走的那块：30% 消失（入手）,循环回卷复位（右垛顶砖带 wk-stack-top,排除） */
+.ib-butler-live .wk-scene .wk-brick:not(.wk-stack-top) { animation: wk-take 1.7s ease-in-out infinite; }
+@keyframes wk-take {
+  0%, 28% { opacity: 1; }
+  34%, 100% { opacity: 0; }
+}
+/* 右垛顶上新码的那块：88% 显形（手上砖同时消失）,回卷复位 */
+.ib-butler-live .wk-stack-top { animation: wk-stack-pop 1.7s ease-in-out infinite; }
+@keyframes wk-stack-pop {
+  0%, 84% { opacity: 0; }
+  91%, 100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ib-butler-live .wk-body,
+  .ib-butler-live .wk-arm,
+  .ib-butler-live .wk-hand-brick,
+  .ib-butler-live .wk-scene .wk-brick,
+  .ib-butler-live .wk-stack-top { animation: none; }
+  .ib-butler-live .wk-scene .wk-brick:not(.wk-stack-top) { opacity: 1; }
+  .ib-butler-live .wk-hand-brick,
+  .ib-butler-live .wk-stack-top { opacity: 0; }
+  .ib-butler-live .wk-body { transform: rotate(-62deg); }
+  .ib-butler-live .wk-arm { transform: rotate(26deg); }
+}

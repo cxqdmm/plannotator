@@ -171,6 +171,39 @@ function GroupsView({ groups, onOpenReq }: { groups: InboxButlerGroupItem[]; onO
   );
 }
 
+/** 干活小工（owner 2026-12-05「干活中还是文字,很不明显——要一个小人不断搬砖」；
+ *  定稿「弯下腰搬砖的动画」）：二维 SVG + CSS 动效（形象纪律：精灵类一律 2D）。
+ *  循环剧本：弯腰→从左边的砖堆抱起一块→直腰→码到右边的垛上,周而复始——
+ *  左堆一块块少、右垛一层层高（循环回卷时复位,17px 下不可见）。 */
+function Workie() {
+  return (
+    <span className="ib-butler-live-workie" role="img" aria-label="会话在出活">
+      <svg viewBox="0 0 38 22" aria-hidden="true">
+        {/* 地上的砖堆（左,被抓走的是上面那块）与码起的砖垛（右,顶上那块是被码上去的） */}
+        <g className="wk-scene">
+          <rect className="wk-brick-dim" x="2" y="18.6" width="6.2" height="2.6" rx="0.5" />
+          <rect className="wk-brick" x="2.8" y="15.8" width="5.4" height="2.6" rx="0.5" />
+          <rect className="wk-brick-dim" x="28.6" y="18.6" width="6.6" height="2.6" rx="0.5" />
+          <rect className="wk-brick wk-stack-top" x="29.2" y="15.8" width="5.4" height="2.6" rx="0.5" />
+        </g>
+        {/* 小工:腿站马步,上身（头/帽/躯干/手臂）绕胯弯转 */}
+        <g className="wk-worker">
+          <path className="wk-leg" d="M17 15 L13.6 20.6" />
+          <path className="wk-leg" d="M17 15 L20.4 20.6" />
+          <g className="wk-body">
+            <path className="wk-torso" d="M17 9 L17 15" />
+            <path className="wk-arm" d="M17 10.6 L13.6 14.8" />
+            <rect className="wk-brick wk-hand-brick" x="11.6" y="14.4" width="5" height="2.4" rx="0.5" />
+            <circle className="wk-head" cx="17" cy="6.6" r="2.9" />
+            <rect className="wk-hat" x="13.9" y="2.9" width="6.4" height="1.6" rx="0.8" />
+          </g>
+        </g>
+      </svg>
+      <span className="wk-label">干活中</span>
+    </span>
+  );
+}
+
 /** 值班单的一行：状态灯 + 标题·阶段 + 徽语 + 右侧会话状态与上次回顾 + 悬停动作。
  *  （owner 2026-12-05 spec 管家回顾机制：催办倒计时退役——「到点即催」的机械时代结束，
  *  右侧改显会话事实（干活/闲置时长）与管家的上次回顾决定；「催」保留为主人手动直通。） */
@@ -208,7 +241,7 @@ function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, o
           : d.working ? '会话在出活' : d.counting ? '会话闲置中（回顾时管家判断要不要催）' : '名下没有活会话'
         }
       >
-        {d.working && <span className="ib-butler-live-line-cd-v busy">干活中</span>}
+        {d.working && <Workie />}
         {!d.working && d.counting && <span className="ib-butler-live-line-cd-v">闲置 {mmss(d.idleMs ?? 0)}</span>}
         {!d.counting && !d.working && <span className="ib-butler-live-line-cd-v off">无会话</span>}
         {review && <span className={`ib-butler-live-line-cd-v${escalated ? ' warn' : ''}`}>{REVIEW_DECISION_WORD[review.decision] ?? review.decision}</span>}
