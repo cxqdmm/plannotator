@@ -43,10 +43,11 @@ import type { ButlerEvent } from "./inbox-butler-events";
 import { readButlerPreferences } from "./inbox-butler-preferences";
 import { RequirementStoreError, type RequirementStore } from "./requirements";
 import { type ButlerPhonebook } from "./butler-phonebook";
+import { isReviewDecision, REVIEW_DECISION, type ReviewDecisionKey } from "./inbox-butler-review";
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
-export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review" | "annotate-deliverable";
+export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
 
 export interface ButlerActionLaunchInput {
   agent: string;
@@ -77,7 +78,7 @@ export interface ButlerActionStopInput {
 /** What an action answers. `ok: false` is always safe to repeat to the owner. */
 export type ButlerActionOutcome =
   | { ok: true; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string;
-  /** request-review：裁决结果与交付物 id。 */ verdict?: "approved" | "annotated"; deliverable_id?: string; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean }
+  /** request-review：裁决结果与交付物 id。 */ verdict?: "approved" | "annotated"; deliverable_id?: string; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean; /** register-project：登记后的户口。 */ project?: { name: string; path: string }; /** record-change：登记后的轮次。 */ change?: { no: number; open: boolean } }
   | { ok: false; code: string; error: string; status?: number };
 
 /**
@@ -104,7 +105,7 @@ export interface ButlerApprovalGate {
   /** 待批清单（同交付物防重挂用）。缺了 = 不做防重检查。 */
   list?(): { pending: { id: string; action: string; payload: Record<string, unknown> }[] };
   request(input: {
-    action: "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable";
+    action: "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
     title: string;
     summary: string;
     detail: Record<string, unknown>;
@@ -123,6 +124,9 @@ export interface ButlerActionDeps {
   /** 管家电话簿（owner 2026-11-30「项目=人，会话id=号码」）：project 寻址用它查号/登记。
    *  缺了 = tell-session 的 project 寻址不可用（明确报错，不静默）。 */
   phonebook?: ButlerPhonebook | null;
+  /** 回顾决定落账（owner 2026-12-05 spec 管家回顾机制）：record-review 的执行体，
+   *  接事件面的台账（review 字段 + 进展行）。缺了 = record-review 不可用。 */
+  recordReview?: (req: string, input: { decision: string; why?: string; checkpoint?: string }) => boolean;
   /** 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局统一配置，启动没有点名时用它。
    *  每次现读（配置页切完立即生效）；缺了走默认 claude-code。 */
   defaultEngine?: () => "claude-code" | "opencode";
@@ -159,7 +163,7 @@ export interface ButlerActions {
   execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome>;
 }
 
-const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable"];
+const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "archive-requirement", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change"];
 const ACTION_RESULTS_KEEP = 200;
 
 interface ActionResultsFile {
@@ -316,6 +320,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     notes: string;
     priority?: RequirementPriority;
     project_id?: string;
+    /** 电话簿户口快照（多项目，owner 2026-12-04 spec 管家电话簿 US 4）。 */
+    projects?: { name: string; path: string }[];
     agent?: string;
     contexts: CardContextInput[];
     thread?: string;
@@ -356,6 +362,23 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (projectId.value) {
       project = deps.projectOf?.(projectId.value) ?? null;
       if (!project) return { error: failure("project_not_found", `没有项目 ${projectId.value}。`, 404) };
+    }
+    // 多项目（owner 2026-12-04 spec 管家电话簿 US 4/Q10）：路径列表，电话簿是唯一户口
+    // （Q12）——没登记的路径不收，先 register-project。快照（名+路径）随卡落盘。
+    const projects: { name: string; path: string }[] = [];
+    const rawProjects = body.projects;
+    if (rawProjects !== undefined && rawProjects !== null) {
+      if (!Array.isArray(rawProjects)) return { error: failure("validation_error", "projects: 一个路径列表（最多 8 个）。", 422) };
+      if (rawProjects.length > 8) return { error: failure("validation_error", "projects: 最多 8 个。", 422) };
+      for (const [index, raw] of rawProjects.entries()) {
+        const value = text(raw, `projects[${index}]`, 400, true);
+        if ("error" in value) return { error: failure("validation_error", value.error, 422) };
+        const entry = deps.phonebook?.resolve(value.value);
+        if (!entry) {
+          return { error: failure("project_not_found", `电话簿里没有项目 ${value.value}——先让我登记（register-project 带上名字和路径），或确认路径写对了。`, 404) };
+        }
+        projects.push({ name: entry.name, path: entry.path });
+      }
     }
     // 卡上默认的执行 agent（claude-code / opencode / …）：启动时没有点名就用它。
     const agent = text(body.agent, "agent", 32);
@@ -411,6 +434,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       stage: "design",
       priority: priority ?? "none",
       project,
+      projects,
       agent: agent.value || null,
       contexts: previewContexts,
     });
@@ -424,6 +448,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         notes: notes.value,
         ...(priority ? { priority } : {}),
         ...(project ? { project_id: project.id } : {}),
+        ...(projects.length > 0 ? { projects } : {}),
         ...(agent.value ? { agent: agent.value } : {}),
         contexts,
         ...(thread.value ? { thread: thread.value } : {}),
@@ -435,6 +460,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       detail: {
         ...(thread.value ? { thread: thread.value } : {}),
         ...(project ? { project_id: project.id, project_name: project.name } : {}),
+        ...(projects.length > 0 ? { projects } : {}),
         ...(agent.value ? { agent: agent.value } : {}),
         ...(eventId ? { event_id: eventId } : {}),
         card,
@@ -450,7 +476,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     try {
       const project = payload.project_id ? deps.projectOf?.(payload.project_id) ?? null : null;
       if (payload.project_id && !project) return failure("project_not_found", `没有项目 ${payload.project_id}。`, 404);
-      const requirement = deps.requirements.create({ title: payload.title, notes: payload.notes, ...(payload.priority ? { priority: payload.priority } : {}), ...(project ? { project } : {}), ...(payload.agent ? { agent: payload.agent } : {}) });
+      const requirement = deps.requirements.create({ title: payload.title, notes: payload.notes, ...(payload.priority ? { priority: payload.priority } : {}), ...(project ? { project } : {}), ...(payload.projects && payload.projects.length > 0 ? { projects: payload.projects } : {}), ...(payload.agent ? { agent: payload.agent } : {}) });
       const warnings: string[] = [];
       for (const context of payload.contexts) {
         try {
@@ -756,6 +782,109 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
   };
 
   /**
+   * register-project（owner 2026-11-30 电话簿 US 2「电话簿随对话生长」）：把项目登记进
+   * 电话簿（名+路径）。登记是机械簿记（不是裁决）→ 默认直接允许；同路径重登记 = upsert
+   * 改名，一个文件夹永远一个户口。
+   */
+  const prepareRegisterProject = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    const name = text(body.name, "name", 200);
+    if ("error" in name) return { error: failure("validation_error", name.error, 422) };
+    const path = text(body.path, "path", 400, true);
+    if ("error" in path) return { error: failure("validation_error", path.error, 422) };
+    if (!deps.phonebook) return { error: failure("phonebook_off", "电话簿还没装上（这个进程没带电话簿）。", 409) };
+    const payload = { name: name.value || path.value, path: path.value, idempotency_key: key };
+    return {
+      title: `登记项目《${payload.name}》`,
+      summary: `电话簿新户口：${path.value}`,
+      detail: { name: payload.name, path: path.value },
+      payload,
+    };
+  };
+
+  const executeRegisterProject = async (payload: { name: string; path: string; idempotency_key: string }, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    if (!deps.phonebook) return failure("phonebook_off", "电话簿还没装上（这个进程没带电话簿）。", 409);
+    const entry = deps.phonebook.register({ name: payload.name, path: payload.path });
+    const result: ButlerActionOutcome = { ok: true, project: { name: entry.name, path: entry.path } };
+    remember(meta.idempotencyKey ?? payload.idempotency_key, "register-project", result);
+    return result;
+  };
+
+  /**
+   * record-review（owner 2026-12-05 spec 管家回顾机制）：定期回顾的结论落台账——
+   * 决定/理由/复核点。机械簿记（不是裁决）→ 默认直接允许；决定变化或该行动才落
+   * （技能纪律），同局面不重落。
+   */
+  const prepareRecordReview = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    const requirement = text(body.requirement, "requirement", 100, true);
+    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
+    if (!isReviewDecision(body.decision)) {
+      return { error: failure("validation_error", `decision: 六键之一（${Object.keys(REVIEW_DECISION).join(" / ")}）。`, 422) };
+    }
+    const why = text(body.why, "why", 200);
+    if ("error" in why) return { error: failure("validation_error", why.error, 422) };
+    const checkpoint = text(body.checkpoint, "checkpoint", 100);
+    if ("error" in checkpoint) return { error: failure("validation_error", checkpoint.error, 422) };
+    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
+    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
+    const payload = { requirement: requirement.value, decision: body.decision as string, ...(why.value ? { why: why.value } : {}), ...(checkpoint.value ? { checkpoint: checkpoint.value } : {}), idempotency_key: key };
+    return {
+      title: `回顾《${record.title}》：${REVIEW_DECISION[body.decision as string]}`,
+      summary: `${why.value || checkpoint.value ? `${why.value}${checkpoint.value ? `（复核点：${checkpoint.value}）` : ""}` : "结论落台账"}`,
+      detail: { requirement: requirement.value, decision: body.decision, ...(why.value ? { why: why.value } : {}), ...(checkpoint.value ? { checkpoint: checkpoint.value } : {}) },
+      payload,
+    };
+  };
+
+  /**
+   * record-change（owner 2026-12-05 spec 管家需求变更与收敛）：变更登记——管家只记账。
+   *  R 号自增、重开一轮（阶段回 dev+解锁）、卡片文件带变更记录段、requirement.changed
+   *  事件进组（管家转达会话本轮 delta）。主人发起不走审批（他的话就是授权）。
+   */
+  const prepareRecordChange = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    const requirement = text(body.requirement, "requirement", 100, true);
+    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
+    const source = text(body.source, "source", 10, true);
+    if ("error" in source) return { error: failure("validation_error", source.error, 422) };
+    if (!["owner", "verdict", "agent"].includes(source.value)) return { error: failure("validation_error", "source: owner | verdict | agent（主人发话 / 裁决退回 / 会话提议经主人同意）。", 422) };
+    const what = text(body.what, "what", 200, true);
+    if ("error" in what) return { error: failure("validation_error", what.error, 422) };
+    const sections = text(body.sections, "sections", 50);
+    if ("error" in sections) return { error: failure("validation_error", sections.error, 422) };
+    const basis = text(body.basis, "basis", 200);
+    if ("error" in basis) return { error: failure("validation_error", basis.error, 422) };
+    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
+    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
+    const payload = { requirement: requirement.value, source: source.value as string, what: what.value, ...(sections.value ? { sections: sections.value } : {}), ...(basis.value ? { basis: basis.value } : {}), idempotency_key: key };
+    return {
+      title: `变更登记《${record.title}》：${what.value.slice(0, 40)}`,
+      summary: `来源${source.value === "owner" ? "主人" : source.value === "verdict" ? "裁决退回" : "会话提议"}——重开一轮`,
+      detail: payload as unknown as Record<string, unknown>,
+      payload,
+    };
+  };
+
+  const executeRecordChange = async (payload: { requirement: string; source: string; what: string; sections?: string; basis?: string; idempotency_key: string }, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    try {
+      const entry = deps.requirements.change(payload.requirement, { source: payload.source as "owner" | "verdict" | "agent", what: payload.what, ...(payload.sections ? { sections: payload.sections } : {}), ...(payload.basis ? { basis: payload.basis } : {}) });
+      const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, change: { no: entry.no, open: entry.open ?? true } } as unknown as ButlerActionOutcome;
+      remember(meta.idempotencyKey ?? payload.idempotency_key, "record-change", result);
+      return result;
+    } catch (error) {
+      if (error instanceof RequirementStoreError) return failure(error.code, error.message, 422);
+      return failure("failed", error instanceof Error ? error.message : String(error), 500);
+    }
+  };
+
+  const executeRecordReview = async (payload: { requirement: string; decision: string; why?: string; checkpoint?: string; idempotency_key: string }, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    if (!deps.recordReview) return failure("review_off", "回顾落账通道还没接上。", 409);
+    const written = deps.recordReview(payload.requirement, { decision: payload.decision as ReviewDecisionKey, ...(payload.why ? { why: payload.why } : {}), ...(payload.checkpoint ? { checkpoint: payload.checkpoint } : {}) });
+    if (!written) return failure("requirement_not_found", `没有需求 ${payload.requirement} 的台账。`, 404);
+    const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement };
+    remember(meta.idempotencyKey ?? payload.idempotency_key, "record-review", result);
+    return result;
+  };
+
+  /**
    * annotate-deliverable（owner 2026-11-30「1和2都是很好的方案，我都需要」）：管家看到
    * 汇报里像交付的东西（Agent 只在聊天里说「已交付」而没走交付工具），代为**登记**交付物。
    * 登记是机械事实补录（不是裁决）→ 默认直接允许；登记 → delivered 事件 → 送审编排自动
@@ -1057,6 +1186,9 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (action === "annotate-deliverable") return await traceAction(action, payload, meta.eventId ?? null, () => executeAnnotateDeliverable(payload as unknown as { requirement: string; kind: string; ref: string; title?: string }, meta));
     if (action === "request-review") return await traceAction(action, payload, meta.eventId ?? null, () => executeRequestReview(payload as unknown as { requirement: string; deliverable: string; idempotency_key: string }, { ...meta, approved: meta.approved ?? true }));
     if (action === "stop-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeStop(payload as unknown as StopPayload, meta));
+    if (action === "register-project") return await traceAction(action, payload, meta.eventId ?? null, () => executeRegisterProject(payload as unknown as { name: string; path: string; idempotency_key: string }, meta));
+    if (action === "record-review") return await traceAction(action, payload, meta.eventId ?? null, () => executeRecordReview(payload as unknown as { requirement: string; decision: string; why?: string; checkpoint?: string; idempotency_key: string }, meta));
+    if (action === "record-change") return await traceAction(action, payload, meta.eventId ?? null, () => executeRecordChange(payload as unknown as { requirement: string; source: string; what: string; sections?: string; basis?: string; idempotency_key: string }, meta));
     return failure("unsupported", `审批执行暂不支持 ${action}。`, 400);
   };
 
@@ -1102,8 +1234,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       }
 
       const name = action as ButlerActionName;
-      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "archive-requirement" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable") {
-        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "archive-requirement" ? prepareArchive(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : prepareStop(body, key, event);
+      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "archive-requirement" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change") {
+        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "archive-requirement" ? prepareArchive(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : prepareStop(body, key, event);
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
         if (deps.approvals) {
           const existing = deps.approvals.byKey(key);

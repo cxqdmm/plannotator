@@ -36,6 +36,7 @@ import {
 } from "@plannotator/core/inbox-types";
 import { INBOX_PERMISSION_SESSION_PREFIX } from "@plannotator/core/inbox-permission";
 import { readButlerPreferences } from "./inbox-butler-preferences";
+import { REVIEW_DECISION, reviewPacketOf, type ReviewDecisionKey, type ReviewPacket } from "./inbox-butler-review";
 import {
   DELIVERABLE_KIND_LABELS,
   REQUIREMENT_STAGES,
@@ -88,6 +89,11 @@ export interface ButlerTimelineLine {
   eventIds: string[];
   /** How many facts were folded into this line (absent: one). */
   merged?: number;
+  /** 谁产生的（owner 2026-12-05「每个事件的来源要可追溯」）：折叠行随最新一笔。
+   *  旧数据没有它——读侧按无徽处理。 */
+  actor?: "person" | "agent" | "butler" | "system";
+  /** 事件类型（悬停追溯用；折叠行随最新一笔）。 */
+  kind?: string;
 }
 
 /** The per-requirement ledger (the design doc's §6.2). Machine view: the md is
@@ -109,6 +115,9 @@ export interface ButlerLedger {
   timeline: ButlerTimelineLine[];
   todos: { on_person: string[]; on_session: string[]; on_butler: string[] };
   next_action: { text: string; why: string; level: "record" | "notify" | "act"; at: string } | null;
+  /** 上次回顾决定（owner 2026-12-05 spec 管家回顾机制）：管家定期回顾的结论留痕，
+   *  下次 review packet 原样带回——同局面不重复判断。历史在 trace 与进展行里。 */
+  review?: { decision: string; why?: string; checkpoint?: string; at: string };
   cursor: { lastEventId: string | null };
   /** Dedupe keys this ledger has handled (the projection's own idempotency). */
   handled: string[];
@@ -223,8 +232,14 @@ export interface ButlerEventsOptions {
   wakeDelayMs?: number;
   /** How often the live sessions are compared. Default 5 s. */
   pollMs?: number;
-  /** The merged digest, when something needs the butler (§8.1). */
+  /** The merged digest, when something needs the butler (§8.1)。需求事件不再走这条
+   *  路径（owner 2026-12-05 spec 管家事件管理：组是需求事件的唯一消费路径）。 */
   onWake?: (digest: string, events: ButlerEvent[]) => void;
+  /** 事件组入口（owner 2026-12-05 spec 管家事件管理）：需求归属的事件经此进组收件箱，
+   *  由事件组引擎（inbox-butler-groups.ts）定时批处理消费。缺省 = 不分组。 */
+  onGroupEvent?: (event: ButlerEvent) => void;
+  /** 事件组快照（实况页事件模块）：台账路由原样带出。 */
+  groupsSnapshot?: () => unknown;
   /** 待批审批（在办栈用）：审批面板的 pending 单。缺省 = 栈里没有待批条目。 */
   approvalsList?: () => { id: string; title: string; requested_at: string; requirement?: string | null }[];
   /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 提交批准/退回后，
@@ -315,6 +330,12 @@ export function projectRequirementEvent(event: RequirementEvent, record: Require
           actor: "person",
           ...(event.from ? { ref: { kind: "deliverable", id: event.from } } : {}),
         });
+      }
+      // 变更登记（owner 2026-12-05 spec 需求变更与收敛）：R 号即轮次,进事件组让管家转达
+      // 会话「本轮 delta」。来源决定 actor——主人发话的变更 actor=person。
+      if (event.field === "变更登记") {
+        const source = event.to === "owner" ? "person" : event.to === "agent" ? "agent" : "person";
+        return requirementEvent(event.at, "requirement.changed", event.note ?? `《${title}》有变更`, subject, { ...base, level: "notify", actor: source });
       }
       // A note written through the butler's action channel is the butler's own act (`say(id, …, "管家")`
       // prefixes the words): the ledger must show who did it, never borrow the person's voice.
@@ -736,8 +757,10 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
     last.summary = event.summary;
     last.eventIds.push(event.id);
     last.merged = (last.merged ?? 1) + 1;
+    last.actor = event.actor;
+    last.kind = event.kind;
   } else {
-    ledger.timeline.push({ at: event.at, summary: event.summary, eventIds: [event.id] });
+    ledger.timeline.push({ at: event.at, summary: event.summary, eventIds: [event.id], actor: event.actor, kind: event.kind });
   }
   if (ledger.timeline.length > BUTLER_TIMELINE_KEEP) ledger.timeline.splice(0, ledger.timeline.length - BUTLER_TIMELINE_KEEP);
 
@@ -929,6 +952,10 @@ export interface ButlerEvents {
   recent(limit?: number): ButlerEvent[];
   /** A fact from the action face (a butler action): projected and recorded like any other. */
   record(event: ButlerEvent): void;
+  /** 整板回顾包（owner 2026-12-05 spec 管家回顾机制）：每个活跃需求一包现状。 */
+  reviewBoard(): ReviewPacket[];
+  /** 落一次回顾决定（record-review 动词的执行体）：台账 review 字段 + 进展一行。 */
+  recordReview(req: string, input: { decision: ReviewDecisionKey; why?: string; checkpoint?: string }): boolean;
   /** The routes the butler's window reads (same origin only): brief and ledgers. */
   route(req: Request, url: URL): Promise<Response | null>;
 }
@@ -951,7 +978,6 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
   let cursor: ButlerCursorFile = { v: 1, requirement: null, thread: 0, delivered_at: null, at: null };
   let started = false;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
-  let expectingTimer: ReturnType<typeof setInterval> | null = null;
   let wakeTimer: ReturnType<typeof setTimeout> | null = null;
   let previousSessions = new Map<string, ButlerSessionNow>();
 
@@ -1136,7 +1162,11 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       detail: event.kind,
       ...(event.subject.requirement || event.subject.thread ? { refs: { ...(event.subject.requirement ? { requirement: event.subject.requirement } : {}), ...(event.subject.thread ? { thread: event.subject.thread } : {}) } } : {}),
     });
-    if (event.level !== "record") scheduleWake(event);
+    // 事件组路由（owner 2026-12-05 spec 管家事件管理）：需求事件的唯一消费路径是组
+    // 收件箱（inbox-butler-groups.ts 的租约式批处理）——不再触发 digest 唤醒，也不进
+    // digest 摘要行；无归属的少数事件（豁免的 session.failed 等）维持 digest 路径。
+    if (event.subject.requirement && options.onGroupEvent) options.onGroupEvent(event);
+    if (event.level !== "record" && !event.subject.requirement) scheduleWake(event);
   };
 
   const scheduleWake = (event: ButlerEvent) => {
@@ -1158,7 +1188,8 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
 
   const takeDigest = (maxLines = BUTLER_DIGEST_LINES_MAX): string => {
     const from = cursor.delivered_at ? Date.parse(cursor.delivered_at) : 0;
-    const pending = recent.filter((event) => event.level !== "record" && (Date.parse(event.at) || 0) > from);
+    // 需求事件不进 digest（组是它们的消费路径——见 ingest 的事件组路由）。
+    const pending = recent.filter((event) => event.level !== "record" && !event.subject.requirement && (Date.parse(event.at) || 0) > from);
     const lines: string[] = [];
     const said = new Set<string>();
     let hidden = 0;
@@ -1218,66 +1249,79 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     if (line.seq > cursor.thread) cursor.thread = line.seq;
   };
 
-  /** 期望未达检查（spec §4 薄壳）：需求快照 × 名下最新会话闲置 × 台账催办状态 → 纯函数 → ingest。
-   *  阈值来自偏好文件（owner 2026-11-29「闲置 20 分钟要做成配置」），缺省用代码常量。 */
-  let lastExpectingCheckAt = 0;
-  const checkExpecting = () => {
-    const live = options.sessions?.() ?? [];
-    const prefs = readButlerPreferences(dir).expecting ?? {};
-    const everyMs = (prefs.everyMinutes ?? 1) * 60_000;
-    const at0 = now();
-    if (at0 - lastExpectingCheckAt < everyMs) return; // 检查周期可配置：心跳固定 60s，节奏按偏好
-    lastExpectingCheckAt = at0;
-    const thresholds = {
-      idleMs: (prefs.idleMinutes ?? EXPECTING_IDLE_MS / 60_000) * 60_000,
-      cooldownMs: (prefs.cooldownMinutes ?? EXPECTING_COOLDOWN_MS / 60_000) * 60_000,
-      maxNags: prefs.maxNags ?? EXPECTING_MAX_NAGS,
-    };
-    // v2 会话驱动（owner 2026-11-29「只要还在干活就监控，就得催」）：需求 → 名下活会话
-    // 聚合 {sessions, working, idleMs}——working=任一会话在出活（busy !== false，不催）；
-    // idleMs=非 busy 会话的最短闲置（busy / 刚起未报状态的不计入，无 = null）。
-    const aggByReq = new Map<string, { sessions: number; working: boolean; idleMs: number | null }>();
-    for (const session of live) {
+  /** 需求 → 名下活会话聚合（v2 会话驱动的观察力，回顾包与台账路由共用）：
+   *  working=任一会话在出活；idleMs=非 busy 会话的最短闲置。 */
+  const liveByReqOf = (): Map<string, { sessions: number; working: boolean; idleMs: number | null }> => {
+    const agg = new Map<string, { sessions: number; working: boolean; idleMs: number | null }>();
+    for (const session of options.sessions?.() ?? []) {
       const thread = options.inbox?.threadOfSession?.(session.session) ?? null;
       const req = thread ? requirementOfThread(thread) : null;
       if (!req) continue;
-      const entry = aggByReq.get(req) ?? { sessions: 0, working: false, idleMs: null as number | null };
+      const entry = agg.get(req) ?? { sessions: 0, working: false, idleMs: null as number | null };
       entry.sessions += 1;
       if (session.busy !== false) entry.working = true;
       else if (typeof session.idleSince === "number") {
         const idle = Math.max(0, now() - session.idleSince);
         entry.idleMs = entry.idleMs === null ? idle : Math.min(entry.idleMs, idle);
       }
-      aggByReq.set(req, entry);
+      agg.set(req, entry);
     }
-    const at = now();
+    return agg;
+  };
+
+  /**
+   * 整板回顾包（owner 2026-12-05 spec 管家回顾机制）：每个活跃需求一包现状，事实聚拢、
+   * 不给结论——「球在谁手里」与怎么推进是 butler-review 技能的事。原 expecting 的观察力
+   * （会话闲置时长）降级为 packet 的 hint。上次回顾决定原样带回：同局面不重复判断。
+   */
+  const reviewBoard = (): ReviewPacket[] => {
+    const agg = liveByReqOf();
     const balls = ballsNow();
+    const approvals = new Map<string, { id: string; title: string }[]>();
+    for (const approval of options.approvalsList?.() ?? []) {
+      if (!approval.requirement) continue;
+      const list = approvals.get(approval.requirement) ?? [];
+      list.push({ id: approval.id, title: approval.title });
+      approvals.set(approval.requirement, list);
+    }
+    const packets: ReviewPacket[] = [];
     for (const ledger of ledgers.values()) {
       if (ledger.archived || ledger.tombstone) continue;
-      // 已用编号：从 **cursor.handled**（全局去重账本）扫出本需求用过的 expecting 次数——
-      // 新回合取号跳过。现场教训（2026-11-30→12-02）：台账 handled 会被裁剪遗忘，而
-      // cursor 记得全部旧号；只扫台账时新回合的 :1 撞上 cursor 旧键被当重放吞掉，
-      // 计数永远 0，「已到点」钉死不动。
-      const nagPrefix = `expecting:${ledger.req}:`;
-      const usedNos: number[] = [];
-      for (const key of cursor.handled ?? []) {
-        if (!key.startsWith(nagPrefix)) continue;
-        const no = Number.parseInt(key.slice(nagPrefix.length), 10);
-        if (Number.isFinite(no) && no > 0) usedNos.push(no);
-      }
-      const event = expectingEventOf({
-        req: ledger.req,
-        title: ledger.title,
-        session: aggByReq.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null },
-        // v2.1（owner 2026-11-29）：需求正拿着问题等主人答复 → 阻塞，暂停催办。
-        blocked: balls.has(ledger.req),
-        nags: ledger.nags?.[EXPECTING_NAG_KEY] ?? { count: 0, lastNagAt: 0, stalled: false },
-        usedNos,
-        now: at,
-        thresholds,
-      });
-      if (event) ingest(event);
+      if (!requirementKnown(ledger.req)) continue;
+      const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
+      packets.push(
+        reviewPacketOf({
+          req: ledger.req,
+          title: ledger.title,
+          stage: ledger.stage,
+          deliverables: record?.deliverables ?? [],
+          live: agg.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null },
+          pendingApprovals: approvals.get(ledger.req) ?? [],
+          balls: (balls.get(ledger.req) ?? []).map((ball) => ball.prompt),
+          changes: record?.changes ? { total: record.changes.length, open: record.changes.filter((change) => change.open).length } : null,
+          lastReview: ledger.review
+            ? { decision: ledger.review.decision as ReviewDecisionKey, ...(ledger.review.why ? { why: ledger.review.why } : {}), ...(ledger.review.checkpoint ? { checkpoint: ledger.review.checkpoint } : {}), at: ledger.review.at }
+            : null,
+        }),
+      );
     }
+    return packets;
+  };
+
+  /**
+   * 落一次回顾决定（record-review 动词的执行体，owner 2026-12-05 spec）：台账 review 字段
+   *  + 进展时间线一行（actor=butler——进展行带「管家」来源徽）。机械簿记。
+   */
+  const recordReview = (req: string, input: { decision: ReviewDecisionKey; why?: string; checkpoint?: string }): boolean => {
+    const ledger = ledgers.get(req);
+    if (!ledger) return false;
+    const at = iso();
+    ledger.review = { decision: input.decision, ...(input.why ? { why: input.why } : {}), ...(input.checkpoint ? { checkpoint: input.checkpoint } : {}), at };
+    ledger.timeline.push({ at, summary: `管家回顾：${REVIEW_DECISION[input.decision] ?? input.decision}${input.why ? `——${input.why}` : ""}`, eventIds: [`review:${req}:${at}`], actor: "butler", kind: "review.decision" });
+    if (ledger.timeline.length > BUTLER_TIMELINE_KEEP) ledger.timeline.splice(0, ledger.timeline.length - BUTLER_TIMELINE_KEEP);
+    ledger.updated_at = at;
+    saveLedger(ledger);
+    return true;
   };
 
   const pollSessions = () => {
@@ -1354,11 +1398,9 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       (pollTimer as { unref?: () => void }).unref?.();
     }
 
-    // 期望未达定时器（owner 2026-11-29 spec 管家工作流）：周期把"阶段想要交付物而没等到、
-    // 会话又闲置着"变成 requirement.expecting 事件。判定是纯函数（expectingEventOf），
-    // 这里只是薄壳：收集输入 → ingest。它永不直接碰会话；催与上报是管家的决定。
-    expectingTimer = setInterval(checkExpecting, options.expectingEveryMs ?? 60_000); // 验证期：每分钟查一次
-    (expectingTimer as { unref?: () => void }).unref?.();
+    // 期望未达定时器退役（owner 2026-12-05 spec 管家回顾机制「直接退役」）：机械催办的
+    // 观察力（会话闲置时长）降级为 review packet 的 hint，判断「球在谁手里」与怎么推进
+    // 归 butler-review 技能；定时回顾的引擎在消费方（inbox.ts）。
 
     if (firstAttach) {
       systemNotes.push({ at: iso(), text: "我是刚接上的：以前的事我不在，只能从现在开始看" });
@@ -1395,10 +1437,8 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
   const stop = () => {
     started = false;
     if (pollTimer) clearInterval(pollTimer);
-    if (expectingTimer) clearInterval(expectingTimer);
     if (wakeTimer) clearTimeout(wakeTimer);
     pollTimer = null;
-    expectingTimer = null;
     wakeTimer = null;
     for (const cleanup of cleanups.splice(0)) {
       try {
@@ -1449,6 +1489,8 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     takeDigest,
     recent: (limit = 50) => recent.slice(-Math.max(0, limit)),
     record: ingest,
+    reviewBoard,
+    recordReview,
     ledger: (requirement) => {
       const ledger = ledgers.get(requirement);
       return ledger ? syncLedger(ledger) : null;
@@ -1475,21 +1517,8 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       }
       if (url.pathname === "/api/inbox/butler/ledger" && req.method === "GET") {
         // 在跑＝实时（owner 2026-11-29「要的是工作中的状态，像工坊」）：活会话按
-        // thread→需求 归属，busy !== false（正在出活）的计入。事件驱动的
-        // todos.on_session 仍留着——那是管家自己的清单（brief/等会话节），不再是「在跑」。
-        const liveByReq = new Map<string, { sessions: number; working: boolean; idleMs: number | null }>();
-        for (const live of options.sessions?.() ?? []) {
-          const thread = options.inbox?.threadOfSession?.(live.session) ?? null;
-          if (!thread) continue;
-          const req = requirementOfThread(thread);
-          if (!req) continue;
-          const entry = liveByReq.get(req) ?? { sessions: 0, working: false, idleMs: null as number | null };
-          entry.sessions += 1;
-          const idle = typeof live.idleSince === "number" ? Math.max(0, Date.now() - live.idleSince) : null;
-          if (live.busy !== false) entry.working = true;
-          else if (idle !== null) entry.idleMs = entry.idleMs === null ? idle : Math.min(entry.idleMs, idle);
-          liveByReq.set(req, entry);
-        }
+        // thread→需求 归属，busy !== false（正在出活）的计入。聚合与回顾包共用（liveByReqOf）。
+        const liveByReq = liveByReqOf();
         const nowMs = Date.now();
         // 需要你＝球权（owner 2026-11-29「只算最新的一个问题」）：线程最新一条消息
         // 带着未回答的问题才算球；被任何更新消息盖过（主人回了、管家转达了、Agent
@@ -1504,9 +1533,17 @@ const watermark = cursor.delivered_at ?? "";
 const queue: { kind: string; req: string | null; title: string; directive: string; since: string; seen: boolean }[] = [];
 const pushQ = (kind: string, req: string | null, title: string, directive: string, since: string) =>
   queue.push({ kind, req, title, directive, since, seen: watermark !== "" && since <= watermark });
-for (const approval of options.approvalsList?.() ?? []) {
+const approvalsPending = options.approvalsList?.() ?? [];
+for (const approval of approvalsPending) {
   pushQ("approve", approval.requirement ?? null, approval.title, "等主人批准；批准后立即执行并转告结果", approval.requested_at);
 }
+// 已挂送审的交付物集合（owner 2026-12-05「待送审和待批混淆」）：这些流程的脸是「待批」
+// 条目（审批卡），「待送审」条目随即退场——一条流程一张脸，不同屏重复。
+const hungDeliverables = new Set(
+  approvalsPending
+    .filter((approval) => (approval as { action?: string }).action === "request-review" && (approval as { deliverable?: string }).deliverable)
+    .map((approval) => (approval as { deliverable?: string }).deliverable as string),
+);
 const failedThreads = new Map<string, string>();
 const startedThreads = new Set<string>();
 for (const e of recent) {
@@ -1525,15 +1562,26 @@ for (const e of recent) {
 }
 for (const ledger of ledgers.values()) {
   if (ledger.archived || ledger.tombstone) continue;
-  const nag = ledger.nags?.[EXPECTING_NAG_KEY];
-  if (nag && nag.count > 0) {
-    pushQ("nag", ledger.req, `${ledger.title} · ${nag.stalled ? "已升级·不再催" : `已催 ${nag.count} 次`}`, nag.stalled ? "向主人上报会话可能卡住" : "用 tell-session 提醒会话交付", new Date(nag.lastNagAt || Date.parse(ledger.updated_at)).toISOString());
+  // 催办条目由回顾决定驱动（owner 2026-12-05 spec 管家回顾机制：expecting 退役，
+  // 「催/上报」是管家的判断，不是定时器的机械产物）。条目随决定更新，随新决定替换。
+  const review = ledger.review;
+  if (review && (review.decision === "nagged_session" || review.decision === "escalated_owner")) {
+    pushQ(
+      "nag",
+      ledger.req,
+      `${ledger.title} · ${review.decision === "escalated_owner" ? "已上报主人" : "管家已催会话"}`,
+      review.decision === "escalated_owner" ? `向主人说明卡点与材料（${review.why ?? "见台账"}）` : `会话已被提醒（${review.why ?? "见台账"}）——下次回顾复核`,
+      review.at,
+    );
   }
   for (const todo of ledger.todos.on_person) {
     if (todo.startsWith("审阅：")) {
       const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
+      const open = (record?.deliverables ?? []).filter((d) => !d.verdict);
+      // 全部未裁决交付物都已有挂着的审批卡 → 「待送审」退场（卡就是这张脸，见上）。
+      if (open.length > 0 && open.every((d) => hungDeliverables.has(d.id))) continue;
       // 条目时间 = 最新一件未裁决交付物的落账时间（精确到它进栈的那一刻）。
-      const openDeliv = (record?.deliverables ?? []).filter((d) => !d.verdict).map((d) => d.created_at as string).sort().at(-1) ?? ledger.updated_at;
+      const openDeliv = open.map((d) => d.created_at as string).sort().at(-1) ?? ledger.updated_at;
       pushQ("review", ledger.req, `${ledger.title} · ${todo.slice(3)}`, "调 request-review 挂上审批，等主人裁决", openDeliv);
     }
   }
@@ -1541,6 +1589,8 @@ for (const ledger of ledgers.values()) {
 queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
         return Response.json({
           queue,
+          // 事件组快照（owner 2026-12-05 spec 管家事件管理）：实况页事件模块的数据源。
+          groups: (options.groupsSnapshot?.() ?? []) as unknown[],
           ledgers: [...ledgers.values()].map(syncLedger).filter((ledger) => !ledger.tombstone && requirementKnown(ledger.req)).map((ledger) => {
             const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
             const delivered = record?.deliverables.map((entry) => entry.created_at).sort() ?? [];
@@ -1580,10 +1630,12 @@ queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
               // 实况（owner 2026-11-29「实时了解工作状态」）：名下活会话数与闲置时长
               //（working=true = 有会话正在出活，倒计时暂停；idleMs=null = 刚起还没报过状态）。
               live: { sessions: live.sessions, working: live.working, idleMs: live.idleMs },
-              // 期望未达的催办状态（v2 会话驱动）：已催几次、上次时刻、是否升级；
-              // blocked = 球在主人手里（最新未答问题），催办暂停。
-              // （倒计时不在服务端算——实况卡按 live.working/idleMs 本地走秒。）
+              // 上次回顾决定（owner 2026-12-05 spec 管家回顾机制）：实况行显示管家的最新
+              // 判断；expecting 催办状态退役（count 恒 0，保留字段兼容旧前端）。
               expecting: { count: nag?.count ?? 0, lastNagAtMs: nag?.lastNagAt ?? null, stalled: nag?.stalled ?? false, blocked: balls.has(ledger.req) },
+              review: ledger.review ?? null,
+              // 变更轮（owner 2026-12-05 spec 需求变更与收敛）：实况行「R{n}·变更中」徽用。
+              changes: { total: record?.changes?.length ?? 0, open: record?.changes?.filter((change) => change.open).length ?? 0 },
               // 交付物同源（owner 2026-11-28「台账加产物模块」）：工坊需求记录的交付物，
               // 行上带计数与最新一笔时间（前端「新」标记与台账按钮徽标用）。
               deliverables: record?.deliverables.length ?? 0,

@@ -25,6 +25,7 @@ import type { AIQueryOptions } from "@plannotator/ai";
 import { BUTLER_FILE_INLINE_BYTES, BUTLER_FILE_MAX_BYTES, BUTLER_FILE_MAX_COUNT } from "@plannotator/core/inbox-types";
 import { butlerTraceOf, traceBrief } from "./inbox-butler-trace";
 import { butlerEngine, readButlerPreferences, setButlerEngine, writeButlerPreferences, type ButlerEngine } from "./inbox-butler-preferences";
+import { speechForOwner } from "./inbox-butler-review";
 
 /** 主人 opencode.json 里的默认模型（`glm/glm-5.3-flash` 之类），读不到给 null。 */
 function readOpencodeDefaultModel(): string | null {
@@ -77,9 +78,12 @@ export function ensureButlerDir(cardsDir?: string): string {
   const dir = butlerDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o755 });
   try {
-    // 页脚给出卡片文件目录的绝对路径（草稿区模式，owner 2026-11-30）：管家的
-    // file tools 直接写 cards/<req_id>.md 就是改卡。缺目录时占位，启动接线再补。
-    const footer = cardsDir ? `\n---\n\nRequirement-card files (write a card's body HERE, one file per\nrequirement: <req_id>.md): ${cardsDir}\n` : "\n";
+    // 页脚给出卡片文件目录与电话簿的绝对路径（owner 2026-11-30 草稿区 + 电话簿 spec）：
+    // 卡片正文直接写 cards/<req_id>.md；电话簿（项目=人，路径=户口，会话id=号码）读它
+    // 查主人认识的项目，登记走 register-project 动作（机械簿记直接执行）。
+    const footer = cardsDir
+      ? `\n---\n\nRequirement-card files (write a card's body HERE, one file per\nrequirement: <req_id>.md): ${cardsDir}\nPhonebook (projects the owner works with; read it to find one by name/path,\nregister a new one with the register-project action): ${join(dir, "phonebook.json")}\n`
+      : `\n---\n\nPhonebook (projects the owner works with; read it to find one by name/path,\nregister a new one with the register-project action): ${join(dir, "phonebook.json")}\n`;
     writeFileSync(join(dir, "AGENTS.md"), `${buildButlerPrompt()}${footer}`, { mode: 0o600 });
   } catch {
     // 人设写失败不阻断：会话照常能开，只是少了口吻设定。
@@ -216,7 +220,7 @@ export class Butler {
   /** Queries running now: a wake never speaks over the owner's own turn. */
   private running = 0;
   /** 连续由事件唤起、中间没有主人说话的次数：防「动作→事件→唤醒→动作」自我循环。 */
-  private wakeStreak = 0;
+
   /** 主人按过停止（stopStreaming）：聊天收尾只有在这个标记下才把 abort/中断字样的失败当成
    *  打断。现场 2026-12-01：provider 的失败文本里带 "interrupted"，被字面 regex 误判成打断 →
    *  空的 stopped 帧 → 页面一言不发（「主人说话，管家没反应」的根因之一）。 */
@@ -316,7 +320,6 @@ export class Butler {
 
   /** 一条对话：先落 you 侧历史，opencode 回复后落 butler 侧并返回全文。 */
   async chat(message: string, files: ButlerStoredFile[] = []): Promise<string> {
-    this.wakeStreak = 0;
     const at = new Date().toISOString();
     this.appendHistory({ at, role: "you", text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) });
     const reply = await this.askButler(message, files);
@@ -457,20 +460,16 @@ export class Butler {
     if (!text) return;
     const trace = butlerTraceOf(this.dir);
     const cause = events.find((event) => typeof event.id === "string" && event.id)?.id;
-    // 连续第三次由事件唤起（中间没人说话）就停下来：否则管家自己的动作产生事件、事件又唤醒它，
-    // 能自己转一晚上（现场 2026-11-27 的 127 次工具调用就是这么起来的）。留到下一句对话。
-    const runLooping = this.wakeStreak >= 3;
+    // 连醒熔断退役（owner 2026-12-05「把限制去掉就行了」）：防失控靠更内层的保险——
+    // 单回合内的工具循环熔断（同工具同输入 4 次/一轮 60 次）与事件去重（cursor.handled）。
+    // 熔断的「等主人救」语义在无人化场景只会让管家装睡、事件堆积。
     // 唤醒即自愈（owner 2026-11-30「主人期望管家主动处理，重启后也要能醒来」）：
     // 没有会话不再是延迟理由——brain() 会自愈重建（哑火修复的机制），管家醒来开口，
     // 主人在会话里看得到。旧的「留到下一句对话」在重启后等于管家永远装睡（现场
     // 2026-12-02：猫头鹰需求的催办挂着，管家因无会话被延迟，主人质问为何不去处理）。
-    if (this.running > 0 || this.brainSession?.isActive || runLooping) {
-      // 行为 trace（owner 2026-11-28「接收了某个事件后，后面触发了什么」）：延迟与静默
-      // 正是要监控的决策瞬间——不说也得有据可查。
-      const deferredBy = runLooping
-        ? "连醒熔断：连续第三次由事件唤起，静默留到下一句对话"
-        : "上一轮还在说话，延迟到它说完";
-      trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: runLooping ? "suppressed" : "deferred", detail: deferredBy });
+    if (this.running > 0 || this.brainSession?.isActive) {
+      const deferredBy = "上一轮还在说话，延迟到它说完";
+      trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "deferred", detail: deferredBy });
       this.deferred.push(text);
       return;
     }
@@ -478,7 +477,6 @@ export class Butler {
     const pendingText = this.deferred.splice(0).join('\n');
     const full = [pendingText, text].filter(Boolean).join('\n');
     this.running += 1;
-    this.wakeStreak += 1;
     try {
       const reply = await this.askButlerStream(full, () => {}, [], false, cause);
       this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply });
@@ -493,8 +491,82 @@ export class Butler {
     }
   }
 
-  /** 流式一问：增量经 onDelta 出去，返回全文（历史照记）。`cause`：由哪笔事件引发（行为 trace 用）。 */
-  private async askButlerStream(message: string, onDelta: (delta: string) => void, files: ButlerStoredFile[] = [], withDigest = true, cause?: string, onEvent?: (event: ButlerStreamEvent) => void): Promise<string> {
+  /** 事件组调度（owner 2026-12-05 spec 管家事件管理）：管家是否空闲可整组批处理——
+   *  无进行中的回合、无在途批处理即可（连醒熔断已退役,owner 2026-12-05「把限制去掉」）。 */
+  get canProcessGroup(): boolean {
+    return this.running === 0 && !this.brainSession?.isActive;
+  }
+
+  /**
+   * 需求组批处理（spec 管家事件管理「批处理提示词」）：一组未消费事件一次回合说完。
+   *  增量给足（事件行，时间序）、存量指路（台账文件绝对路径，管家自己读）——不在
+   *  提示词里复述台账。返回 true = 回合成功（事件面据此 ack 清箱）；false = 让路或
+   *  失败（事件面归还，事件回组下一拍再来）。
+   */
+  async processGroup(input: { req: string; title: string; events: readonly { id?: string; at: string; kind: string; level: string; summary: string }[] }): Promise<boolean> {
+    const trace = butlerTraceOf(this.dir);
+    if (this.running > 0 || this.brainSession?.isActive) {
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》让路：回合进行中`, outcome: "deferred", detail: input.req });
+      return false;
+    }
+    const lines = input.events.map((event) => `- [${event.at.slice(11, 16)}] ${event.summary}`);
+    const text = [
+      `【需求组批处理】《${input.title}》（${input.req}）`,
+      `未处理事件 ${input.events.length} 条（时间序，旧的在前）：`,
+      ...lines,
+      "",
+      `台账（存量——还站着的球与待办）：${join(this.dir, "ledger", `${input.req}.md`)}——先读它再动手。`,
+      "请处理这一组事件：该答的答（tell-session）、该转达的转达、该送审的送审（request-review）；做完即可，这组事件随即视为已消费。",
+    ].join("\n");
+    this.running += 1;
+    try {
+      const reply = await this.askButlerStream(text, () => {}, [], false, input.events[0]?.id);
+      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply });
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 300) });
+      return true;
+    } catch (error) {
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》失败`, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+      return false;
+    } finally {
+      this.running -= 1;
+    }
+  }
+
+  /**
+   * 整板定期回顾（owner 2026-12-05 spec 管家回顾机制）：expecting 退役后的巡检回合。
+   *  **静默回合**——大脑照跑、trace 留一笔，但不进聊天历史；回复里以「【对主人说】」
+   *  开头的行是唯一例外，只那段落进聊天（需要主人「现在」动的事才开口）。管家的回顾
+   *  记忆存台账（record-review 落的决定），不依赖聊天上下文。
+   */
+  async reviewBoard(lines: readonly string[]): Promise<boolean> {
+    const trace = butlerTraceOf(this.dir);
+    if (this.running > 0 || this.brainSession?.isActive) {
+      trace.append({ at: new Date().toISOString(), type: "review", summary: `整板回顾让路（${lines.length} 件）：回合进行中`, outcome: "deferred" });
+      return false;
+    }
+    const text = [
+      "【定期回顾】按 butler-review 技能逐件判断「球在谁手里」，该动的动（动作通道），决定有变或该行动的调 record-review 落台账；同局面且上次决定仍成立的不必重落。",
+      `活跃需求 ${lines.length} 件：`,
+      ...lines,
+      "",
+      "无事则回复「回顾完毕」即可（静默，不进聊天）。有需要主人现在做的事，回复末尾用一行「【对主人说】…」带话——只有这行会送到主人眼前。",
+    ].join("\n");
+    this.running += 1;
+    try {
+      const reply = await this.askButlerStream(text, () => {}, [], false, `review:${new Date().toISOString()}`);
+      const speech = speechForOwner(reply);
+      if (speech) this.appendHistory({ at: new Date().toISOString(), role: "butler", text: speech });
+      trace.append({ at: new Date().toISOString(), type: "review", summary: speech ? `整板回顾（${lines.length} 件），对主人说：${speech.slice(0, 80)}` : `整板回顾（${lines.length} 件）完毕，静默`, outcome: "spoken", detail: reply.slice(0, 300) });
+      return true;
+    } catch (error) {
+      trace.append({ at: new Date().toISOString(), type: "review", summary: `整板回顾（${lines.length} 件）失败`, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+      return false;
+    } finally {
+      this.running -= 1;
+    }
+  }
+
+  /** 流式一问：增量经 onDelta 出去，返回全文（历史照记）。`cause`：由哪笔事件引发（行为 trace 用）。 */  private async askButlerStream(message: string, onDelta: (delta: string) => void, files: ButlerStoredFile[] = [], withDigest = true, cause?: string, onEvent?: (event: ButlerStreamEvent) => void): Promise<string> {
     // The digest is the event plane's "since you last looked", never the owner's own words.
     const digest = withDigest ? this.takeDigest() : "";
     const prompt = `${digest ? `${digest}\n\n` : ""}${message}${filesNoteOf(files)}`;
@@ -718,8 +790,7 @@ export class Butler {
       start: async (controller) => {
         const send = (payload: Record<string, unknown>) =>
           controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\n\n`));
-        this.wakeStreak = 0;
-        this.stopRequested = false;
+            this.stopRequested = false;
         try {
           this.appendHistory({ at: new Date().toISOString(), role: "you", text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) });
           reply = await this.askButlerStream(

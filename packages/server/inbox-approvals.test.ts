@@ -87,6 +87,10 @@ describe("the approval records", () => {
     expect(response!.status).toBe(200);
     const body = (await response!.json()) as { approvals: { pending: Record<string, unknown>[] }; auto: Record<string, boolean> };
     expect(body.auto["create-requirement"]).toBe(false);
+    // launch 默认直接允许（owner 2026-12-04 spec 管家电话簿 Q4）；register-project 登记
+    // 是机械簿记（US 2）——同 set-stage 先例。偏好可关。
+    expect(body.auto["launch-session"]).toBe(true);
+    expect(body.auto["register-project"]).toBe(true);
     expect(body.approvals.pending[0]).toMatchObject({ id: first.id, status: "pending", title: "建需求卡《登录页改版》" });
     expect(body.approvals.pending[0]).not.toHaveProperty("payload");
   });
@@ -217,6 +221,19 @@ describe("the window only", () => {
     const approval = requestCard(api);
     expect((await postDecide(api, approval.id, { decision: "maybe" }))!.status).toBe(422);
     expect(executes).toHaveLength(0);
+  });
+});
+
+// ── 联动销账清全部匹配（owner 2026-12-05 现场：重复挂单年代 find 只清第一张）──
+describe("resolveRequestReview 清重复单", () => {
+  test("同一交付物的两张待审单,评审页裁决一次全部销账", async () => {
+    const api = make();
+    await api.request({ action: "request-review", title: "审阅：文档", summary: "s", detail: { requirement: "req_1", deliverable: "dlv_dup" }, payload: { requirement: "req_1", deliverable: "dlv_dup", idempotency_key: "k-dup-a" }, idempotency_key: "k-dup-a", event_id: null } as never);
+    await api.request({ action: "request-review", title: "审阅：文档", summary: "s", detail: { requirement: "req_1", deliverable: "dlv_dup" }, payload: { requirement: "req_1", deliverable: "dlv_dup", idempotency_key: "k-dup-b" }, idempotency_key: "k-dup-b", event_id: null } as never);
+    expect(api.list().pending).toHaveLength(2);
+    expect(api.resolveRequestReview("dlv_dup", true, "好")).toBe(true);
+    expect(api.list().pending).toHaveLength(0);
+    expect(api.list().decided.filter((entry) => entry.status === "approved")).toHaveLength(2);
   });
 });
 

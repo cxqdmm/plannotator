@@ -20,6 +20,7 @@ import type { RequirementStage } from '@plannotator/core/requirements-types';
 import { inboxApi, type InboxButlerLedgerRow, type InboxDeliverableRef } from '../api';
 import { annotateDeliverable } from '../requirements/api';
 import { Icon } from '../icons';
+import { GROUP_ACTOR_LABEL } from './LiveDuty';
 
 function stageWord(stage: string): string {
   try {
@@ -93,21 +94,26 @@ function timelineSplit(text: string): { at: string; text: string } {
   return { at: timeWord(text.slice(0, sep)), text: text.slice(sep + 1) };
 }
 
-/** 一节的排版（owner 2026-11-28「详情太丑」）：进展=轨道时间线；清单=干净条目；文字=段落。 */
-function SectionView({ title, body }: { title: string; body: string }) {
+/** 一节的排版（owner 2026-11-28「详情太丑」）：进展=轨道时间线；清单=干净条目；文字=段落。
+ *  进展行右侧带来源徽（owner 2026-12-05「每个事件的来源要可追溯」）：md 的进展行与
+ *  timeline 尾 20 条一一对齐（renderLedger 同序渲染），按索引配对。 */
+function SectionView({ title, body, timelineTail }: { title: string; body: string; timelineTail?: { at: string; summary: string; merged?: number; actor?: 'person' | 'agent' | 'butler' | 'system'; kind?: string }[] }) {
   const lines = sectionLines(body);
   if (lines.length === 0) return null;
   if (title === '进展') {
+    let itemIndex = 0;
     return (
       <div className="ib-butler-led-sec">
         <div className="ib-butler-led-sec-list is-timeline">
           {lines.map((line, index) => {
             const { at, text } = timelineSplit(line.text);
+            const entry = line.kind === 'item' ? timelineTail?.[itemIndex++] : undefined;
             return (
-              <div key={index} className="ib-butler-led-tl">
+              <div key={index} className="ib-butler-led-tl" title={entry?.kind ? `事件类型：${entry.kind}` : undefined}>
                 <span className="ib-butler-led-tl-dot" aria-hidden="true" />
                 {at && <span className="ib-butler-led-tl-at">{at}</span>}
                 <span className="ib-butler-led-tl-text">{text}</span>
+                {entry?.actor && <span className="ib-butler-grp-src" data-actor={entry.actor}>{GROUP_ACTOR_LABEL[entry.actor] ?? entry.actor}</span>}
               </div>
             );
           })}
@@ -160,7 +166,7 @@ export function ButlerLedger({
 }) {
   const [rows, setRows] = useState<InboxButlerLedgerRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ row: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[] } | null>(null);
+  const [detail, setDetail] = useState<{ row: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[]; timeline?: { at: string; summary: string; merged?: number; actor?: 'person' | 'agent' | 'butler' | 'system'; kind?: string }[] } | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [tab, setTab] = useState<string>('__all');
 
@@ -198,7 +204,7 @@ export function ButlerLedger({
       .butlerLedgerOf(pick)
       .then((answer) => {
         if (alive && answer) {
-          setDetail({ row: answer.ledger, markdown: answer.markdown, deliverables: answer.deliverables ?? [] });
+          setDetail({ row: answer.ledger, markdown: answer.markdown, deliverables: answer.deliverables ?? [], timeline: answer.timeline ?? [] });
           // 看过即「新」消除（新交付物点、台账按钮徽标）。
           onOpenDetail();
         }
@@ -252,7 +258,7 @@ export function ButlerLedger({
                 .map((section) => (
                   <div key={section.title} className="ib-butler-led-secwrap">
                     {tab === '__all' && <div className="ib-butler-dlv-hh">{section.title}</div>}
-                    <SectionView title={section.title} body={section.body} />
+                    <SectionView title={section.title} body={section.body} timelineTail={section.title === '进展' ? detail?.timeline?.slice(-20) : undefined} />
                   </div>
                 ))}
               {sections.length === 0 && <div className="ib-butler-ap-empty">这份台账还没有内容。</div>}

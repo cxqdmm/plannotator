@@ -285,3 +285,27 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 /* 在办栈：管家未读的条目（左侧主色细条 + 标题加重），已读恢复常规。 */
 .ib-qproto-read { flex: none; width: 30px; font-size: 10px; font-weight: 650; color: var(--muted-foreground); }
 .ib-qproto-read.unread { color: var(--primary, #3B6EF6); font-weight: 700; }
+
+/* ── 事件组模块（owner 2026-12-05 spec 管家事件管理）：一组 = 一个需求的事件收件箱。
+ *    认领中（处理中）整卡呼吸主色边；act 级（紧急）徽红。事件行按级别着色，时间用等宽。 */
+.ib-butler-grp { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: color-mix(in oklch, var(--background) 92%, transparent); }
+.ib-butler-grp[data-state='claimed'] { border-color: var(--primary, #3B6EF6); }
+.ib-butler-grp-hd { all: unset; cursor: pointer; display: flex; align-items: baseline; gap: 6px; }
+.ib-butler-grp-hd:hover .ib-butler-grp-title { text-decoration: underline; }
+.ib-butler-grp-state { flex: none; font-size: 10px; font-weight: 650; color: var(--muted-foreground); }
+.ib-butler-grp[data-state='claimed'] .ib-butler-grp-state { color: var(--primary, #3B6EF6); }
+.ib-butler-grp-state[data-kind='banked'] { font-style: normal; opacity: 0.85; }
+.ib-butler-grp-level { flex: none; font-size: 10px; font-weight: 700; color: #c2410c; }
+.ib-butler-grp-title { font-size: 12.5px; }
+.ib-butler-grp-meta { font-size: 10.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.ib-butler-grp-events { display: flex; flex-direction: column; gap: 2px; max-height: 132px; overflow-y: auto; }
+.ib-butler-grp-ev { display: flex; align-items: baseline; gap: 4px; font-size: 11px; line-height: 1.5; color: color-mix(in oklch, var(--foreground) 80%, transparent); word-break: break-word; }
+.ib-butler-grp-ev i { flex: none; font-style: normal; font-family: var(--mono, ui-monospace, monospace); font-size: 10px; color: var(--muted-foreground); }
+.ib-butler-grp-ev-text { flex: 1 1 auto; min-width: 0; }
+.ib-butler-grp-src { flex: none; font-size: 9.5px; font-weight: 650; color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 4px; padding: 0 3px; }
+.ib-butler-grp-src[data-actor='person'] { color: var(--primary, #3B6EF6); }
+.ib-butler-grp-src[data-actor='butler'] { color: #0e7490; }
+.ib-butler-grp-src[data-actor='system'] { color: var(--muted-foreground); opacity: 0.8; }
+.ib-butler-grp-ev[data-level='act'] { color: #c2410c; font-weight: 600; }
+.ib-butler-grp-ev[data-level='record'] { color: var(--muted-foreground); }
+.ib-butler-grp-ev.more { color: var(--muted-foreground); font-size: 10.5px; }

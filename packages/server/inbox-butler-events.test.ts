@@ -253,6 +253,45 @@ describe("the ledger and the brief", () => {
     events.stop();
   });
 
+  // ── 事件组路由（owner 2026-12-05 spec 管家事件管理）：需求事件的唯一消费路径是组，
+  //    不再触发 digest 唤醒；无归属的少数事件维持 digest 路径。──
+  test("requirement-affiliated events go to the group (never the digest wake); unaffiliated keep the digest wake", async () => {
+    const routes = requirements();
+    const grouped: string[] = [];
+    const woken: string[] = [];
+    const events = createButlerEvents({
+      dir: join(root, "butler"),
+      requirements: { store: routes.store, watch: routes.watch },
+      pollMs: 10,
+      wakeDelayMs: 10,
+      onGroupEvent: (event) => grouped.push(event.subject.requirement ?? "?"),
+      onWake: (digest) => woken.push(digest),
+    });
+    events.start();
+    const requirement = routes.store.create({ title: "登录页改版" });
+    routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/a.md", title: "登录页设计" });
+    await Bun.sleep(60);
+    // 需求事件：进了组，没有触发 digest 唤醒。
+    expect(grouped).toContain(requirement.id);
+    expect(woken).toEqual([]);
+    // 无归属的 notify 事件（豁免过滤的 session.failed）：digest 唤醒照旧，不进组。
+    events.record({
+      id: "be_sess_x_failed_1",
+      at: new Date().toISOString(),
+      domain: "session",
+      kind: "session.failed",
+      subject: { session: "ses_orphan" },
+      actor: "agent",
+      summary: "某个会话失败了：超时",
+      dedupe: "sess:ses_orphan:failed:1",
+      level: "notify",
+    });
+    await Bun.sleep(60);
+    expect(woken.length).toBeGreaterThan(0);
+    expect(grouped).not.toContain("?");
+    events.stop();
+  });
+
   test("the same fact is handled once even when it arrives twice", () => {
     const routes = requirements();
     const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
@@ -321,11 +360,12 @@ describe("the cursor", () => {
 });
 
 describe("the Inbox journal and the digest", () => {
-  test("a linked thread's messages and questions land once and reach the brief/digest", () => {
+  test("a linked thread's messages and questions land once and reach the group (not the digest)", () => {
     const routes = requirements();
     const lines: InboxLine[] = [];
     const messages = new Map<string, InboxMessage>();
     const listeners = new Set<(line: InboxLine) => void>();
+    const grouped: string[] = [];
     let seq = 0;
     const inbox = {
       cursor: () => seq,
@@ -337,7 +377,7 @@ describe("the Inbox journal and the digest", () => {
       message: (id: string) => messages.get(id) ?? null,
       threadSubject: (threadId: string) => messages.get(threadId)?.subject ?? null,
     };
-    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, inbox, pollMs: 10, now: () => 10_000 });
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, inbox, pollMs: 10, now: () => 10_000, onGroupEvent: (event) => grouped.push(event.summary) });
     events.start();
 
     const requirement = routes.store.create({ title: "登录页改版" });
@@ -357,52 +397,43 @@ describe("the Inbox journal and the digest", () => {
     push({ v: 1, seq: 3, at: at(9_300), kind: "question", id: question.id, record: question });
 
     expect(events.recent().map((event) => event.kind).filter((kind) => kind !== "system.first_attach" && !kind.startsWith("requirement."))).toEqual(["thread.person_message", "thread.agent_message", "thread.agent_question"]);
+    // 需求事件的唯一消费路径是组（owner 2026-12-05 spec 管家事件管理）：汇报与问题都进组。
+    expect(grouped.join("\n")).toContain("遇到一个问题");
+    expect(grouped.join("\n")).toContain("用哪个配色？");
+    // digest 不再承载需求事件——它只留无归属事件与标准像（标准像会带待办文本，属台账
+    // 状态而非事件行，不算复读）。
     const digest = events.takeDigest();
-    expect(digest).toContain("【动态】");
-    // The execution session's reply is in the wake, not only its question.
-    expect(digest).toContain("遇到一个问题");
-    expect(digest).toContain("用哪个配色？");
-    // Said once: the next look has no NEW content — only the standing picture
-    // （挂了需求且有问题待答，标准像那一行本来就该在）.
-    const again = events.takeDigest();
-    expect(again).not.toContain("遇到一个问题");
-    expect(again).not.toContain("帮我看看");
-
-    // 同一线程不到 30 分钟又来一条真回复：内容类事件不被静默吞掉。
-    const later = { ...agent, id: "msg_3", body: "新的方案也出好了" } as unknown as InboxMessage;
-    messages.set(later.id, later);
-    push({ v: 1, seq: 4, at: at(11_000), kind: "message", id: later.id, record: later });
-    const next = events.takeDigest();
-    expect(next).toContain("新的方案也出好了");
+    expect(digest).not.toContain("汇报了一条消息");
+    expect(digest).not.toContain("在等主人回答");
     events.stop();
   });
 
-  test("choreography events co-deliver a → directive line (spec: 动态提示词注入)", async () => {
+  test("choreography events reach the group; the directive lives in the ledger's next_action (spec: 动态提示词注入)", async () => {
     const routes = requirements();
-    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    const grouped: string[] = [];
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10, onGroupEvent: (event) => grouped.push(event.summary) });
     events.start();
     const requirement = routes.store.create({ title: "登录页改版" });
     routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/a.md", title: "登录页设计" });
-    const digest = events.takeDigest();
-    expect(digest).toContain("交付提案《登录页设计》");
-    expect(digest).toContain("→ 调 request-review 挂上审批，等主人裁决");
-    // 台账「下一步」与摘要指令同表驱动（单一来源）：读侧渲染出的文案一致。
+    expect(grouped.join("\n")).toContain("交付提案《登录页设计》");
+    expect(events.takeDigest()).not.toContain("交付提案《登录页设计》");
+    // 台账「下一步」仍带指令（单一来源的读侧文案）。
     expect(events.ledger(requirement.id)!.next_action?.text).toContain("request-review");
     events.stop();
   });
 
-  test("checklist and file deliveries carry their own directives; plain facts carry none", async () => {
+  test("checklist and file deliveries reach the group with their own ledger directives", async () => {
     const routes = requirements();
-    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    const grouped: string[] = [];
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10, onGroupEvent: (event) => grouped.push(event.summary) });
     events.start();
     const requirement = routes.store.create({ title: "登录页改版" });
     routes.store.deliver(requirement.id, { kind: "checklist", ref: "/tmp/c.md", title: "验收清单" });
     routes.store.deliver(requirement.id, { kind: "file", ref: "/tmp/f.png", title: "效果图" });
-    const digest = events.takeDigest();
-    expect(digest).toContain("→ 对照需求卡的验收段把清单送审（request-review），等主人裁决");
-    expect(digest).toContain("→ 把文件挂上审批（request-review），等主人裁决");
-    // record 级事实（开始了一个会话）不带指令行。
-    expect(digest).not.toMatch(/→ .*开始了一个会话/);
+    expect(grouped.join("\n")).toContain("验收清单");
+    expect(grouped.join("\n")).toContain("效果图");
+    // digest 不含交付事件行（标准像的「审阅：…」是台账待办，不是事件复读）。
+    expect(events.takeDigest()).not.toContain("交付了");
     events.stop();
   });
 
@@ -449,11 +480,12 @@ describe("the Inbox journal and the digest", () => {
   });
 
   // 海报线程现场（owner 2026-12-04）：没挂需求的线程汇报进展，管家不该收到；挂了的照常。
-  test("a linked thread's report lands in the digest; an unlinked one is ignored", async () => {
+  test("a linked thread's report lands in the group; an unlinked one is ignored", async () => {
     const routes = requirements();
     const lines: InboxLine[] = [];
     const messages = new Map<string, InboxMessage>();
     const listeners = new Set<(line: InboxLine) => void>();
+    const grouped: string[] = [];
     let seq = 0;
     const inbox = {
       cursor: () => seq,
@@ -464,7 +496,7 @@ describe("the Inbox journal and the digest", () => {
       },
       message: (id: string) => messages.get(id) ?? null,
     };
-    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, inbox, pollMs: 10 });
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, inbox, pollMs: 10, onGroupEvent: (event) => grouped.push(event.summary) });
     events.start();
     const requirement = routes.store.create({ title: "PC 横版海报" });
     routes.store.link(requirement.id, "msg_poster");
@@ -476,9 +508,8 @@ describe("the Inbox journal and the digest", () => {
       ({ id, thread_id: threadId, project_id: "p", subject: null, body, created_at: at(Date.now()), author: { kind: "agent", host: "opencode", session: "ses_x", name: "海报助手" }, reply_to: null, resolved_at: null, idempotency_key: null } as unknown as InboxMessage);
     push(report("msg_linked_report", "msg_poster", "海报出了两版，等裁决"));
     push(report("msg_loose_report", "msg_loose", "海报线程自己的进展汇报"));
-    const digest = events.takeDigest();
-    expect(digest).toContain("海报出了两版");
-    expect(digest).not.toContain("海报线程自己的进展汇报");
+    expect(grouped.join("\n")).toContain("海报出了两版");
+    expect(grouped.join("\n")).not.toContain("海报线程自己的进展汇报");
     events.stop();
   });
 
@@ -486,12 +517,13 @@ describe("the Inbox journal and the digest", () => {
   // 的台账行要从实况消失，等待清单（标准像）也不再认它。
   test("a deleted requirement's ledger drops out of the live view and the standing line", async () => {
     const routes = requirements();
-    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    const grouped: string[] = [];
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10, onGroupEvent: (event) => grouped.push(event.summary) });
     events.start();
     const requirement = routes.store.create({ title: "D2C" });
     events.record({ id: "be_del_1", at: at(1_000), domain: "session", kind: "thread.agent_question", subject: { requirement: requirement.id, thread: "thr_d" }, actor: "agent", summary: "D2C 在等主人回答：用哪个配色？", dedupe: "dd1", level: "notify" });
-    const first = events.takeDigest();
-    expect(first).toContain("把问题转达主人");
+    // 需求事件进组（digest 不再承载它）。
+    expect(grouped.join("\n")).toContain("D2C 在等主人回答");
     // 事实消化后的下一拍：标准像报告这件「等你」。
     const standing = events.takeDigest();
     expect(standing).toContain("现在等你 1 件");
@@ -510,31 +542,32 @@ describe("the Inbox journal and the digest", () => {
     events.stop();
   });
 
-  test("approval results and expecting nudges carry theirs (via record)", async () => {
-    const events = createButlerEvents({ dir: join(root, "butler"), pollMs: 10 });
+  test("approval results and expecting nudges reach their requirement groups (via record)", async () => {
+    const grouped: string[] = [];
+    const events = createButlerEvents({ dir: join(root, "butler"), pollMs: 10, onGroupEvent: (event) => grouped.push(event.summary) });
     events.start();
     events.record({ id: "be_act_1", at: at(1_000), domain: "requirement", kind: "butler.action.approved", subject: { requirement: "req_1" }, actor: "butler", summary: "主人批准，管家完成了：建需求卡《编曲 skill》", dedupe: "d1", level: "notify" });
     events.record({ id: "be_exp_1", at: at(1_100), domain: "requirement", kind: "requirement.expecting", subject: { requirement: "req_1" }, actor: "system", summary: "《编曲 skill》还在等 spec，已到点（第 1 次）", dedupe: "d2", level: "notify", nag: { no: 1, stalled: false } });
     events.record({ id: "be_exp_2", at: at(1_200), domain: "requirement", kind: "requirement.expecting", subject: { requirement: "req_2" }, actor: "system", summary: "《登录页》可能卡住了（第 3 次）", dedupe: "d3", level: "notify", nag: { no: 3, stalled: true } });
-    const digest = events.takeDigest();
-    expect(digest).toContain("→ 按结果回复主人并提下一步（如启动执行会话）");
-    expect(digest).toContain("→ 用 tell-session 提醒会话交付 spec");
-    expect(digest).toContain("→ 不再催，向主人上报会话可能卡住");
+    expect(grouped.join("\n")).toContain("建需求卡《编曲 skill》");
+    expect(grouped.join("\n")).toContain("已到点（第 1 次）");
+    expect(grouped.join("\n")).toContain("可能卡住了（第 3 次）");
     events.stop();
   });
 
-  test("the same directive across two requirements appears once in one digest", async () => {
+  test("deliveries of two requirements each land in their own group; the digest carries neither", async () => {
     const routes = requirements();
-    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    const grouped: { req: string; summary: string }[] = [];
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10, onGroupEvent: (event) => grouped.push({ req: event.subject.requirement ?? "", summary: event.summary }) });
     events.start();
     const one = routes.store.create({ title: "登录页" });
     const two = routes.store.create({ title: "工作台" });
     routes.store.deliver(one.id, { kind: "design-doc", ref: "/tmp/a.md", title: "登录页设计" });
     routes.store.deliver(two.id, { kind: "design-doc", ref: "/tmp/b.md", title: "工作台设计" });
+    expect(grouped.some((entry) => entry.req === one.id && entry.summary.includes("登录页设计"))).toBe(true);
+    expect(grouped.some((entry) => entry.req === two.id && entry.summary.includes("工作台设计"))).toBe(true);
     const digest = events.takeDigest();
-    expect(digest).toContain("交付提案《登录页设计》");
-    expect(digest).toContain("交付提案《工作台设计》");
-    expect(digest.split("→ 调 request-review 挂上审批，等主人裁决")).toHaveLength(2);
+    expect(digest).not.toContain("交付提案");
     events.stop();
   });
 
@@ -601,10 +634,15 @@ describe("the Inbox journal and the digest", () => {
       routes.store.deliver(requirement.id, { kind: "design-doc", ref: `/tmp/${index}.md`, title: `设计 ${index}` });
     }
     await Bun.sleep(40);
-    // Many deliveries, one wake (merged by the delay), and its lines stay within the budget.
+    // 需求事件一条都不唤醒（owner 2026-12-05 spec 管家事件管理：组是它们的消费路径，
+    // 14 条交付 = 0 次唤醒，不吵主人）；再补一条无归属事件，才有一条 10ms 合并的唤醒。
+    expect(wakes.length).toBe(0);
+    for (let index = 0; index < 3; index++) {
+      events.record({ id: `be_orphan_${index}`, at: at(1_000 + index), domain: "session", kind: "session.failed", subject: { session: `ses_o_${index}` }, actor: "agent", summary: `孤儿会话失败 ${index}`, dedupe: `orphan:${index}` , level: "notify" });
+    }
+    await Bun.sleep(40);
     expect(wakes.length).toBe(1);
     expect(wakes[0]!.split("\n").length).toBeLessThanOrEqual(12);
-    expect(wakes[0]).toContain("还有");
     events.stop();
   });
 

@@ -195,6 +195,25 @@ describe("the butler streaming chat", () => {
     expect(resumed.at(-1)).toBe(state.sessionId);
   });
 
+  // ── 需求组批处理（owner 2026-12-05 spec 管家事件管理）：事件组的执行体在管家侧 ──
+  test.skipIf(process.platform === "win32")("processGroup：整组事件一次回合说完（带台账指针），成功返回 true 且落历史", async () => {
+    const butler = await loadButler(fakeBin);
+    expect(butler.canProcessGroup()).toBe(true);
+    const spoken = await butler.processGroup({
+      req: "req_grp1",
+      title: "桌宠前后端",
+      events: [
+        { at: "2026-12-05T01:00:00.000Z", kind: "thread.agent_question", level: "notify", summary: "会话在等主人回答：用哪个图标库？" },
+        { at: "2026-12-05T01:05:00.000Z", kind: "session.working", level: "record", summary: "会话在干活" },
+      ],
+    });
+    expect(spoken).toBe(true);
+    const raw = readFileSync(join(home, "plannotator-butler", "history.jsonl"), "utf8");
+    expect(raw).toContain("需求组批处理");
+    expect(raw).toContain("用哪个图标库");
+    expect(raw).toContain("req_grp1");
+  });
+
   // 现场事故 2026-12-01：一个月的会话撑爆模型窗口，GLM 每轮 400/1210，管家永久哑火。
   // 自愈：本轮内丢掉旧会话、bootstrap 新会话把这句答完，主人什么都不用做。
   test.skipIf(process.platform === "win32")("a session that overflows self-heals inside the turn: fresh session, reply still lands", async () => {

@@ -8,7 +8,7 @@
  * （原型三方案 B 球权分组 / C 聚焦面板已按「被否即删」移除；截图存 scratch-live-proto/。）
  */
 import { useEffect, useState } from 'react';
-import { inboxApi, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
+import { inboxApi, type InboxButlerGroupItem, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
 import { requirementStageLabel, type RequirementStage } from '@plannotator/core/requirements-types';
 
 function stageWord(stage: string): string {
@@ -63,6 +63,9 @@ interface Props {
   rows: InboxButlerLedgerRow[];
   /** 在办栈（owner 2026-11-30 spec）：等管家处理的事，账本路由派生，处理完出栈。 */
   queue: InboxButlerQueueItem[];
+  /** 事件组（owner 2026-12-05 spec 管家事件管理）：一需求一组的事件收件箱——「管家还
+   *  不知道什么」，批处理消费后整组消失；与在办栈（还欠什么）互不替代。 */
+  groups: InboxButlerGroupItem[];
   /** 全局三数（概览列收敛后由实况承担）：需要你 / 在跑 / 待批。 */
   totals: { needYou: number; running: number; pending: number };
   /** 需求 → 待批数（行上待批徽语用）。 */
@@ -73,7 +76,7 @@ interface Props {
   onOpenApprovals: () => void;
 }
 
-export function LiveDuty({ rows, queue, totals, pendingByReq, delivSeen, onOpenReq, onOpenApprovals }: Props) {
+export function LiveDuty({ rows, queue, groups, totals, pendingByReq, delivSeen, onOpenReq, onOpenApprovals }: Props) {
   // 阈值从配置读（配置抽屉改了这里跟着变）。
   const [thresholds, setThresholds] = useState<Thresholds>({ idleMinutes: 20, cooldownMinutes: 20, maxNags: 2 });
   useEffect(() => {
@@ -92,6 +95,7 @@ export function LiveDuty({ rows, queue, totals, pendingByReq, delivSeen, onOpenR
   return (
     <div className="ib-butler-live">
       <QueueView items={queue} tick={tick} onOpenReq={onOpenReq} onOpenApprovals={onOpenApprovals} />
+      <GroupsView groups={groups} onOpenReq={onOpenReq} />
       <div className="ib-butler-live-sum">
         <span className="ib-butler-live-sum-num">需要你 <b>{totals.needYou}</b></span>
         <span className="ib-butler-live-sum-num">在跑 <b>{totals.running}</b></span>
@@ -112,10 +116,67 @@ export function LiveDuty({ rows, queue, totals, pendingByReq, delivSeen, onOpenR
   );
 }
 
-/** 值班单的一行：状态灯 + 标题·阶段 + 徽语 + 右侧倒计时 + 悬停动作。 */
+/** 事件组模块（owner 2026-12-05 spec 管家事件管理）：一组 = 一个需求的事件收件箱——
+ *  动态展示「管家还不知道什么」。批处理消费（ack 清箱）后整组消失；认领中（管家正在
+ *  处理这一组）标「处理中」。与在办栈互补：在办 = 还欠什么（状态），事件组 = 还没听到
+ *  什么（信息增量）。 */
+const GROUP_LEVEL_LABEL: Record<string, string> = { act: '紧急', notify: '通知', record: '记录' };
+/** 事件来源徽（owner 2026-12-05「每个事件的来源要可追溯」）：这行事实是谁产生的。
+ *  事件组与台账进展时间线共用。 */
+export const GROUP_ACTOR_LABEL: Record<string, string> = { person: '主人', agent: '会话', butler: '管家', system: '系统' };
+
+function GroupsView({ groups, onOpenReq }: { groups: InboxButlerGroupItem[]; onOpenReq: (req: string) => void }) {
+  const clock = (iso: string | null): string => (iso ? iso.slice(11, 16) : '');
+  // 组态标签：认领中＝管家正在处理；有 notify/act＝待处理（调度候选）；只有 record＝攒着
+  // （选组策略：背景事实不成候选，等下一个行动级事件带着一起消费——不是卡住）。
+  const stateWord = (group: InboxButlerGroupItem): string =>
+    group.state === 'claimed' ? '处理中' : group.level === 'record' ? '攒着' : '待处理';
+  return (
+    <div className="ib-qproto ib-butler-grps">
+      <div className="ib-qproto-hd">
+        <b>事件组</b>
+        <span>{groups.length > 0 ? `${groups.length} 组未消费 · 管家空闲时逐组批处理 · 处理完清组` : '没有未消费的事件组'}</span>
+      </div>
+      {groups.length === 0 ? (
+        <div className="ib-qproto-empty">管家听到的需求事件都已消费。</div>
+      ) : (
+        groups.map((group) => (
+          <div key={group.req} className="ib-butler-grp" data-state={group.state} data-level={group.level}>
+            <button type="button" className="ib-butler-grp-hd" onClick={() => onOpenReq(group.req)} title={group.level === 'record' ? '只有背景事实（record 级）：攒着，等下一个需要行动的事件带着一起批处理' : '打开这个需求的台账'}>
+              <span className="ib-butler-grp-state" data-kind={group.level === 'record' ? 'banked' : undefined}>{stateWord(group)}</span>
+              {group.level === 'act' && <span className="ib-butler-grp-level" data-level="act">{GROUP_LEVEL_LABEL.act}</span>}
+              <b className="ib-butler-grp-title">{group.title || group.req}</b>
+              <span className="ib-butler-grp-meta">
+                {group.count} 条 · {clock(group.firstAt)}–{clock(group.lastAt)}
+              </span>
+            </button>
+            <div className="ib-butler-grp-events">
+              {group.events.slice(-8).map((event) => (
+                <span key={event.id} className="ib-butler-grp-ev" data-level={event.level} title={`${clock(event.at)} · ${event.kind}${event.actor ? ` · 来源:${GROUP_ACTOR_LABEL[event.actor] ?? event.actor}` : ''}`}>
+                  <i>{clock(event.at)}</i>
+                  <span className="ib-butler-grp-ev-text">{event.summary}</span>
+                  {event.actor && <span className="ib-butler-grp-src" data-actor={event.actor}>{GROUP_ACTOR_LABEL[event.actor] ?? event.actor}</span>}
+                </span>
+              ))}
+              {group.events.length > 8 && <span className="ib-butler-grp-ev more">…前 {group.events.length - 8} 条省略</span>}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** 值班单的一行：状态灯 + 标题·阶段 + 徽语 + 右侧会话状态与上次回顾 + 悬停动作。
+ *  （owner 2026-12-05 spec 管家回顾机制：催办倒计时退役——「到点即催」的机械时代结束，
+ *  右侧改显会话事实（干活/闲置时长）与管家的上次回顾决定；「催」保留为主人手动直通。） */
+const REVIEW_DECISION_WORD: Record<string, string> = { nagged_session: '已催会话', escalated_owner: '已上报', awaiting_owner: '等主人', holding: '按约定待命', advanced: '管家推进', noop: '看过无事' };
+
 function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, onOpenReq }: { row: InboxButlerLedgerRow; thresholds: Thresholds; pendingByReq: Record<string, number>; delivSeen: string | null; onOpenApprovals: () => void; onOpenReq: (req: string) => void }) {
   const d = deriveRow(row, thresholds, delivSeen, pendingByReq);
-  const state = d.stalled || d.due ? 'stall' : d.working ? 'busy' : d.counting ? 'idle' : 'off';
+  const review = (row as InboxButlerLedgerRow & { review?: { decision: string; why?: string; checkpoint?: string; at: string } }).review ?? null;
+  const escalated = review?.decision === 'escalated_owner';
+  const state = escalated ? 'stall' : d.working ? 'busy' : d.counting ? 'idle' : 'off';
   return (
     <div className="ib-butler-live-line" data-state={state} data-ball={(row.questions ?? []).length > 0 ? '' : undefined}>
       <div className="ib-butler-live-line-row">
@@ -124,7 +185,8 @@ function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, o
           <b className="ib-butler-live-line-title">{row.title}</b>
           <span className="ib-butler-live-line-stage">{stageWord(row.stage)}</span>
           {d.fresh && <span className="ib-butler-live-tag fresh">新交付物</span>}
-          {d.stalled && <span className="ib-butler-live-tag warn">已升级</span>}
+          {(row.changes?.open ?? 0) > 0 && <span className="ib-butler-live-tag warn" title={`变更 R${row.changes!.total} 未决——会话按本轮 delta 返工中`}>R{row.changes!.total}·变更中</span>}
+          {escalated && <span className="ib-butler-live-tag warn">已上报</span>}
         </span>
         {/* 卡片细分数字（owner 2026-11-30「需要你=审批和问题」）：问题=阻塞球，待批=审批面板里的送审/动作。 */}
         <span className="ib-butler-live-line-counts" title="问题=等您答复的 · 待批=等您批准的（含交付物送审） · 会话=名下活会话">
@@ -134,27 +196,18 @@ function LiveLine({ row, thresholds, pendingByReq, delivSeen, onOpenApprovals, o
           )}
           <span className="sess">会话 {d.live.sessions}</span>
         </span>
-      {/* 催办状态明细（owner 2026-11-29「实况上看不到催办的状态处理」）：阶段 + 余几次。 */}
+      {/* 会话状态与上次回顾（owner 2026-12-05）：事实 + 管家的判断，不再有机械倒计时。 */}
       <span
         className="ib-butler-live-line-cd"
         title={
-          d.blocked ? "需求正拿着问题等您答复：阻塞不是卡住，催办暂停"
-          : d.working ? "会话在出活：倒计时暂停，不催"
-          : d.live.sessions === 0 ? "名下没有活会话：不在催办轨道上"
-          : d.stalled ? "两轮催办无果已升级上报，不再重复催"
-          : d.due ? "已到点：管家正要来催"
-          : d.cooling ? "刚催过，冷却中" : "会话闲置走秒，到点即催"
+          review ? `上次回顾（${review.at.slice(11, 16)}）：${REVIEW_DECISION_WORD[review.decision] ?? review.decision}${review.why ? `——${review.why}` : ''}${review.checkpoint ? `（复核点：${review.checkpoint}）` : ''}`
+          : d.working ? '会话在出活' : d.counting ? '会话闲置中（回顾时管家判断要不要催）' : '名下没有活会话'
         }
       >
-        {!d.working && d.blocked && <span className="ib-butler-live-line-cd-v hold">等你答复·暂停</span>}
-        {d.working && <span className="ib-butler-live-line-cd-v busy">干活中·暂停</span>}
-        {!d.working && !d.blocked && d.counting && d.stalled && <span className="ib-butler-live-line-cd-v warn">已升级·不再催</span>}
-        {!d.working && !d.blocked && d.counting && !d.stalled && d.due && <span className="ib-butler-live-line-cd-v due">已到点·余{d.remain}次</span>}
-        {!d.working && !d.blocked && d.counting && !d.stalled && !d.due && d.cooling && d.coolLeft !== null && <span className="ib-butler-live-line-cd-v cool">冷却 {mmss(d.coolLeft)}·余{d.remain}次</span>}
-        {!d.working && !d.blocked && d.counting && !d.stalled && !d.due && !d.cooling && <span className="ib-butler-live-line-cd-v">距催 {mmss(d.idleLeft ?? 0)}·余{d.remain}次</span>}
-        {!d.counting && !d.working && !d.blocked && (d.live.sessions > 0 || d.nags > 0) && !d.stalled && <span className="ib-butler-live-line-cd-v off">已催 {d.nags}·余{d.remain}次</span>}
-        {!d.counting && !d.working && !d.blocked && d.live.sessions === 0 && d.nags === 0 && <span className="ib-butler-live-line-cd-v off">不催</span>}
-        {!d.counting && !d.working && !d.blocked && d.live.sessions === 0 && d.stalled && <span className="ib-butler-live-line-cd-v warn">已升级·不再催</span>}
+        {d.working && <span className="ib-butler-live-line-cd-v busy">干活中</span>}
+        {!d.working && d.counting && <span className="ib-butler-live-line-cd-v">闲置 {mmss(d.idleMs ?? 0)}</span>}
+        {!d.counting && !d.working && <span className="ib-butler-live-line-cd-v off">无会话</span>}
+        {review && <span className={`ib-butler-live-line-cd-v${escalated ? ' warn' : ''}`}>{REVIEW_DECISION_WORD[review.decision] ?? review.decision}</span>}
       </span>
         <span className="ib-butler-live-line-acts">
           <button type="button" className="ib-butler-live-act" onClick={() => onOpenReq(row.req)}>台账</button>
@@ -349,10 +402,10 @@ function QueueView({ items, tick, onOpenReq, onOpenApprovals }: { items: InboxBu
     <div className="ib-qproto">
       <div className="ib-qproto-hd">
         <b>在办</b>
-        <span>{sorted.length > 0 ? `${sorted.length} 件等管家处理${unread > 0 ? ` · ${unread} 件管家未读` : ''} · 处理完自动出栈` : '管家没有在办的事'}</span>
+        <span>{sorted.length > 0 ? `${sorted.length} 件未闭环 · 各归其主（您的批 / 管家的催 / 裁决落地）${unread > 0 ? ` · ${unread} 件管家未读` : ''} · 闭环自动出栈` : '没有未闭环的事'}</span>
       </div>
       {sorted.length === 0 ? (
-        <div className="ib-qproto-empty">管家没有在办的事。</div>
+        <div className="ib-qproto-empty">没有未闭环的事。</div>
       ) : (
         sorted.map((item, index) => (
           <button

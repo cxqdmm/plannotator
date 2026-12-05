@@ -67,6 +67,9 @@ export function createButlerDataRoutes(options: {
   /** 事件投影器（inbox-butler-events.ts 的结构子集）：删需求/清台账要同步清内存台账，
    *  否则实况/简报读的还是删掉的那份（owner 2026-12-04「需求删了实况里还在」）。 */
   events?: { forgetRequirement(requirement: string): void; forgetAllLedgers(): void };
+  /** 事件组引擎（owner 2026-12-05 spec 管家事件管理）：删需求清它的组收件箱；
+   *  「全部清空」连未消费的事件一起清。 */
+  groups?: { forget(requirement: string): void; forgetAll(): void };
   cardsDir: string;
 }): (req: Request, url: URL) => Promise<Response | null> {
   const requirementIds = (): Set<string> => {
@@ -114,6 +117,8 @@ export function createButlerDataRoutes(options: {
     }
     // 内存台账同步清：实况/简报/唤醒读的是投影器的内存表，只删文件它们看不见。
     options.events?.forgetRequirement(id);
+    // 它的事件组收件箱一并撤下：组没有需求就没有归属，不该再等批处理。
+    options.groups?.forget(id);
     const title = id;
     butlerTraceOf(butlerDir()).append({
       at: new Date().toISOString(),
@@ -143,6 +148,8 @@ export function createButlerDataRoutes(options: {
     if (tier === "all") options.approvals.clear();
     // 台账档与全部档：内存台账同步清（同 forgetRequirement 的道理——实况读的是内存表）。
     if (tier === "ledger" || tier === "all") options.events?.forgetAllLedgers();
+    // 全部档连未消费的事件组一起清（owner 2026-12-05 spec 管家事件管理）。
+    if (tier === "all") options.groups?.forgetAll();
     return Response.json({ ok: true });
   };
 

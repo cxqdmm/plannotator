@@ -81,6 +81,22 @@ export function butlerAuto(dir: string, action: string): boolean {
   // annotate-deliverable（owner 2026-11-30「1和2都是很好的方案」）：代为登记交付物是机械
   // 事实补录，默认直接允许——真正的拍板点在随后的送审审批里。
   if (action === "annotate-deliverable") return true;
+  // launch-session（owner 2026-12-04 spec 管家电话簿 Q4「launch 默认直接允许」）：开工是
+  // 管家找人干活的常规动作，每次都批等于主人替管家点鼠标——默认直接允许，偏好可改回。
+  // 幂等键与信任文件夹检查照旧（信任门仍归主人）。
+  if (action === "launch-session") return true;
+  // register-project（owner 2026-12-04 spec 管家电话簿 US 2「对话即登记」）：电话簿登记是
+  // 机械簿记，默认直接允许。
+  if (action === "register-project") return true;
+  // record-review（owner 2026-12-05 spec 管家回顾机制）：回顾结论落台账是机械簿记，
+  // 默认直接允许——真正的判断在管家脑子里，这里只管留痕。
+  if (action === "record-review") return true;
+  // record-change（owner 2026-12-05 spec 需求变更与收敛）：变更登记是管家记账,
+  // 默认直接允许——变更的决定权在源头（主人的话或裁决）,登记只是誊写。
+  if (action === "record-change") return true;
+  // archive-requirement（同 spec「归档语义迁移」）：收敛判定通过后的归档是机械扫尾,
+  // 默认直接允许;审批面板不再出现归档单（收敛看护自动执行,管家也可直行）。
+  if (action === "archive-requirement") return true;
   return false;
 }
 

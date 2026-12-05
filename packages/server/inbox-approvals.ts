@@ -23,7 +23,7 @@ import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionM
 import { butlerAuto, setButlerAuto } from "./inbox-butler-preferences";
 import type { ButlerEvent } from "./inbox-butler-events";
 
-export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable";
+export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "archive-requirement" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
 export type InboxApprovalStatus = "pending" | "approved" | "denied" | "failed";
 
 /** What the executor answers; only this reaches the approval record and the window. */
@@ -103,6 +103,8 @@ export interface InboxApprovals {
   readonly auto: (action: string) => boolean;
   readonly setAuto: (action: string, on: boolean) => void;
   readonly list: () => { pending: InboxApproval[]; decided: InboxApproval[]; auto: Record<string, boolean> };
+  /** 服务端内部的待批视图（带 payload）：同交付物防重挂用（owner 2026-12-05 现场修复）。 */
+  readonly pendingForGate: () => { pending: { id: string; action: string; payload: Record<string, unknown> }[] };
   readonly decide: (id: string, decision: "approve" | "deny", options?: { always?: boolean; note?: string | null; project_id?: string | null; agent?: string | null }) => Promise<{ ok: true; approval: InboxApproval } | { ok: false; code: string; error: string }>;
   /** Retry an approval that was approved but never executed (a daemon crash between the mark and the call). */
   readonly resume: () => Promise<void>;
@@ -202,17 +204,20 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
    *  最新稿。已裁决的（approved/denied）不可变：重放照旧返回原结果。 */
   /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 里提交批准/退回后，
    *  对应的待审 request-review 单自动销账——verdict 即决定，不再重复点批准。
-   *  没有匹配的待审单（已销/从未挂）返回 false，安静。 */
+   *  **全部匹配一起销**（owner 2026-12-05 现场：重复挂单年代 find 只清第一张，第二张漏网
+   *  挂在已归档需求上）。没有匹配的待审单（已销/从未挂）返回 false，安静。 */
   const resolveRequestReview = (deliverableId: string, approved: boolean, note?: string | null): boolean => {
-    const entry = file.approvals.find(
+    const matching = file.approvals.filter(
       (item) => item.status === "pending" && item.action === "request-review" && (item.payload as { deliverable?: string } | undefined)?.deliverable === deliverableId,
     );
-    if (!entry) return false;
-    entry.status = approved ? "approved" : "denied";
-    entry.result = { ok: true, requirement_id: entry.detail?.requirement ?? undefined };
-    entry.decided_at = new Date().toISOString();
+    if (matching.length === 0) return false;
+    for (const entry of matching) {
+      entry.status = approved ? "approved" : "denied";
+      entry.result = { ok: true, requirement_id: entry.detail?.requirement ?? undefined };
+      entry.decided_at = new Date().toISOString();
+      recordDecision(entry, approved ? "butler.action.approved" : "butler.action.denied", `主人在评审页裁决了：${entry.title}${note ? `（${note}）` : ""}`);
+    }
     save();
-    recordDecision(entry, approved ? "butler.action.approved" : "butler.action.denied", `主人在评审页裁决了：${entry.title}${note ? `（${note}）` : ""}`);
     for (const listener of listeners) {
       try {
         listener();
@@ -284,9 +289,26 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
         "launch-session": butlerAuto(options.butlerDir, "launch-session"),
         "archive-requirement": butlerAuto(options.butlerDir, "archive-requirement"),
         "stop-session": butlerAuto(options.butlerDir, "stop-session"),
+        // set-stage / annotate-deliverable / register-project（owner 2026-12-04）：机械簿记类，
+        // 默认直接允许——开关照常可关（spec 管家电话簿 Q4/US 2、管家工作流 §8）。
+        "set-stage": butlerAuto(options.butlerDir, "set-stage"),
+        "annotate-deliverable": butlerAuto(options.butlerDir, "annotate-deliverable"),
+        "register-project": butlerAuto(options.butlerDir, "register-project"),
+        "record-review": butlerAuto(options.butlerDir, "record-review"),
+        "record-change": butlerAuto(options.butlerDir, "record-change"),
       },
     };
   };
+
+  /** 服务端内部的待批视图（owner 2026-12-05 现场修复：同交付物防重要读 payload）：
+   *  带 payload——窗口的 list() 刻意剥掉载荷（安全决定），但管家动作层的防重比对
+   *  `payload.deliverable`，没有载荷防重就是空转（现场 01:00：同一交付物两张待批）。 */
+  const pendingForGate = () => ({
+    pending: file.approvals
+      .filter((entry) => entry.status === "pending")
+      .sort((a, b) => b.requested_at.localeCompare(a.requested_at))
+      .map((entry) => ({ id: entry.id, action: entry.action, payload: entry.payload })),
+  });
 
   /** The event the butler receives after a decision — the loop's closing line. */
   const recordDecision = (approval: InboxApproval, kind: "butler.action.approved" | "butler.action.denied" | "butler.action.failed", summary: string) => {
@@ -406,6 +428,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     auto,
     setAuto,
     list,
+    pendingForGate,
     clear() {
       file = { v: 1, approvals: [] };
       save();
@@ -465,8 +488,8 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
         const refused = windowWrite(req, body);
         if (refused) return refused;
         const action = body.action;
-        if (action !== "create-requirement" && action !== "update-requirement" && action !== "launch-session" && action !== "archive-requirement" && action !== "stop-session") {
-          return json({ error: "action: create-requirement, update-requirement, launch-session, archive-requirement or stop-session.", code: "validation_error" }, 422);
+        if (action !== "create-requirement" && action !== "update-requirement" && action !== "launch-session" && action !== "archive-requirement" && action !== "stop-session" && action !== "set-stage" && action !== "annotate-deliverable" && action !== "register-project" && action !== "record-review" && action !== "record-change") {
+          return json({ error: "action: create-requirement, update-requirement, launch-session, archive-requirement, stop-session, set-stage, annotate-deliverable or register-project.", code: "validation_error" }, 422);
         }
         if (body.mode !== "ask" && body.mode !== "auto") return json({ error: "mode: ask or auto.", code: "validation_error" }, 422);
         setAuto(action, body.mode === "auto");

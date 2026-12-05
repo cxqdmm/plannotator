@@ -11,7 +11,6 @@ import { useEffect, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel } from '../api';
 import { Icon } from '../icons';
-import { RequirementProjectPicker, type RequirementProjectChoice } from '../requirements/components/RequirementProjectPicker';
 import { deliverableContent, reviewDeliverable } from '../requirements/api';
 import { ButlerData } from './ButlerData';
 
@@ -24,6 +23,9 @@ const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'archive-requirement': '归档需求',
   'stop-session': '停止会话',
   'set-stage': '推进阶段',
+  'register-project': '登记项目',
+  'record-review': '回顾落账',
+  'record-change': '变更登记',
 };
 
 function timeOf(iso: string): string {
@@ -83,15 +85,11 @@ function RequestReviewPreview({ requirement, deliverable }: { requirement: strin
 function ApprovalCard({
   approval,
   busy,
-  projects,
-  onProjectsChanged,
   onDecide,
   open,
 }: {
   approval: InboxButlerApproval;
   busy: boolean;
-  projects: RequirementProjectChoice[];
-  onProjectsChanged: (projects: RequirementProjectChoice[]) => void;
   onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
   /** 原型（审批样式选型）：批阅台的卡文档默认展开。 */
   open?: boolean;
@@ -99,14 +97,11 @@ function ApprovalCard({
   const [always, setAlways] = useState(false);
   const [note, setNote] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState(approval.detail.project_id ?? '');
+  // 项目由管家按电话簿定了（Q10 撤选择器）：批准时原样随行，不在这里改。
+  const projectId = approval.detail.project_id ?? null;
   // 卡上自带的引擎（管家按主人原话填的才有的话）：批准时原样随行；引擎全局配置在设置页。
   const agent = approval.detail.agent ?? null;
   const card = approval.detail.card ?? '';
-  const selectedProject = projects.find((project) => project.id === projectId)
-    ?? (projectId && approval.detail.project_id === projectId
-      ? { id: projectId, name: approval.detail.project_name ?? projectId, root: approval.detail.project_root ?? '' }
-      : null);
   const noteId = `butler-ap-note-${approval.id}`;
   return (
     <article className="ib-butler-ap-card" data-action={approval.action}>
@@ -122,7 +117,13 @@ function ApprovalCard({
 
       <dl className="ib-butler-ap-facts">
         {approval.detail.agent && <div><dt>agent</dt><dd>{approval.detail.agent}</dd></div>}
-        {(approval.detail.project_name || approval.detail.project_id) && <div><dt>项目</dt><dd>{approval.detail.project_name ?? approval.detail.project_id}</dd></div>}
+        {/* 项目是管家按电话簿定的（owner 2026-12-04 spec Q10：主人批的是卡的内容，不再选项目）。 */}
+        {approval.detail.projects && approval.detail.projects.length > 0 && (
+          <div><dt>项目</dt><dd>{approval.detail.projects.map((entry) => entry.name).join('、')}</dd></div>
+        )}
+        {!approval.detail.projects?.length && (approval.detail.project_name || approval.detail.project_id) && (
+          <div><dt>项目</dt><dd>{approval.detail.project_name ?? approval.detail.project_id}</dd></div>
+        )}
         {approval.detail.folder && <div><dt>文件夹</dt><dd>{approval.detail.folder}</dd></div>}
         {approval.detail.session && <div><dt>会话</dt><dd>{approval.detail.session}</dd></div>}
         {approval.detail.thread && <div><dt>线程</dt><dd>{approval.detail.thread}</dd></div>}
@@ -130,16 +131,6 @@ function ApprovalCard({
         {approval.detail.released !== undefined && <div><dt>释放会话</dt><dd>{approval.detail.released}</dd></div>}
       </dl>
 
-      {approval.action === 'create-requirement' && (
-        <div className="ib-butler-ap-pickers">
-          <RequirementProjectPicker
-            projects={projects}
-            selected={selectedProject}
-            onPick={(project) => setProjectId(project?.id ?? '')}
-            onProjectsChanged={onProjectsChanged}
-          />
-        </div>
-      )}
       {approval.detail.contexts && approval.detail.contexts.length > 0 && (
         <div className="ib-butler-ap-ctx" aria-label="上下文">
           {approval.detail.contexts.map((context, index) => (
@@ -230,8 +221,6 @@ function ApprovalCard({
  * （原型 B 对话流 / C 清单快批已按「被否即删」移除；截图存 scratch-apr-proto/。） */
 export function ButlerApprovals({
   model,
-  projects,
-  onProjectsChanged,
   error,
   busy,
   onDecide,
@@ -239,10 +228,6 @@ export function ButlerApprovals({
 }: {
   model: InboxButlerApprovalsModel | null;
   error: string | null;
-  /** The approval being decided now, or null. */
-  projects: RequirementProjectChoice[];
-  /** A folder became (or was found as) a project in the card's picker: keep it for the other cards. */
-  onProjectsChanged: (projects: RequirementProjectChoice[]) => void;
   busy: string | null;
   onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
   onRefresh: () => void;
@@ -288,8 +273,6 @@ export function ButlerApprovals({
                 approval={current}
                 open
                 busy={busy === current.id}
-                projects={projects}
-                onProjectsChanged={onProjectsChanged}
                 onDecide={onDecide}
               />
             )}
@@ -325,11 +308,11 @@ export function ButlerAuthSettings({
 }: {
   model: InboxButlerApprovalsModel | null;
   error: string | null;
-  onMode: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage', mode: 'ask' | 'auto') => void;
+  onMode: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') => void;
 }) {
-  // set-stage 服务端默认"直接允许"（spec 管家工作流 §8）：auto 表里没有它时也显示 auto。
-  const modeOf = (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage'): 'ask' | 'auto' =>
-    action === 'set-stage' ? (model?.auto[action] === false ? 'ask' : 'auto') : (model?.auto[action] === true ? 'auto' : 'ask');
+  // 服务端 auto 表带全量键（含默认直接允许的动作，spec 管家电话簿 Q4/US 2），读表即得。
+  const modeOf = (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project'): 'ask' | 'auto' =>
+    model?.auto[action] === true ? 'auto' : 'ask';
   return (
     <div className="ib-butler-config">
       <EngineSettings />
@@ -341,10 +324,12 @@ export function ButlerAuthSettings({
         {([
           { action: 'create-requirement' as const, label: '建需求卡', hint: '管家整理好的卡，先给您看还是直接创建' },
           { action: 'update-requirement' as const, label: '改需求卡', hint: '按您的调整意见修改已有的卡（改后整卡过目）' },
-          { action: 'launch-session' as const, label: '启动执行会话', hint: '从需求卡开一个执行会话' },
+          { action: 'launch-session' as const, label: '启动执行会话', hint: '从需求卡开一个执行会话（默认直接允许）' },
           { action: 'archive-requirement' as const, label: '归档需求', hint: '退场并释放全部会话' },
           { action: 'stop-session' as const, label: '停止会话', hint: '打断正在跑的回合' },
           { action: 'set-stage' as const, label: '推进阶段', hint: '验收通过后的机械推进（默认直接允许）' },
+          { action: 'annotate-deliverable' as const, label: '登记交付物', hint: '代为补录交付物，随后送审（默认直接允许）' },
+          { action: 'register-project' as const, label: '登记项目', hint: '电话簿新户口，对话即登记（默认直接允许）' },
         ]).map(({ action, label, hint }) => {
           const mode = modeOf(action);
           return (
@@ -366,7 +351,8 @@ export function ButlerAuthSettings({
         })}
         <p className="ib-butler-switch-note">所有需要您点头的管家动作都在这里；批准后立刻执行，结果送回管家。</p>
       </section>
-      <ExpectingConfig />
+      {/* 催办节奏配置随 expecting 退役撤下（owner 2026-12-05 spec 管家回顾机制）：
+          节奏由整板回顾（15 分钟）接管，不再按分钟机械催办。 */}
       <ButlerData />
       {error && <p className="ib-butler-ap-error" role="alert">{error}</p>}
     </div>
@@ -429,73 +415,3 @@ export function EngineSettings() {
   );
 }
 
-export function ExpectingConfig() {
-  const fields = [
-    { key: 'idleMinutes' as const, label: '闲置阈值', hint: '会话闲置超过这么多分钟，管家去催（1–720）' },
-    { key: 'cooldownMinutes' as const, label: '催办冷却', hint: '两次催办的最小间隔分钟（1–720）' },
-    { key: 'maxNags' as const, label: '最多催办', hint: '超过这次数升级给主人（1–10）' },
-    { key: 'everyMinutes' as const, label: '检查间隔', hint: '多久检查一次期望是否达成（1–60）' },
-  ];
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    void inboxApi.butlerExpectingConfig().then((answer) => {
-      setValues({
-        idleMinutes: String(answer.idleMinutes),
-        cooldownMinutes: String(answer.cooldownMinutes),
-        maxNags: String(answer.maxNags),
-        everyMinutes: String(answer.everyMinutes),
-      });
-    }).catch(() => {});
-  }, []);
-
-  const save = () => {
-    const num = (k: string, fallback: number) => {
-      const parsed = Number.parseInt(values[k] ?? '', 10);
-      return Number.isFinite(parsed) ? parsed : fallback;
-    };
-    void inboxApi
-      .butlerExpectingConfigSave({
-        idleMinutes: num('idleMinutes', 20),
-        cooldownMinutes: num('cooldownMinutes', 20),
-        maxNags: num('maxNags', 2),
-        everyMinutes: num('everyMinutes', 1),
-      })
-      .then(() => {
-        setSaved(true);
-        setTimeout(() => setSaved(false), 1600);
-      });
-  };
-
-  return (
-    <div className="ib-butler-switch" aria-label="催办节奏">
-      <div className="ib-butler-switch-head">
-        <b>催办节奏</b>
-        <span>期望未达定时器的四档阈值</span>
-      </div>
-      {fields.map(({ key, label, hint }) => (
-        <div key={key} className="ib-butler-switch-row">
-          <span className="ib-butler-switch-name">
-            {label}
-            <small>{hint}</small>
-          </span>
-          <div className="ib-blp-pacing">
-            <input
-              type="number"
-              value={values[key] ?? ''}
-              onChange={(event) => setValues((current) => ({ ...current, [key]: event.target.value }))}
-              aria-label={label}
-            />
-            <span>分钟</span>
-          </div>
-        </div>
-      ))}
-      <div className="ib-butler-switch-row">
-        <button type="button" className="ib-blp-pacing-save" onClick={save} disabled={saved}>
-          {saved ? '已保存' : '保存节奏'}
-        </button>
-      </div>
-    </div>
-  );
-}

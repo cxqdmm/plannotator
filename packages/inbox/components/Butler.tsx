@@ -10,7 +10,7 @@ import { copyTextToClipboard } from '@plannotator/ui/utils/clipboard';
 import { isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
 import { Tip } from '@plannotator/ui/components/inbox-thread/Tip';
 import { Icon } from '../icons';
-import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
+import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerGroupItem, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
 
 import { ButlerApprovals, ButlerAuthSettings } from './ButlerApprovals';
 import { ButlerLedger } from './ButlerLedger';
@@ -83,6 +83,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
   /** 全量活跃台账行（等你清单与新交付物徽标的数据源；概览行点击定位台账用）。 */
   const [ledgerRows, setLedgerRows] = useState<InboxButlerLedgerRow[]>([]);
   const [butlerQueue, setButlerQueue] = useState<InboxButlerQueueItem[]>([]);
+  const [butlerGroups, setButlerGroups] = useState<InboxButlerGroupItem[]>([]);
   // 台账抽屉的定位（owner 2026-11-28 联动）：点概览行直达详情。
   const [ledgerPick, setLedgerPick] = useState<string | null>(null);
   /** header 上的刷新（owner 2026-11-28「刷新也放在 header 上」）：计数变化即触发台账重读。 */
@@ -112,8 +113,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
 
   const [approvalsModel, setApprovalsModel] = useState<InboxButlerApprovalsModel | null>(null);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
-  /** The Inbox's projects, for the card's project picker in the approval tab. */
-  const [projects, setProjects] = useState<{ id: string; name: string; root: string }[]>([]);
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const approvalsPending = approvalsModel?.approvals.pending.length ?? 0;
 
@@ -134,7 +133,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
   useEffect(() => {
     if (!open) return;
     loadApprovals();
-    void inboxApi.projectsList().then((answer) => setProjects(answer.projects ?? [])).catch(() => setProjects([]));
     const timer = setInterval(loadApprovals, 5000);
     return () => clearInterval(timer);
   }, [open]);
@@ -159,7 +157,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
     }
   };
 
-  const setApprovalMode = async (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage', mode: 'ask' | 'auto') => {
+  const setApprovalMode = async (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') => {
     setApprovalsError(null);
     try {
       await inboxApi.butlerApprovalSettings(action, mode);
@@ -223,6 +221,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
           const active = (answer?.ledgers ?? []).filter((row) => !row.archived);
           setLedgerRows(active);
           setButlerQueue(answer?.queue ?? []);
+          setButlerGroups(answer?.groups ?? []);
         })
         .catch(() => {});
     };
@@ -670,8 +669,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                     {section === 'approvals' && (
                       <ButlerApprovals
                         model={approvalsModel}
-                        projects={projects}
-                        onProjectsChanged={setProjects}
                         error={approvalsError}
                         busy={approvalBusy}
                         onDecide={(id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note)}
@@ -679,7 +676,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                       />
                     )}
                     {section === 'trace' && <ButlerTrace open={section === 'trace'} rows={ledgerRows} />}
-                    {section === 'live' && <LiveDuty rows={ledgerRows} queue={butlerQueue} totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }} pendingByReq={pendingByReqRecord} delivSeen={delivSeen} onOpenReq={openLedgerOf} onOpenApprovals={() => setSection('approvals')} />}
+                    {section === 'live' && <LiveDuty rows={ledgerRows} queue={butlerQueue} groups={butlerGroups} totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }} pendingByReq={pendingByReqRecord} delivSeen={delivSeen} onOpenReq={openLedgerOf} onOpenApprovals={() => setSection('approvals')} />}
                     {section === 'ledger' && (
                       <ButlerLedger
                         open={section === 'ledger'}

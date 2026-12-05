@@ -2324,9 +2324,9 @@ export const inboxApi = {
   /** 管家页的「审批」页签：待批 + 已决定 + 授权开关。 */
   butlerApprovals: () => get<InboxButlerApprovalsModel>(inboxUrl('/butler/approvals')),
   /** 管家台账（只读）：每个需求一行摘要；点开再看一份的完整台账（服务端渲染的 Markdown）+ 交付物。 */
-  butlerLedger: () => get<{ ledgers: InboxButlerLedgerRow[]; queue?: InboxButlerQueueItem[] }>(inboxUrl('/butler/ledger')),
+  butlerLedger: () => get<{ ledgers: InboxButlerLedgerRow[]; queue?: InboxButlerQueueItem[]; groups?: InboxButlerGroupItem[] }>(inboxUrl('/butler/ledger')),
   butlerLedgerOf: (req: string) =>
-    get<{ ledger: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[] }>(inboxUrl(`/butler/ledger/${encodeURIComponent(req)}`)),
+    get<{ ledger: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[]; timeline?: { at: string; summary: string; merged?: number; actor?: 'person' | 'agent' | 'butler' | 'system'; kind?: string }[] }>(inboxUrl(`/butler/ledger/${encodeURIComponent(req)}`)),
   /** 交付物直达：系统默认程序打开一个交付物（reveal: 回资源管理器定位）。 */
   butlerOpen: (ref: string, reveal?: boolean, requirement?: string) => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/open'), { ref, ...(reveal ? { reveal: true } : {}), ...(requirement ? { requirement } : {}) }),
   /** 工坊会话详情「在终端打开」：GET 取命令串（terminal），POST 本机开窗（owner 2026-11-29「mac 和 windows 兼容」）。 */
@@ -2355,7 +2355,7 @@ export const inboxApi = {
   butlerApprovalDecide: (id: string, body: { decision: 'approve' | 'deny'; always?: boolean; note?: string; project_id?: string | null; agent?: string | null }) =>
     post<{ approval: InboxButlerApproval }>(inboxUrl(`/butler/approvals/${encodeURIComponent(id)}/decide`), body),
   /** 授权开关：每次审批 / 直接允许。 */
-  butlerApprovalSettings: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage', mode: 'ask' | 'auto') =>
+  butlerApprovalSettings: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') =>
     post<{ auto: Record<string, boolean> }>(inboxUrl('/butler/approvals/settings'), { action, mode }),
   /** 管家会话的终端入口：会话 id 与可直接粘贴的命令（首次调用会先把会话起好）。 */
   butlerSession: () => get<{ sessionId: string; dir: string; command: string }>(inboxUrl('/butler/session')),
@@ -2384,7 +2384,7 @@ export const inboxApi = {
 export interface InboxButlerApproval {
   id: string;
   kind: 'butler-action';
-  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'request-review' | 'annotate-deliverable';
+  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'archive-requirement' | 'stop-session' | 'set-stage' | 'request-review' | 'annotate-deliverable' | 'register-project' | 'record-review' | 'record-change';
   status: 'pending' | 'approved' | 'denied' | 'failed';
   title: string;
   summary: string;
@@ -2400,6 +2400,8 @@ export interface InboxButlerApproval {
     project_id?: string;
     project_name?: string;
     project_root?: string;
+    /** 电话簿关联的多项目（owner 2026-12-04 spec 管家电话簿 US 4）：户口快照。 */
+    projects?: { name: string; path: string }[];
     folder?: string;
     agent?: string;
     session?: string;
@@ -2419,6 +2421,19 @@ export interface InboxButlerApproval {
 /** 在办栈条目（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完出栈」）：
  *  派生视图不落库——账本路由每次现算，处理完（decide/verdict/球离开/回合清零/
  *  后续 started）即从响应中消失。 */
+/** 事件组条目（owner 2026-12-05 spec 管家事件管理）：一需求一组的事件收件箱快照——
+ *  实况页事件模块动态展示「管家还不知道什么」；批处理消费（ack）后整组消失。 */
+export interface InboxButlerGroupItem {
+  req: string;
+  title?: string;
+  count: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  level: 'record' | 'notify' | 'act';
+  state: 'pending' | 'claimed';
+  events: { id: string; at: string; kind: string; level: 'record' | 'notify' | 'act'; actor?: 'person' | 'agent' | 'butler' | 'system'; summary: string }[];
+}
+
 export interface InboxButlerQueueItem {
   kind: 'approve' | 'nag' | 'review' | 'fail';
   req: string | null;
@@ -2444,6 +2459,10 @@ export interface InboxButlerLedgerRow {
   live?: { sessions: number; working: boolean; idleMs: number | null };
   /** 期望未达状态（spec 管家工作流 §4）：已催几次、上次时刻、是否升级；blocked=球在主人手里，催办暂停。 */
   expecting?: { count: number; lastNagAtMs: number | null; stalled: boolean; blocked: boolean } | null;
+  /** 上次回顾决定（owner 2026-12-05 spec 管家回顾机制）：管家定期回顾的最新判断。 */
+  review?: { decision: string; why?: string; checkpoint?: string; at: string } | null;
+  /** 变更轮（owner 2026-12-05 spec 需求变更与收敛）：open>0 = 有未决变更在返工。 */
+  changes?: { total: number; open: number };
   /** 活球的问题卡（实况就地作答用；同稿多问全算；空=没有活球）。 */
   questions?: { thread: string; message_id: string; key: string; question: InboxQuestion }[] | null;
   /** 卡片细分数字（owner 2026-11-30「需要你=审批和问题」）：问题球 0/1；待批走客户端 approvals。 */

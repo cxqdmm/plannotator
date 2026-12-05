@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPhonebook } from "./butler-phonebook";
+import { createPhonebook, syncPhonebookSessions } from "./butler-phonebook";
 
 let dir = "";
 
@@ -77,5 +77,52 @@ describe("管家电话簿（owner 2026-11-30：项目=人，会话id=号码）",
     const pb = createPhonebook({ dir });
     pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
     expect(readFileSync(join(dir, "phonebook.json"), "utf8")).toContain("猫头鹰桌宠");
+  });
+
+  test("号码落账幂等：同号同步两次不重写文件（mtime 不动）", () => {
+    const pb = createPhonebook({ dir });
+    pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    syncPhonebookSessions(pb, [{ session: "ses_owl", host: "claude-code", root: "C:/product/owl-pet" }]);
+    const before = statSync(join(dir, "phonebook.json")).mtimeMs;
+    const entries = pb.list();
+    syncPhonebookSessions(pb, [{ session: "ses_owl", host: "claude-code", root: "C:/product/owl-pet" }]);
+    expect(pb.list()).toEqual(entries);
+    expect(statSync(join(dir, "phonebook.json")).mtimeMs).toBe(before);
+  });
+});
+
+describe("号码落账（owner spec 管家电话簿 US 11「号码永远是活的」）", () => {
+  test("活会话 root 命中户口才记号；未登记的 root 不自动开户", () => {
+    const pb = createPhonebook({ dir });
+    pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    syncPhonebookSessions(pb, [
+      { session: "ses_owl", host: "opencode", root: "C:/product/owl-pet" },
+      { session: "ses_stranger", host: "claude-code", root: "C:/product/unknown" },
+    ]);
+    const entry = pb.resolve("C:\\product\\owl-pet");
+    expect(entry?.sessionId).toBe("ses_owl");
+    expect(entry?.engine).toBe("opencode");
+    expect(pb.resolve("C:/product/unknown")).toBeNull();
+  });
+
+  test("同户口换号：旧号入历史；同 root 多会话取最新起的那个", () => {
+    const pb = createPhonebook({ dir });
+    pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    syncPhonebookSessions(pb, [{ session: "ses_old", host: "claude-code", root: "C:/product/owl-pet", startedAt: 100 }]);
+    syncPhonebookSessions(pb, [
+      { session: "ses_a", host: "claude-code", root: "C:/product/owl-pet", startedAt: 200 },
+      { session: "ses_b", host: "claude-code", root: "C:/product/owl-pet", startedAt: 300 },
+    ]);
+    const entry = pb.resolve("C:\\product\\owl-pet");
+    expect(entry?.sessionId).toBe("ses_b");
+    expect(entry?.history).toContain("ses_old");
+    expect(entry?.history).not.toContain("ses_a");
+  });
+
+  test("不认识的 host（codex 等）不动户口", () => {
+    const pb = createPhonebook({ dir });
+    pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    syncPhonebookSessions(pb, [{ session: "ses_cx", host: "codex", root: "C:/product/owl-pet" }]);
+    expect(pb.resolve("C:\\product\\owl-pet")?.sessionId).toBeNull();
   });
 });

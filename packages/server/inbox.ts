@@ -264,6 +264,10 @@ import { createInboxAsk } from "./inbox-ask";
 import { createInboxSessionTerminalRoute } from "./inbox-session-attach";
 import { createInboxStreamRoute, streamSourceOf } from "./inbox-stream";
 import { Butler, butlerDir } from "./inbox-butler";
+import { createPhonebook, syncPhonebookSessions } from "./butler-phonebook";
+import { createButlerEventGroups } from "./inbox-butler-groups";
+import { REVIEW_EVERY_MS, reviewPacketLine } from "./inbox-butler-review";
+import { createButlerConvergence } from "./inbox-butler-convergence";
 import { createButlerEvents } from "./inbox-butler-events";
 import { butlerEngine } from "./inbox-butler-preferences";
 import { createButlerDataRoutes } from "./inbox-butler-data";
@@ -4999,6 +5003,24 @@ data: {}\n\n`)) : () => {};
   // events, a per-requirement ledger and a cursor (inbox-butler-events.ts). The execution face
   // (MCP) is untouched: this is read-only, and the butler acts through its own channel.
   let butlerRef: Butler | null = null;
+  // 管家电话簿（owner 2026-11-30 spec：项目=人，会话id=号码）：一个 daemon 一本，
+  // 落在管家文件夹。tell-session 的 project 寻址与 register-project 登记都用它；
+  // 号码落账挂在管家的事件轮询上（活会话 root 命中户口 → 记号，US 11）。
+  const butlerPhonebook = createPhonebook({ dir: butlerDir() });
+  // 事件组引擎（owner 2026-12-05 spec 管家事件管理）：一需求一组的事件收件箱 + 租约式
+  // 批处理消费。需求事件经 butlerEvents 的 onGroupEvent 进组；引擎定时（30s）在管家
+  // 空闲时逐组认领批处理，回合成功 ack 清箱、失败自动归还——消费从隐式水位线变成显式
+  // 组游标。管家大脑由 butlerRef 惰性提供（构造顺序：引擎先建，大脑后到）。
+  const butlerGroups = createButlerEventGroups({
+    dir: butlerDir(),
+    canProcess: () => butlerRef?.canProcessGroup ?? false,
+    process: async (group) => {
+      const butler = butlerRef;
+      if (!butler) return false;
+      const title = requirements.store.get(group.req)?.requirement?.title ?? group.req;
+      return await butler.processGroup({ req: group.req, title, events: group.events });
+    },
+  });
   const butlerEvents = createButlerEvents({
     dir: butlerDir(),
     requirements: requirementsSwitchOn() ? { store: requirements.store, watch: requirements.watch } : null,
@@ -5015,14 +5037,25 @@ data: {}\n\n`)) : () => {};
       messageWire: (id) => store.messageWire(id),
     },
     // 在办栈（owner 2026-11-30 spec）：审批 pending 进栈，decide 落账即出。
+    // action/deliverable（owner 2026-12-05「待送审/待批同屏重复」）：队列要用它判断
+    // 哪些交付物已挂送审卡（挂了 → 待送审条目退场，一条流程一张脸）。
     approvalsList: () =>
-      approvals.list().pending.map((a) => ({ id: a.id, title: a.title, requested_at: a.requested_at, requirement: (a.detail as { requirement?: string } | undefined)?.requirement ?? null })),
+      approvals.list().pending.map((a) => ({ id: a.id, title: a.title, requested_at: a.requested_at, requirement: (a.detail as { requirement?: string } | undefined)?.requirement ?? null, action: (a as { action?: string }).action, deliverable: (a.detail as { deliverable?: string } | undefined)?.deliverable ?? null })),
     // 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：verdict 一落账，对应待审单自动销账。
     resolveRequestReview: (deliverableId, approved, note) => approvals.resolveRequestReview(deliverableId, approved, note),
-    sessions: () => live.allLive(),
+    sessions: () => {
+      const all = live.allLive();
+      syncPhonebookSessions(butlerPhonebook, all);
+      return all;
+    },
     // 事件唤醒（§8.1）：only speaks when the owner already has a butler session; otherwise the
-    // digest waits for the next chat (Butler.wake).
+    // digest waits for the next chat (Butler.wake)。需求事件不再走这条路径——组是它们的
+    // 消费路径（owner 2026-12-05 spec 管家事件管理）。
     onWake: (digest, events) => void butlerRef?.wake(digest, events),
+    // 事件组路由：需求归属的事件进组收件箱（批处理消费）；快照随台账路由带给实况页
+    // （带需求标题，实况页事件模块直接可读）。
+    onGroupEvent: (event) => butlerGroups.ingest(event),
+    groupsSnapshot: () => butlerGroups.groups().map((group) => ({ ...group, title: requirements.store.get(group.req)?.requirement?.title ?? group.req })),
   });
   // 管家行动面（doc/管家-事件机制设计.md，M2）：the butler's own write channel. The protocol,
   // the L3 grant and the audit live in inbox-butler-actions.ts; the heavy work (the same compose
@@ -5039,8 +5072,16 @@ data: {}\n\n`)) : () => {};
     try {
       const record = input.requirement ? requirements.store.get(input.requirement)?.requirement ?? null : null;
       // No project named: the requirement's own session's project, when it has one.
-      const projectId = input.project_id ?? record?.project?.id ?? (record?.threads[0] ? store.thread(record.threads[0])?.project.id ?? null : null);
-      if (!projectId && !input.folder) return { ok: false, code: "project_required", error: "请告诉我在哪个项目（project_id）或文件夹（folder）里开工。", status: 422 };
+      let projectId = input.project_id ?? record?.project?.id ?? (record?.threads[0] ? store.thread(record.threads[0])?.project.id ?? null : null);
+      // 电话簿多项目（owner 2026-12-04 spec 管家电话簿）：卡上只挂一个项目时直接用它开工；
+      // 挂了多个 = 跨项目需求，逐项目派人（tell-session project=路径），不让后端替管家猜。
+      let folder = input.folder;
+      if (!projectId && !folder) {
+        const projects = record?.projects ?? [];
+        if (projects.length === 1) folder = projects[0]!.path;
+        else if (projects.length > 1) return { ok: false, code: "project_required", error: `这张卡挂了 ${projects.length} 个项目（${projects.map((entry) => entry.path).join("、")}）——逐项目派人：每个项目一次 launch/tell（folder=项目路径）。`, status: 422 };
+      }
+      if (!projectId && !folder) return { ok: false, code: "project_required", error: "请告诉我在哪个项目（project_id）或文件夹（folder）里开工。", status: 422 };
       const words = input.words?.trim() || (record ? requirements.store.card?.(record.id) ?? `# ${record.title}\n\n${record.notes}` : "");
       if (!words) return { ok: false, code: "validation_error", error: "没有要执行的内容。", status: 422 };
       // 卡片文件（owner 2026-11-30 草稿区模式）：开场白仍是整卡，另带文件路径——
@@ -5050,7 +5091,7 @@ data: {}\n\n`)) : () => {};
       // The same validated write path New message uses: the launch switch, the folder, trust,
       // one idempotency key; the agent starts only after the thread is written.
       const response = await compose.startThread({
-        to: { launch: { agent: input.agent, ...(projectId ? { project_id: projectId } : { folder: input.folder }) } },
+        to: { launch: { agent: input.agent, ...(projectId ? { project_id: projectId } : { folder }) } },
         body: wordsWithCard,
         idempotency_key: input.idempotency_key,
         ...(input.thread_name ? { thread_name: input.thread_name } : {}),
@@ -5136,12 +5177,15 @@ data: {}\n\n`)) : () => {};
     dir: butlerDir(),
     requirementsOn: requirementsSwitchOn(),
     requirements: requirements.store,
+    phonebook: butlerPhonebook,
     // 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局配置现读现用，配置页切完立即生效。
     defaultEngine: () => butlerEngine(butlerDir()),
     recordEvent: (event) => butlerEvents.record(event),
     launch: butlerLaunch,
     tell: butlerTell,
     stop: butlerStop,
+    // 回顾决定落账（owner 2026-12-05 spec 管家回顾机制）：接事件面的台账。
+    recordReview: (req, input) => butlerEvents.recordReview(req, input as never),
     approvals: {
       auto: (action) => approvals.auto(action),
       byKey: (key) => approvals.byKey(key),
@@ -5149,6 +5193,9 @@ data: {}\n\n`)) : () => {};
       // 待审稿刷新（owner 2026-11-30「主人没批之前管家都可以改」）：漏接的话重发
       // 会被静默跳过刷新（trace 里显示「未刷新——通道不支持」）。
       refresh: (key, patch) => approvals.refresh(key, patch),
+      // 待批清单（带 payload，服务端内部视图）：同交付物防重挂靠它读 payload.deliverable。
+      // 现场教训（2026-12-05 01:00）：漏接这条时防重被静默跳过，同一交付物挂了两张待批。
+      list: () => approvals.pendingForGate(),
     },
     linkThread: (requirement, thread) => {
       requirements.store.link(requirement, thread, "管家");
@@ -5165,6 +5212,25 @@ data: {}\n\n`)) : () => {};
     listProjects: () => store.listProjects().map((project) => ({ id: project.id, name: project.name, root: project.root })),
   });
   butlerActionsRef = butlerActions;
+  // 收敛看护（owner 2026-12-05 spec 管家需求变更与收敛）：退回自动记 R、收敛自动归档
+  // ——归档是收敛的机械结果。执行体走 archive-requirement 的既有路径（释放会话照旧）。
+  const butlerConvergence =
+    requirementsSwitchOn()
+      ? createButlerConvergence({
+          watch: requirements.watch as never,
+          store: requirements.store,
+          archive: async (req) => {
+            // 收敛扫尾（spec）：先推完成阶段（机械），再走既有归档路径（释放会话照旧）。
+            try {
+              requirements.store.patch(req, { stage: "done" });
+            } catch {
+              // 阶段推不动（已归档等）不挡归档本身。
+            }
+            const outcome = await butlerActionsRef?.execute("archive-requirement", { requirement: req, idempotency_key: `converge:${req}` } as never, { approved: true });
+            return outcome?.ok ?? false;
+          },
+        })
+      : null;
   // An approval marked approved before a crash is run once its executor exists.
   void approvals.resume();
 
@@ -5172,8 +5238,23 @@ data: {}\n\n`)) : () => {};
   butlerRef = butler;
   butler.init();
   butlerEvents.start();
+  // 事件组引擎随事件面起停（owner 2026-12-05 spec 管家事件管理）。
+  butlerGroups.start();
+  // 收敛看护随需求面起停。
+  butlerConvergence?.start();
+  // 定期回顾引擎（owner 2026-12-05 spec 管家回顾机制）：expecting 退役后的巡检——
+  // 整板 15 分钟一包 packet，管家空闲时一个静默回合按 butler-review 技能判断「球在谁
+  // 手里」。决定落台账（record-review），温提走【对主人说】协议。
+  const butlerReviewTimer = setInterval(() => {
+    const butler = butlerRef;
+    if (!butler?.canProcessGroup) return;
+    const packets = butlerEvents.reviewBoard();
+    if (packets.length === 0) return;
+    void butler.reviewBoard(packets.map(reviewPacketLine));
+  }, REVIEW_EVERY_MS);
+  butlerReviewTimer.unref?.();
   // 数据管理（owner 2026-12-04「删除管家需求 / 删除管家自身记忆的入口」）：设置区的危险区。
-  const butlerData = createButlerDataRoutes({ butler, approvals, requirements: requirements.store, events: butlerEvents, cardsDir: join(dataDir, "requirements", "cards") });
+  const butlerData = createButlerDataRoutes({ butler, approvals, requirements: requirements.store, events: butlerEvents, groups: butlerGroups, cardsDir: join(dataDir, "requirements", "cards") });
   // Ask AI: the conversation a thread keeps with its agent (packages/server/inbox-ask.ts).
   const ask = createInboxAsk({
     codeReviewOn,
@@ -8086,6 +8167,9 @@ data: {}\n\n`)) : () => {};
     // subscriptions go with the server, as every other one here. The action endpoint's hint goes
     // too, so the butler never curls a dead port.
     butlerEvents.stop();
+    butlerGroups.stop();
+    butlerConvergence?.stop();
+    clearInterval(butlerReviewTimer);
     butlerActions.stop();
     launch.stop();
     unsubscribeLaunchTip();

@@ -48,7 +48,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function actions(options: { requirementsOn?: boolean; approvals?: ButlerApprovalGate | null; defaultEngine?: () => "claude-code" | "opencode" } = {}): ButlerActions {
+function actions(options: { requirementsOn?: boolean; approvals?: ButlerApprovalGate | null; defaultEngine?: () => "claude-code" | "opencode"; recordReview?: (req: string, input: { decision: string; why?: string; checkpoint?: string }) => boolean } = {}): ButlerActions {
   return createButlerActions({
     dir: butlerDir,
     requirementsOn: options.requirementsOn ?? true,
@@ -56,6 +56,7 @@ function actions(options: { requirementsOn?: boolean; approvals?: ButlerApproval
     phonebook: createPhonebook({ dir: butlerDir, ...(options.defaultEngine ? { defaultEngine: options.defaultEngine } : {}) }),
     ...(options.defaultEngine ? { defaultEngine: options.defaultEngine } : {}),
     ...(options.approvals !== undefined ? { approvals: options.approvals } : {}),
+    ...(options.recordReview ? { recordReview: options.recordReview } : {}),
     recordEvent: (event) => events.push(event),
     launch: async (input) => {
       launchCalls.push(input);
@@ -432,5 +433,102 @@ describe("tell-session 项目寻址（电话簿）", () => {
     const told = await act(api, { action: "tell-session", project: "C:\\product\\ghost", words: "在吗", idempotency_key: "k-ghost" });
     expect(told.status).toBe(404);
     expect(told.data.code).toBe("project_not_found");
+  });
+});
+
+// ── register-project（owner 2026-11-30 电话簿 US 2「电话簿随对话生长；对话即登记」）──
+describe("register-project（电话簿登记动词）", () => {
+  test("登记新项目：直接执行、簿上可查号、同键重放", async () => {
+    const api = actions();
+    const made = await act(api, { action: "register-project", name: "猫头鹰桌宠", path: "C:\\product\\owl-pet", idempotency_key: "k-reg-1" });
+    expect(made.status).toBe(200);
+    expect(made.data.replayed).toBe(false);
+    const pb = createPhonebook({ dir: butlerDir });
+    expect(pb.resolve("C:\\product\\owl-pet")?.name).toBe("猫头鹰桌宠");
+    const again = await act(api, { action: "register-project", name: "猫头鹰桌宠", path: "C:\\product\\owl-pet", idempotency_key: "k-reg-1" });
+    expect(again.status).toBe(200);
+    expect(again.data.replayed).toBe(true);
+  });
+
+  test("缺 path 拒绝；同路径重登记 = upsert 改名，不产生第二个户口", async () => {
+    const api = actions();
+    const miss = await act(api, { action: "register-project", name: "无名", idempotency_key: "k-reg-2" });
+    expect(miss.status).toBe(422);
+    expect(miss.data.code).toBe("validation_error");
+    await act(api, { action: "register-project", name: "旧名", path: "C:\\product\\owl-pet", idempotency_key: "k-reg-3" });
+    await act(api, { action: "register-project", name: "新名", path: "c:/product/owl-pet/", idempotency_key: "k-reg-4" });
+    const pb = createPhonebook({ dir: butlerDir });
+    expect(pb.list()).toHaveLength(1);
+    expect(pb.list()[0]?.name).toBe("新名");
+  });
+});
+
+// ── create-requirement 多项目（owner 2026-12-04 spec 管家电话簿 US 4/Q10：项目管家已定）──
+describe("create-requirement 多项目（电话簿路径）", () => {
+  test("带 projects（路径列表）：电话簿验证后快照落卡", async () => {
+    const pb = createPhonebook({ dir: butlerDir });
+    pb.register({ name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" });
+    pb.register({ name: "服务端", path: "C:\\product\\owl-server" });
+    const api = actions();
+    const made = await act(api, {
+      action: "create-requirement",
+      title: "桌宠前后端",
+      notes: "## 背景 / 为什么\n前后端各一个仓库",
+      projects: ["C:\\product\\owl-pet", "C:\\product\\owl-server"],
+      idempotency_key: "k-multi-create",
+    });
+    expect(made.status).toBe(200);
+    const record = routes.store.get(made.data.requirement_id as string)!.requirement as { projects?: { name: string; path: string }[] };
+    expect(record.projects?.map((entry) => entry.name)).toEqual(["猫头鹰桌宠", "服务端"]);
+  });
+
+  test("未登记的路径 → 404 提示先登记（电话簿是唯一户口，Q12）", async () => {
+    const api = actions();
+    const miss = await act(api, {
+      action: "create-requirement",
+      title: "野项目",
+      notes: "## 背景 / 为什么\nx",
+      projects: ["C:\\product\\ghost"],
+      idempotency_key: "k-multi-ghost",
+    });
+    expect(miss.status).toBe(404);
+    expect(String(miss.data.error)).toContain("登记");
+  });
+});
+
+// ── record-review（owner 2026-12-05 spec 管家回顾机制：回顾结论落台账）──
+describe("record-review（回顾决定落台账）", () => {
+  test("六键校验 + 落台账回调；坏键 422", async () => {
+    const reviews: { req: string; decision: string; checkpoint?: string }[] = [];
+    const made = await act(actions({}), { action: "create-requirement", title: "登录页改版", notes: "## 背景 / 为什么\nx", idempotency_key: "k-rr-1" });
+    const id = (made.data.requirement as { id: string }).id;
+    const api = actions({ recordReview: (req, input) => {
+      reviews.push({ req, decision: input.decision, ...(input.checkpoint ? { checkpoint: input.checkpoint } : {}) });
+      return true;
+    } });
+    const ok = await act(api, { action: "record-review", requirement: id, decision: "holding", why: "等主人裁决", checkpoint: "批后收尾", idempotency_key: "k-rr-2" });
+    expect(ok.status).toBe(200);
+    expect(reviews).toEqual([{ req: id, decision: "holding", checkpoint: "批后收尾" }]);
+    const bad = await act(api, { action: "record-review", requirement: id, decision: "催它", idempotency_key: "k-rr-3" });
+    expect(bad.status).toBe(422);
+    expect(bad.data.code).toBe("validation_error");
+  });
+});
+
+// ── record-change（owner 2026-12-05 spec 需求变更与收敛：管家只记账）──
+describe("record-change（变更登记）", () => {
+  test("直行登记 R 号;坏 source 拒绝;同键重放", async () => {
+    const api = actions();
+    const made = await act(api, { action: "create-requirement", title: "桌宠", notes: "## 背景 / 为什么\nx", idempotency_key: "k-ch-1" });
+    const id = (made.data.requirement as { id: string }).id;
+    const changed = await act(api, { action: "record-change", requirement: id, source: "owner", what: "加呼吸动画", sections: "范围,验收", basis: "主人:「加个呼吸动画」", idempotency_key: "k-ch-2" });
+    expect(changed.status).toBe(200);
+    expect(changed.data.change).toMatchObject({ no: 1, open: true });
+    const record = routes.store.get(id)!.requirement as { changes?: { no: number }[]; stage: string };
+    expect(record.changes).toHaveLength(1);
+    const bad = await act(api, { action: "record-change", requirement: id, source: "boss", what: "x", idempotency_key: "k-ch-3" });
+    expect(bad.status).toBe(422);
+    const replay = await act(api, { action: "record-change", requirement: id, source: "owner", what: "加呼吸动画", idempotency_key: "k-ch-2" });
+    expect(replay.data.replayed).toBe(true);
   });
 });
