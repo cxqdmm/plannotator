@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>待批事项重设计 · 三变体原型（一分轨裁决台 / 二裁决流 / 三双栏对照）</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   待批事项重设计 · 三变体（owner 2026-12-05「如果让你重新设计,你会怎么设计」→「先出原型」）
+   三个设计支柱三变体共用（不是变体差异,是重设计本体）：
+     ① 裁决深度分轨：快批（停会话/归档）行内裁决,深批（送审/建卡）聚焦摊开
+     ② 材料升为主体：送审的材料不再埋在卡文档中间,有自己的画布（适配/原大可切）
+     ③ 动词域化+后果预告：送审卡的按钮写生命周期后果（批准→收敛归档,退回→记 R 变更）
+   视觉底座 = 实况页拍板的「入乡随俗」Soft 白卡体系（同一套令牌）。
+   变体差异只有布局：
+     一 分轨裁决台：triage 条 → 深批双栏（材料+裁决单） → 快批轨
+     二 裁决流    ：垂直 feed 全摊开,行内裁决,键盘连批
+     三 双栏对照  ：队列横条化,材料画布独占左 60% 全高,裁决单贴右
+   ═══════════════════════════════════════════════════════════════ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 20% -10%, rgba(0,0,0,0.03), transparent 60%),
+    #eceae6;
+  display: flex; flex-direction: column; align-items: center;
+  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+}
+
+/* ── 原型舞台（非交付物） ── */
+.proto-bar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; gap: 8px; align-items: center; justify-content: center;
+  padding: 10px 16px; width: 100%;
+  background: rgba(255,255,255,0.88); backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+  font-size: 12px; color: #6f6c66;
+}
+.proto-bar button {
+  font: 600 12px/1 inherit; font-family: inherit;
+  padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.12);
+  background: #fff; color: #444; cursor: pointer; transition: all 140ms ease;
+}
+.proto-bar button[aria-pressed="true"] { background: #1b1b1a; color: #fff; border-color: #1b1b1a; }
+.proto-bar .hint { margin-left: 10px; }
+.stage { padding: 26px 20px 70px; width: 100%; }
+.stage-label { font-size: 11px; letter-spacing: 0.4px; color: #8a867e; text-align: center; margin-bottom: 10px; }
+
+/* ── 抽屉框：模拟 50vw 的待批抽屉 ── */
+.drawer {
+  width: min(50vw, 940px); max-width: 100%;
+  margin: 0 auto;
+  background: #f6f5f2;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.05), 0 24px 60px -20px rgba(30,28,24,0.25);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+
+/* ═════════ Soft 令牌（与实况页入乡随俗岛同源） ═════════ */
+.drawer {
+  --card: #ffffff;
+  --raise: #efeee9;
+  --hover: rgba(239, 238, 233, 0.6);
+  --lit: color-mix(in oklch, #3b6ef6 9%, #ffffff);
+  --ink: #33312d;
+  --quiet: #7d7a73;
+  --faint: #ab8a86;
+  --faint: #a8a49b;
+  --accent: #3b6ef6;
+  --ok: #27a644;
+  --warn-ink: #8a4a10;
+  --warn-bg: color-mix(in oklab, #b45309 10%, #ffffff);
+  --line: rgba(51, 49, 45, 0.07);
+  --shadow: 0 0 0 1px rgba(51,49,45,0.055), inset 0 1px 0 rgba(255,255,255,0.9), 0 8px 22px -12px rgba(58,54,44,0.22);
+  --shadow-hover: 0 0 0 1px rgba(51,49,45,0.08), 0 14px 32px -12px rgba(58,54,44,0.26);
+  --mono: ui-monospace, 'SF Mono', Consolas, monospace;
+}
+
+/* ═════════ 共用件（三变体共享的裁决词汇） ═════════ */
+/* 抽屉头 + triage */
+.apr-head {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px 12px 18px;
+}
+.apr-head h2 { font-size: 15px; font-weight: 650; color: var(--ink); letter-spacing: -0.01em; }
+.apr-head .count { font-size: 12px; color: var(--quiet); }
+.apr-triage { margin-left: auto; display: flex; gap: 6px; }
+.apr-triage .chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 600; color: var(--quiet);
+  background: var(--card); border-radius: 999px; padding: 3px 10px;
+  box-shadow: var(--shadow);
+}
+.apr-triage .chip b { font-family: var(--mono); font-weight: 650; color: var(--ink); }
+.apr-triage .chip.deep b { color: var(--accent); }
+.apr-refresh {
+  font: 500 11px/1 inherit; font-family: inherit; color: var(--quiet);
+  background: var(--raise); border: 0; border-radius: 999px; padding: 5px 11px; cursor: pointer;
+}
+.apr-refresh:hover { color: var(--ink); }
+
+/* 类型徽 */
+.kind {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10.5px; font-weight: 600; color: var(--quiet);
+  background: var(--raise); border-radius: 999px; padding: 2px 9px; white-space: nowrap;
+}
+.kind.deep { color: var(--accent); background: var(--lit); }
+.kind::before { content: ''; width: 5px; height: 5px; border-radius: 99px; background: currentColor; opacity: 0.7; }
+
+/* 域化动作（后果写在按钮上） */
+.vbtn {
+  font: 600 12px/1 inherit; font-family: inherit;
+  border-radius: 10px; padding: 9px 14px; cursor: pointer;
+  border: 0; transition: transform 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+.vbtn:active { transform: scale(0.985); }
+.vbtn.primary { background: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+.vbtn.primary:hover { filter: brightness(1.06); }
+.vbtn.retreat { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.vbtn.retreat:hover { box-shadow: var(--shadow-hover); transform: translateY(-1px); }
+.vbtn.ghost { background: none; color: var(--quiet); box-shadow: none; padding: 9px 10px; }
+.vbtn.ghost:hover { color: var(--ink); background: var(--hover); }
+.consequence {
+  font-size: 11px; line-height: 1.6; color: var(--quiet);
+  padding: 8px 10px; border-radius: 8px; background: var(--raise);
+}
+.consequence b { color: var(--ink); font-weight: 600; }
+
+/* 补充话术 */
+.notebox { width: 100%; border: 1px solid var(--line); background: var(--raise); border-radius: 8px;
+  font: 400 12px/1.5 inherit; font-family: inherit; color: var(--ink); padding: 7px 10px; resize: vertical; }
+.notebox:focus { outline: 2px solid color-mix(in oklch, var(--accent) 30%, transparent); outline-offset: 0; }
+.notebox::placeholder { color: var(--faint); }
+
+/* 退回理由（选退回时行内展开） */
+.retreat-reason {
+  display: none; flex-direction: column; gap: 6px;
+  padding: 10px; border-radius: 10px; background: var(--warn-bg);
+}
+.retreat-reason.open { display: flex; }
+.retreat-reason .rr-hint { font-size: 11px; color: var(--warn-ink); font-weight: 600; }
+.retreat-reason .notebox { background: var(--card); }
+
+/* 材料画布（送审的主体） */
+.canvas-card { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; }
+.canvas-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--line);
+}
+.canvas-bar .name { font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-bar .meta { font-size: 10px; color: var(--faint); font-family: var(--mono); white-space: nowrap; }
+.seg { margin-left: auto; display: inline-flex; background: var(--raise); border-radius: 999px; padding: 2px; }
+.seg button { font: 600 10.5px/1 inherit; font-family: inherit; border: 0; background: none; color: var(--quiet);
+  border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+.seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+.canvas-open { font: 500 11px/1 inherit; font-family: inherit; color: var(--quiet); background: none; border: 0; cursor: pointer; white-space: nowrap; }
+.canvas-open:hover { color: var(--accent); }
+.canvas-body { position: relative; overflow: auto; background:
+  repeating-conic-gradient(rgba(0,0,0,0.018) 0% 25%, transparent 0% 50%) 0 0 / 18px 18px; }
+.canvas-body img { display: block; }
+.canvas-body.fit img { width: auto; height: auto; max-width: 100%; max-height: 100%; margin: 0 auto; }
+.canvas-body.orig img { width: 100%; height: auto; }
+.canvas-body .md { padding: 14px 16px; font-size: 12.5px; line-height: 1.75; color: var(--ink); }
+.canvas-body .md h1 { font-size: 16px; margin: 4px 0 8px; }
+.canvas-body .md h2 { font-size: 13.5px; margin: 14px 0 6px; }
+.canvas-body .md h3 { font-size: 12.5px; margin: 12px 0 4px; color: var(--ink); }
+.canvas-body .md p { margin: 6px 0; color: #4a4844; }
+.canvas-body .md ul { margin: 6px 0 6px 18px; color: #4a4844; }
+.canvas-body .md li { margin: 3px 0; }
+.canvas-body .md code { font-family: var(--mono); font-size: 11px; background: var(--raise); border-radius: 4px; padding: 1px 5px; }
+.canvas-body .md blockquote { margin: 8px 0; padding: 6px 12px; border-left: 2px solid var(--accent); background: var(--lit); border-radius: 0 8px 8px 0; color: #4a4844; }
+
+/* 裁决单（右栏） */
+.verdict { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.verdict .v-top { display: flex; align-items: center; gap: 8px; }
+.verdict .v-time { margin-left: auto; font-size: 10.5px; color: var(--faint); font-family: var(--mono); }
+.verdict h3 { font-size: 14.5px; font-weight: 650; color: var(--ink); letter-spacing: -0.01em; }
+.verdict .v-sum { font-size: 12px; color: var(--quiet); line-height: 1.55; }
+.verdict .v-facts { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--raise); border-radius: 8px; }
+.verdict .v-facts div { display: flex; gap: 8px; font-size: 11px; }
+.verdict .v-facts dt { color: var(--faint); flex: none; width: 42px; }
+.verdict .v-facts dd { color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.verdict .v-acts { display: flex; flex-direction: column; gap: 7px; }
+.verdict .v-acts .row { display: flex; gap: 7px; }
+.verdict .v-acts .row .vbtn { flex: 1; }
+.verdict .v-always { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--quiet); }
+
+/* 快批轨 */
+.quick { display: flex; flex-direction: column; gap: 6px; }
+.quick-row {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--card); border-radius: 10px; box-shadow: var(--shadow);
+  padding: 8px 12px; transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.quick-row:hover { transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+.quick-row .q-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.quick-row .q-main b { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-row .q-main span { font-size: 11px; color: var(--quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-row .q-age { font-size: 10px; color: var(--faint); font-family: var(--mono); white-space: nowrap; }
+.mini { font: 600 10.5px/1 inherit; font-family: inherit; border-radius: 999px; padding: 5px 12px; cursor: pointer; border: 0; transition: all 140ms ease; }
+.mini.approve { background: var(--lit); color: var(--accent); }
+.mini.approve:hover { background: color-mix(in oklch, #3b6ef6 16%, #ffffff); }
+.mini.deny { background: var(--raise); color: var(--quiet); }
+.mini.deny:hover { color: var(--ink); }
+
+/* 已决定 */
+.history { display: flex; flex-direction: column; gap: 2px; }
+.hist-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; font-size: 11.5px; border-bottom: 1px solid var(--line); }
+.hist-row:last-child { border-bottom: 0; }
+.hist-row .h-title { color: var(--ink); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-row .h-status { font-size: 10px; font-weight: 600; }
+.hist-row .h-status.ok { color: var(--ok); }
+.hist-row .h-status.back { color: var(--warn-ink); }
+.hist-row .h-status.no { color: var(--faint); }
+.hist-row .h-time { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.section-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 7px; }
+.section-h b { font-size: 12.5px; font-weight: 650; color: var(--ink); }
+.section-h span { font-size: 10.5px; color: var(--faint); }
+
+/* 键盘条 */
+.kbd-bar {
+  display: flex; align-items: center; gap: 14px; justify-content: center;
+  padding: 8px; font-size: 10.5px; color: var(--faint);
+}
+.kbd-bar kbd { font-family: var(--mono); font-size: 10px; background: var(--card); border-radius: 5px; padding: 1px 6px; box-shadow: 0 1px 0 rgba(0,0,0,0.12); color: var(--quiet); }
+
+/* ═══════════════════════════════════════════════════════════
+   变体一 · 分轨裁决台：深批双栏（材料 + 裁决单）在上,快批轨在下
+   ═══════════════════════════════════════════════════════════ */
+.v1-body { padding: 0 14px 16px; display: flex; flex-direction: column; gap: 16px; }
+.v1-deep { display: grid; grid-template-columns: 1fr 320px; gap: 12px; align-items: stretch; }
+.v1-deep .canvas-card { min-height: 460px; }
+/* 画布定高:适配模式要 max-height 生效,父级必须有确定高度（不能用 flex:1——
+   flex-basis:0% 会压过 height,高度又被图片内容反推回去） */
+.v1-deep .canvas-body { height: 520px; }
+.v1-deep .verdict { position: sticky; top: 8px; }
+.v1-deepnav { display: flex; gap: 6px; padding: 8px 0 0; }
+.v1-deepnav button {
+  font: 600 11px/1 inherit; font-family: inherit; border: 0; cursor: pointer;
+  background: var(--raise); color: var(--quiet); border-radius: 999px; padding: 6px 12px;
+  display: inline-flex; gap: 6px; align-items: center; transition: all 140ms ease;
+}
+.v1-deepnav button.on { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.v1-deepnav button .n { font-family: var(--mono); font-size: 10px; color: var(--accent); }
+
+/* ═══════════════════════════════════════════════════════════
+   变体二 · 裁决流：垂直 feed 全摊开,材料 hero 嵌卡内,行内裁决
+   ═══════════════════════════════════════════════════════════ */
+.v2-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.v2-card { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.v2-card .v2-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
+.v2-card .v2-head .t { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.v2-card .v2-main { padding: 0 14px 6px; }
+.v2-card h3 { font-size: 14px; font-weight: 650; color: var(--ink); }
+.v2-card .v-sum { font-size: 11.5px; color: var(--quiet); margin: 2px 0 8px; }
+.v2-card .v2-material { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 0 0 8px; }
+.v2-card .v2-material .canvas-bar { padding: 6px 10px; }
+.v2-card .v2-material .canvas-body { max-height: 300px; }
+.v2-card .v2-foot { display: flex; gap: 7px; align-items: center; padding: 8px 14px 12px; flex-wrap: wrap; }
+.v2-card .v2-foot .notebox { flex: 1; min-width: 140px; }
+.v2-card details.doc { padding: 0 14px 10px; }
+.v2-card details.doc summary { font-size: 11px; color: var(--accent); cursor: pointer; padding: 4px 0; }
+
+/* ═══════════════════════════════════════════════════════════
+   变体三 · 双栏对照：队列横条化,材料独占左 60% 全高,裁决单贴右
+   ═══════════════════════════════════════════════════════════ */
+.v3-strip { display: flex; gap: 6px; padding: 0 14px 10px; overflow-x: auto; }
+.v3-strip button {
+  font: 600 11px/1 inherit; font-family: inherit; border: 0; cursor: pointer;
+  display: inline-flex; gap: 6px; align-items: center; white-space: nowrap;
+  background: var(--raise); color: var(--quiet); border-radius: 999px; padding: 6px 12px; transition: all 140ms ease;
+}
+.v3-strip button.on { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.v3-strip button .n { font-family: var(--mono); font-size: 9.5px; color: var(--accent); }
+.v3-main { height: clamp(500px, 62vh, 720px); display: grid; grid-template-columns: 1fr 300px; gap: 12px; padding: 0 14px 14px; }
+.v3-main .canvas-card { height: 100%; min-height: 0; }
+.v3-main .canvas-body { flex: 1; }
+.v3-right { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.v3-right .verdict { flex: 1; }
+.v3-right .history { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 10px 12px; }
+
+/* 原型反馈 */
+.toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(8px);
+  background: #1b1b1a; color: #fff; font-size: 12px; border-radius: 999px; padding: 8px 16px;
+  opacity: 0; pointer-events: none; transition: all 200ms ease; z-index: 50;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+[data-variant] .v1, [data-variant] .v2, [data-variant] .v3 { display: none; }
+body[data-variant="v1"] .v1 { display: flex; }
+body[data-variant="v2"] .v2 { display: flex; }
+body[data-variant="v3"] .v3 { display: flex; }
+.v1, .v2, .v3 { flex-direction: column; }
+</style>
+</head>
+<body data-variant="v1">
+
+<div class="proto-bar" role="toolbar">
+  <button data-v="v1" aria-pressed="true">一 · 分轨裁决台</button>
+  <button data-v="v2" aria-pressed="false">二 · 裁决流</button>
+  <button data-v="v3" aria-pressed="false">三 · 双栏对照</button>
+  <span class="hint">按 1 / 2 / 3 切换；变体一/三里 J/K 换件、A 批、X 退、F 切适配/原大</span>
+</div>
+
+<div class="stage">
+  <div class="stage-label">环境示意（真实位置：管家 → 审批抽屉,50vw 宽）</div>
+  <div class="drawer">
+
+    <!-- 共用抽屉头（三变体一致） -->
+    <div class="apr-head">
+      <h2>待批事项</h2>
+      <span class="count">5 件</span>
+      <div class="apr-triage">
+        <span class="chip deep">送审 <b>2</b></span>
+        <span class="chip deep">建卡 <b>1</b></span>
+        <span class="chip">快批 <b>2</b></span>
+        <button type="button" class="apr-refresh">刷新</button>
+      </div>
+    </div>
+
+    <!-- ══════════ 变体一 · 分轨裁决台 ══════════ -->
+    <div class="v1 v1-body">
+      <div>
+        <div class="section-h"><b>深批</b><span>要细看的：送审裁决与建卡过目 · 左材料右裁决 · 决定写明后果</span></div>
+        <div class="v1-deepnav" data-deepnav>
+          <button type="button" class="on" data-deep="0"><span class="kind deep">送审</span>泾县旅游海报 <span class="n">14:47</span></button>
+          <button type="button" data-deep="1"><span class="kind deep">送审</span>探针会话纪要 <span class="n">16:02</span></button>
+          <button type="button" data-deep="2"><span class="kind deep">建卡</span>泾县旅游攻略 <span class="n">15:20</span></button>
+        </div>
+      </div>
+
+      <div class="v1-deep">
+        <!-- 深批 0：巨长图送审（真图,适配/原大可切） -->
+        <div class="canvas-card" data-deeppane="0">
+          <div class="canvas-bar">
+            <span class="name">泾县旅游长图海报.png</span>
+            <span class="meta">1500 × 23650</span>
+            <div class="seg" data-fit>
+              <button type="button" class="on" data-fit="fit">适配</button>
+              <button type="button" data-fit="orig">原大</button>
+            </div>
+            <button type="button" class="canvas-open">打开评审页 ↗</button>
+          </div>
+          <div class="canvas-body fit" data-canvas><img src="jingxian-poster.png" alt="泾县旅游海报巨图 v1 送审材料"></div>
+        </div>
+        <!-- 深批 1：markdown 材料送审 -->
+        <div class="canvas-card" data-deeppane="1" hidden>
+          <div class="canvas-bar">
+            <span class="name">会话纪要与结论.md</span>
+            <span class="meta">markdown</span>
+            <div class="seg" data-fit>
+              <button type="button" class="on" data-fit="fit">适配</button>
+              <button type="button" data-fit="orig">原大</button>
+            </div>
+            <button type="button" class="canvas-open">打开评审页 ↗</button>
+          </div>
+          <div class="canvas-body fit" data-canvas>
+            <div class="md">
+              <h1>探针收件箱 · 会话纪要 v2</h1>
+              <blockquote>结论先行：探针全链路（事件组→租约→消费→轨迹）在真机跑通,未发现新的重复挂单。</blockquote>
+              <h2>做了什么</h2>
+              <ul>
+                <li>伪造三条需求事件进组,观察选组策略:act 级插队生效</li>
+                <li>认领后 10 分钟租约超时,事件归还回组,水位线不变</li>
+                <li>trace 落账带 <code>subtype</code>,五路感官可分</li>
+              </ul>
+              <h2>没做什么</h2>
+              <p>外部事件组未测（spec 里明确本期不做）;groups.json 并发写只在单进程下验证。</p>
+              <h2>建议</h2>
+              <p>可以收口。遗留两条观察记在卡上,下轮回顾再看。</p>
+            </div>
+          </div>
+        </div>
+        <!-- 深批 2：建卡（卡文档为主体） -->
+        <div class="canvas-card" data-deeppane="2" hidden>
+          <div class="canvas-bar">
+            <span class="name">泾县旅游攻略 · 新需求卡</span>
+            <span class="meta">卡片全文</span>
+            <button type="button" class="canvas-open">在工坊打开 ↗</button>
+          </div>
+          <div class="canvas-body fit" data-canvas>
+            <div class="md">
+              <h1>泾县旅游攻略</h1>
+              <blockquote>给去泾县两天一夜的游客做一份「能直接照着走」的攻略长图：路线、饭馆、住宿各一页,查伦渡口看日落的时段表放最后。</blockquote>
+              <h2>目标</h2>
+              <p>一张竖版攻略图,信息密度向 <code>小红书爆款</code> 看齐,但版式克制、字级不吵架。</p>
+              <h2>范围</h2>
+              <ul>
+                <li>两天一夜路线:查济→桃花潭→云岭,附徒步强度标注</li>
+                <li>饭馆六家:本地人常去的,标人均与必点菜</li>
+                <li>住宿三档:景区内/县城/桃花潭边</li>
+              </ul>
+              <h2>验收</h2>
+              <p>手机上不放大也能读;打印 A4 纵向不糊。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 裁决单（随深批项切换,这里展示送审巨图卡） -->
+        <div class="verdict">
+          <div class="v-top" data-verdict-pane>
+            <span class="kind deep" data-vk>送审</span>
+            <span class="v-time" data-vt>12-5 14:47 · 等了 4.2h</span>
+          </div>
+          <h3 data-v-title>泾县旅游海报</h3>
+          <p class="v-sum" data-v-sum>泾县海报巨图 v1 挂审批。会话已按 v0 退回意见（宣纸底色）返工,这是第二轮送审。</p>
+          <dl class="v-facts">
+            <div><dt>项目</dt><dd>泾县旅游海报项目</dd></div>
+            <div><dt>材料</dt><dd>泾县旅游长图海报.png</dd></div>
+            <div><dt>变更</dt><dd>R1 已消化（宣纸底色）· 无未决变更</dd></div>
+          </dl>
+          <textarea class="notebox" rows="2" placeholder="可选：随决定带给管家一句话"></textarea>
+          <div class="v-acts">
+            <div class="retreat-reason" data-rr>
+              <span class="rr-hint">退回理由会记成 R2,会话按 delta 返工——写具体一点</span>
+              <textarea class="notebox" rows="2" placeholder="例：标题字重压过景点名,第三段配色与宣纸底打架"></textarea>
+              <div class="row">
+                <button type="button" class="vbtn retreat">确认退回 → 记 R2</button>
+                <button type="button" class="vbtn ghost" data-rr-cancel>取消</button>
+              </div>
+            </div>
+            <div class="row">
+              <button type="button" class="vbtn primary">批准 · 收敛归档</button>
+              <button type="button" class="vbtn retreat" data-rr-open>退回返工</button>
+            </div>
+            <div class="row">
+              <button type="button" class="vbtn ghost">打开评审页逐条批注 ↗</button>
+            </div>
+          </div>
+          <div class="consequence">
+            <b>批准</b>＝最新交付过审且无未决变更 → 需求自动收敛归档；<b>退回</b>＝理由落 <b>R2</b>,阶段回开发,会话按 delta 返工。
+          </div>
+          <label class="v-always"><input type="checkbox"> 以后送审直接允许（配置里可改）</label>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-h"><b>快批</b><span>机械动作,一眼一行 · 点完即走</span></div>
+        <div class="quick">
+          <div class="quick-row">
+            <span class="kind">停止会话</span>
+            <span class="q-main"><b>探针收件箱</b><span>会话闲置 46 分钟,管家请求停止省资源</span></span>
+            <span class="q-age">11:03</span>
+            <button type="button" class="mini approve">批准</button>
+            <button type="button" class="mini deny">拒绝</button>
+          </div>
+          <div class="quick-row">
+            <span class="kind">归档需求</span>
+            <span class="q-main"><b>旧海报草稿</b><span>无未决变更,收敛条件已满足</span></span>
+            <span class="q-age">09:44</span>
+            <button type="button" class="mini approve">批准</button>
+            <button type="button" class="mini deny">拒绝</button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-h"><b>已决定</b><span>最近 4 件</span></div>
+        <div class="history">
+          <div class="hist-row"><span class="h-title">启动执行会话 · 泾县旅游海报</span><span class="h-status ok">已批准</span><span class="h-time">14:39</span></div>
+          <div class="hist-row"><span class="h-title">海报 v0 送审</span><span class="h-status back">已退回 → R1</span><span class="h-time">昨天</span></div>
+          <div class="hist-row"><span class="h-title">建需求卡 · 泾县旅游海报</span><span class="h-status ok">已批准</span><span class="h-time">昨天</span></div>
+          <div class="hist-row"><span class="h-title">登记项目 · 探针</span><span class="h-status no">已拒绝</span><span class="h-time">昨天</span></div>
+        </div>
+      </div>
+
+      <div class="kbd-bar"><span><kbd>J</kbd>/<kbd>K</kbd> 换件</span><span><kbd>A</kbd> 批准</span><span><kbd>X</kbd> 退回</span><span><kbd>F</kbd> 适配/原大</span></div>
+    </div>
+
+    <!-- ══════════ 变体二 · 裁决流 ══════════ -->
+    <div class="v2 v2-body">
+      <div class="v2-card">
+        <div class="v2-head"><span class="kind deep">送审</span><span class="t">14:47 · 等了 4.2h</span></div>
+        <div class="v2-main">
+          <h3>泾县旅游海报</h3>
+          <p class="v-sum">泾县海报巨图 v1 挂审批 · 第二轮（R1 宣纸底色已返工）</p>
+          <div class="v2-material">
+            <div class="canvas-bar">
+              <span class="name">泾县旅游长图海报.png</span>
+              <span class="meta">1500 × 23650</span>
+              <div class="seg" data-fit>
+                <button type="button" class="on" data-fit="fit">适配</button>
+                <button type="button" data-fit="orig">原大</button>
+              </div>
+              <button type="button" class="canvas-open">评审页 ↗</button>
+            </div>
+            <div class="canvas-body fit" data-canvas><img src="jingxian-poster.png" alt="泾县海报巨图 v1"></div>
+          </div>
+        </div>
+        <div class="v2-foot">
+          <input class="notebox" rows="1" placeholder="补充话术（可选）">
+          <button type="button" class="vbtn primary">批准 · 收敛归档</button>
+          <button type="button" class="vbtn retreat" data-rr-open>退回 → R2</button>
+        </div>
+        <div style="padding: 0 14px 12px">
+          <div class="consequence"><b>批准</b>＝收敛自动归档；<b>退回</b>＝理由落 R2,会话按 delta 返工。</div>
+        </div>
+      </div>
+
+      <div class="v2-card">
+        <div class="v2-head"><span class="kind deep">送审</span><span class="t">16:02</span></div>
+        <div class="v2-main">
+          <h3>探针收件箱</h3>
+          <p class="v-sum">会话纪要与结论 v2 送审</p>
+          <div class="v2-material">
+            <div class="canvas-bar"><span class="name">会话纪要与结论.md</span><span class="meta">markdown</span><button type="button" class="canvas-open">评审页 ↗</button></div>
+            <div class="canvas-body fit" data-canvas>
+              <div class="md">
+                <h1>探针收件箱 · 会话纪要 v2</h1>
+                <blockquote>结论先行：探针全链路真机跑通,未发现新的重复挂单。</blockquote>
+                <p>act 级插队生效;租约超时归还正常;trace 带 subtype 五路感官可分。建议收口。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="v2-foot">
+          <input class="notebox" rows="1" placeholder="补充话术（可选）">
+          <button type="button" class="vbtn primary">批准</button>
+          <button type="button" class="vbtn retreat" data-rr-open>退回 → R1</button>
+        </div>
+      </div>
+
+      <div class="v2-card">
+        <div class="v2-head"><span class="kind deep">建卡</span><span class="t">15:20</span></div>
+        <div class="v2-main">
+          <h3>泾县旅游攻略</h3>
+          <p class="v-sum">管家按您的话整理的新需求卡,批准即创建并开干</p>
+        </div>
+        <details class="doc"><summary>展开看全卡（目标 / 范围 / 验收）</summary>
+          <div class="md" style="padding:0 0 8px">
+            <blockquote>两天一夜「能直接照着走」的攻略长图。</blockquote>
+            <ul><li>路线:查济→桃花潭→云岭,附徒步强度</li><li>饭馆六家,标人均与必点</li><li>住宿三档</li></ul>
+            <p>验收:手机不放大能读;A4 打印不糊。</p>
+          </div>
+        </details>
+        <div class="v2-foot">
+          <input class="notebox" rows="1" placeholder="补充话术（可选）">
+          <button type="button" class="vbtn primary">批准 · 建卡开工</button>
+          <button type="button" class="vbtn retreat">拒绝</button>
+        </div>
+      </div>
+
+      <div class="quick-row">
+        <span class="kind">停止会话</span>
+        <span class="q-main"><b>探针收件箱</b><span>闲置 46 分钟,请求停止</span></span>
+        <span class="q-age">11:03</span>
+        <button type="button" class="mini approve">批准</button>
+        <button type="button" class="mini deny">拒绝</button>
+      </div>
+      <div class="quick-row">
+        <span class="kind">归档需求</span>
+        <span class="q-main"><b>旧海报草稿</b><span>收敛条件已满足</span></span>
+        <span class="q-age">09:44</span>
+        <button type="button" class="mini approve">批准</button>
+        <button type="button" class="mini deny">拒绝</button>
+      </div>
+
+      <div>
+        <div class="section-h"><b>已决定</b><span>最近 4 件</span></div>
+        <div class="history">
+          <div class="hist-row"><span class="h-title">启动执行会话 · 泾县旅游海报</span><span class="h-status ok">已批准</span><span class="h-time">14:39</span></div>
+          <div class="hist-row"><span class="h-title">海报 v0 送审</span><span class="h-status back">已退回 → R1</span><span class="h-time">昨天</span></div>
+          <div class="hist-row"><span class="h-title">建需求卡 · 泾县旅游海报</span><span class="h-status ok">已批准</span><span class="h-time">昨天</span></div>
+          <div class="hist-row"><span class="h-title">登记项目 · 探针</span><span class="h-status no">已拒绝</span><span class="h-time">昨天</span></div>
+        </div>
+      </div>
+      <div class="kbd-bar"><span><kbd>↑</kbd>/<kbd>↓</kbd> 换件</span><span><kbd>A</kbd> 批准</span><span><kbd>X</kbd> 退回</span></div>
+    </div>
+
+    <!-- ══════════ 变体三 · 双栏对照 ══════════ -->
+    <div class="v3 v3-body">
+      <div class="v3-strip" data-deepnav>
+        <button type="button" class="on" data-deep="0">送审 · 泾县旅游海报 <span class="n">4.2h</span></button>
+        <button type="button" data-deep="1">送审 · 探针会话纪要 <span class="n">3.1h</span></button>
+        <button type="button" data-deep="2">建卡 · 泾县旅游攻略 <span class="n">3.9h</span></button>
+        <button type="button" data-deep="3">停会话 · 探针收件箱 <span class="n">8.0h</span></button>
+        <button type="button" data-deep="4">归档 · 旧海报草稿 <span class="n">9.4h</span></button>
+      </div>
+
+      <div class="v3-main">
+        <div class="canvas-card" data-deeppane="0">
+          <div class="canvas-bar">
+            <span class="name">泾县旅游长图海报.png</span>
+            <span class="meta">1500 × 23650</span>
+            <div class="seg" data-fit>
+              <button type="button" class="on" data-fit="fit">适配</button>
+              <button type="button" data-fit="orig">原大</button>
+            </div>
+            <button type="button" class="canvas-open">打开评审页 ↗</button>
+          </div>
+          <div class="canvas-body fit" data-canvas><img src="jingxian-poster.png" alt="泾县海报巨图 v1"></div>
+        </div>
+        <div class="canvas-card" data-deeppane="1" hidden>
+          <div class="canvas-bar"><span class="name">会话纪要与结论.md</span><span class="meta">markdown</span><button type="button" class="canvas-open">评审页 ↗</button></div>
+          <div class="canvas-body fit" data-canvas>
+            <div class="md">
+              <h1>探针收件箱 · 会话纪要 v2</h1>
+              <blockquote>结论先行：探针全链路真机跑通,未发现新的重复挂单。</blockquote>
+              <h2>做了什么</h2><ul><li>act 级插队生效</li><li>租约超时归还正常</li><li>trace 带 subtype</li></ul>
+              <h2>建议</h2><p>可以收口。</p>
+            </div>
+          </div>
+        </div>
+        <div class="canvas-card" data-deeppane="2" hidden>
+          <div class="canvas-bar"><span class="name">泾县旅游攻略 · 新需求卡</span><span class="meta">卡片全文</span></div>
+          <div class="canvas-body fit" data-canvas>
+            <div class="md">
+              <h1>泾县旅游攻略</h1>
+              <blockquote>两天一夜「能直接照着走」的攻略长图。</blockquote>
+              <h2>范围</h2><ul><li>路线:查济→桃花潭→云岭</li><li>饭馆六家</li><li>住宿三档</li></ul>
+              <h2>验收</h2><p>手机不放大能读;A4 打印不糊。</p>
+            </div>
+          </div>
+        </div>
+        <div class="canvas-card" data-deeppane="3" hidden>
+          <div class="canvas-bar"><span class="name">停止会话 · 事实单</span><span class="meta">快批</span></div>
+          <div class="canvas-body fit" data-canvas>
+            <div class="md">
+              <h2>探针收件箱</h2>
+              <p>会话闲置 46 分钟（阈值 20 分钟）,期间回顾两轮均判断「再等一轮」;现已第三轮,管家请求停止释放资源。</p>
+              <blockquote>同类决定历史:上周三批准过一次,会话次日重启无副作用。</blockquote>
+            </div>
+          </div>
+        </div>
+        <div class="canvas-card" data-deeppane="4" hidden>
+          <div class="canvas-bar"><span class="name">归档需求 · 事实单</span><span class="meta">快批</span></div>
+          <div class="canvas-body fit" data-canvas>
+            <div class="md">
+              <h2>旧海报草稿</h2>
+              <p>最新交付已批准,无未决变更,收敛条件满足。归档为机械动作:释放会话、移出值班单、卡片入库可随时恢复。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="v3-right">
+          <div class="verdict">
+            <div class="v-top"><span class="kind deep">送审</span><span class="v-time">14:47 · 等了 4.2h</span></div>
+            <h3>泾县旅游海报</h3>
+            <p class="v-sum">泾县海报巨图 v1 挂审批 · 第二轮（R1 宣纸底色已返工）</p>
+            <dl class="v-facts">
+              <div><dt>项目</dt><dd>泾县旅游海报项目</dd></div>
+              <div><dt>变更</dt><dd>R1 已消化 · 无未决</dd></div>
+            </dl>
+            <textarea class="notebox" rows="2" placeholder="可选：随决定带给管家一句话"></textarea>
+            <div class="v-acts">
+              <div class="retreat-reason" data-rr>
+                <span class="rr-hint">退回理由会记成 R2——写具体一点</span>
+                <textarea class="notebox" rows="2" placeholder="例：标题字重压过景点名"></textarea>
+                <div class="row"><button type="button" class="vbtn retreat">确认退回 → 记 R2</button><button type="button" class="vbtn ghost" data-rr-cancel>取消</button></div>
+              </div>
+              <div class="row">
+                <button type="button" class="vbtn primary">批准 · 收敛归档</button>
+                <button type="button" class="vbtn retreat" data-rr-open>退回返工</button>
+              </div>
+              <div class="consequence"><b>批准</b>＝收敛自动归档；<b>退回</b>＝理由落 R2,会话按 delta 返工。</div>
+            </div>
+          </div>
+          <div class="history">
+            <div class="section-h" style="margin:0 0 4px"><b>已决定</b></div>
+            <div class="hist-row"><span class="h-title">启动执行会话 · 泾县旅游海报</span><span class="h-status ok">已批准</span><span class="h-time">14:39</span></div>
+            <div class="hist-row"><span class="h-title">海报 v0 送审</span><span class="h-status back">已退回 → R1</span><span class="h-time">昨天</span></div>
+            <div class="hist-row"><span class="h-title">登记项目 · 探针</span><span class="h-status no">已拒绝</span><span class="h-time">昨天</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="kbd-bar" style="padding:6px 0 0"><span><kbd>←</kbd>/<kbd>→</kbd>（J/K）换件</span><span><kbd>A</kbd> 批准</span><span><kbd>X</kbd> 退回</span><span><kbd>F</kbd> 适配/原大</span></div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  /* 变体切换 */
+  const bar = document.querySelector('.proto-bar');
+  const toast = document.getElementById('toast');
+  const say = (msg) => {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => toast.classList.remove('show'), 1400);
+  };
+  const setVariant = (v) => {
+    document.body.dataset.variant = v;
+    for (const b of bar.querySelectorAll('button[data-v]')) b.setAttribute('aria-pressed', String(b.dataset.v === v));
+    const name = { v1: '一 · 分轨裁决台', v2: '二 · 裁决流', v3: '三 · 双栏对照' }[v];
+    document.querySelector('.stage-label').textContent = `变体${name} — 环境示意（真实位置：管家 → 审批抽屉,50vw 宽）`;
+  };
+  bar.addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) setVariant(b.dataset.v); });
+
+  /* 适配/原大（每个画布独立） */
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fit]');
+    if (!btn) return;
+    const mode = btn.dataset.fit;
+    const seg = btn.closest('.seg');
+    for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b === btn);
+    const canvas = seg.closest('.canvas-card').querySelector('[data-canvas]');
+    canvas.classList.toggle('fit', mode === 'fit');
+    canvas.classList.toggle('orig', mode === 'orig');
+  });
+
+  /* 退回理由展开/收起 */
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-rr-open]')) {
+      const rr = e.target.closest('.v-acts')?.querySelector('[data-rr]') || e.target.closest('.v2-foot')?.previousElementSibling?.querySelector('[data-rr]');
+      (rr ?? document.querySelector('[data-rr]'))?.classList.add('open');
+    }
+    if (e.target.closest('[data-rr-cancel]')) e.target.closest('[data-rr]').classList.remove('open');
+  });
+
+  /* 深批项切换（变体一/三共用 data-deepnav + data-deeppane） */
+  const deepState = { idx: 0 };
+  const deepPanes = () => Array.from(document.querySelectorAll(`body[data-variant] [data-deeppane]`)).filter(p => p.offsetParent !== null || p.closest('.v1, .v3'));
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-deep]');
+    if (!btn) return;
+    const scope = btn.closest('.v1, .v3');
+    const i = Number(btn.dataset.deep);
+    deepState.idx = i;
+    for (const b of scope.querySelectorAll('[data-deepnav] button')) b.classList.toggle('on', b === btn);
+    const panes = Array.from(scope.querySelectorAll('[data-deeppane]'));
+    const max = panes.length;
+    for (const p of panes) p.hidden = Number(p.dataset.deeppane) !== i;
+    if (i >= max) { panes[0].hidden = false; }
+  });
+
+  /* 快批行/批准按钮的原型反馈 */
+  document.addEventListener('click', (e) => {
+    if (e.target.classList.contains('mini') || e.target.classList.contains('vbtn')) {
+      say('原型演示：真机上这里会落到管家动作并出栈/销账');
+    }
+  });
+
+  /* 键盘：1/2/3 变体,J/K 换件,A/X/F */
+  addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea')) return;
+    const v = document.body.dataset.variant;
+    if ({ v1: 1, v2: 1, v3: 1 }[v] && e.key >= '1' && e.key <= '3') return setVariant('v' + e.key);
+    if (e.key === '1') setVariant('v1');
+    if (e.key === '2') setVariant('v2');
+    if (e.key === '3') setVariant('v3');
+    if (v === 'v2') return;
+    const scope = document.querySelector('.v1:not([style*="display:none"]), .v1');
+    const active = v === 'v3' ? document.querySelector('.v3') : document.querySelector('.v1');
+    if (!active) return;
+    const nav = active.querySelector('[data-deepnav]');
+    const btns = Array.from(nav.querySelectorAll('button'));
+    const cur = btns.findIndex(b => b.classList.contains('on'));
+    if (e.key === 'j' || e.key === 'J' || e.key === 'ArrowRight') btns[Math.min(btns.length - 1, cur + 1)]?.click();
+    if (e.key === 'k' || e.key === 'K' || e.key === 'ArrowLeft') btns[Math.max(0, cur - 1)]?.click();
+    if (e.key === 'a' || e.key === 'A') say('批准（原型演示）→ 下一件');
+    if (e.key === 'x' || e.key === 'X') document.querySelector(`.${v} [data-rr-open]`)?.click();
+    if (e.key === 'f' || e.key === 'F') {
+      const seg = active.querySelector('[data-deeppane]:not([hidden]) .seg');
+      const next = seg?.querySelector('button:not(.on)');
+      next?.click();
+    }
+  });
+  setVariant('v1');
+</script>
+</body>
+</html>

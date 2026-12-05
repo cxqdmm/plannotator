@@ -573,3 +573,200 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 }
 .ib-butler-live .ib-butler-trc-row { border-bottom: 1px solid color-mix(in oklch, var(--lnk-line) 60%, transparent); }
 .ib-butler-live .ib-butler-trc-detail { background: var(--lnk-s1); border: 1px solid var(--lnk-line); border-radius: 0 0 8px 8px; color: var(--lnk-ink-3); }
+
+/* ═══════════════════════════════════════════════════════════════
+   审批 · Soft 岛（owner 2026-12-05 三变体原型实拍后的结合拍板：
+   「布局用现状的批阅台,字体样式与卡片风格用原型的 token」）。
+   布局结构（左轨队列 + 聚焦批阅单 + 已决定）一字不动,只换视觉层：
+   浮起白卡 + 应用软阴影、灰胶囊、浅染强调、mono 数字、句式小签——
+   与实况页入乡随俗岛同一套 --s-* 令牌。左侧 3px 动作色条退役
+   （Soft 的强调走浅染不走描边）,类型信息由 kind 胶囊的点携带。
+   ═══════════════════════════════════════════════════════════════ */
+.ib-butler-approvals {
+  --s-card: var(--card, #ffffff);
+  --s-raise: var(--ib-raise, color-mix(in oklch, var(--muted, #f1f0ec) 40%, var(--card, #ffffff)));
+  --s-hover: var(--ib-hover, color-mix(in oklch, var(--muted, #f1f0ec) 45%, transparent));
+  --s-lit: var(--ib-lit, color-mix(in oklch, var(--primary, #3b6ef6) 15%, var(--card, #ffffff)));
+  --s-ink: var(--foreground, #33312d);
+  --s-quiet: var(--muted-foreground, #7d7a73);
+  --s-faint: color-mix(in oklch, var(--muted-foreground, #7d7a73) 55%, transparent);
+  --s-accent: var(--primary, #3b6ef6);
+  --s-line: color-mix(in oklch, var(--foreground, #33312d) 7%, transparent);
+  --s-mono: var(--mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  --s-shadow: var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground, #33312d) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 24px -12px rgba(58, 54, 44, 0.22));
+  --s-shadow-hover: var(--ib-float-shadow, 0 0 0 1px color-mix(in oklch, var(--foreground, #33312d) 8%, transparent), 0 14px 34px -12px rgba(58, 54, 44, 0.26));
+}
+
+/* 顶栏：计数句式小签,刷新变灰胶囊 */
+.ib-butler-approvals .ib-butler-ap-bar .ib-butler-ap-count {
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--s-quiet);
+}
+.ib-butler-approvals .ib-butler-ap-refresh {
+  border: 0;
+  background: var(--s-raise);
+  border-radius: 999px;
+  padding: 5px 12px;
+  color: var(--s-quiet);
+  transition: color 140ms ease, background 140ms ease;
+}
+.ib-butler-approvals .ib-butler-ap-refresh:hover { color: var(--s-ink); background: var(--s-hover); }
+.ib-butler-approvals .ib-butler-ap-empty {
+  border: 0;
+  background: var(--s-raise);
+  border-radius: 14px;
+}
+
+/* 左轨队列：灰胶囊行,选中浮起为白卡 */
+.ib-butler-approvals .ib-butler-ap-railitem {
+  border: 0;
+  background: var(--s-raise);
+  border-radius: 10px;
+  padding: 9px 11px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.ib-butler-approvals .ib-butler-ap-railitem:hover { background: var(--s-hover); }
+.ib-butler-approvals .ib-butler-ap-railitem.on {
+  background: var(--s-card);
+  box-shadow: var(--s-shadow);
+}
+.ib-butler-approvals .ib-butler-ap-railitem .k {
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--s-quiet);
+}
+.ib-butler-approvals .ib-butler-ap-railitem.on .k { color: var(--s-accent); }
+.ib-butler-approvals .ib-butler-ap-railitem b { font-size: 12px; font-weight: 600; color: var(--s-ink); }
+.ib-butler-approvals .ib-butler-ap-railitem .t { font-family: var(--s-mono); font-size: 10px; color: var(--s-faint); }
+
+/* 聚焦批阅单：浮起白卡,3px 动作色条退役 */
+.ib-butler-approvals .ib-butler-ap-card {
+  border: 0;
+  background: var(--s-card);
+  border-radius: 16px;
+  box-shadow: var(--s-shadow);
+  animation: none;
+}
+.ib-butler-approvals .ib-butler-ap-card::before { display: none; }
+.ib-butler-approvals .ib-butler-ap-cardhead { gap: 8px; }
+
+/* 类型徽 = 浅染胶囊 + 状态点;时间 mono 退后 */
+.ib-butler-approvals .ib-butler-ap-kind {
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--s-accent);
+  background: var(--s-lit);
+  border-radius: 999px;
+  padding: 2px 9px 2px 8px;
+}
+.ib-butler-approvals .ib-butler-ap-kind > i { width: 5px; height: 5px; background: currentColor; opacity: 0.8; }
+.ib-butler-approvals .ib-butler-ap-time { font-family: var(--s-mono); font-size: 10px; color: var(--s-faint); font-variant-numeric: tabular-nums; }
+.ib-butler-approvals .ib-butler-ap-title { margin: 9px 0 4px; font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--s-ink); line-height: 1.4; }
+.ib-butler-approvals .ib-butler-ap-summary { margin: 0 0 12px; font-size: 12.5px; line-height: 1.6; color: var(--s-quiet); }
+
+/* 事实区:抬升面内衬 */
+.ib-butler-approvals .ib-butler-ap-facts { background: var(--s-raise); border-radius: 10px; padding: 9px 12px; margin: 0 0 12px; }
+.ib-butler-approvals .ib-butler-ap-facts dt { font-size: 10.5px; color: var(--s-faint); }
+.ib-butler-approvals .ib-butler-ap-facts dd { font-size: 11.5px; color: var(--s-ink); }
+
+/* 上下文 chips:灰胶囊 */
+.ib-butler-approvals .ib-butler-ap-chip {
+  border: 0;
+  background: var(--s-raise);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-family: inherit;
+  font-size: 10.5px;
+  color: var(--s-quiet);
+}
+.ib-butler-approvals .ib-butler-ap-warn { border-radius: 10px; background: color-mix(in oklab, #b45309 10%, var(--s-card)); color: #8a4a10; font-size: 12px; }
+
+/* 送审材料:图片帧加浅棋盘格（透明感）,md 面抬升内衬 */
+.ib-butler-approvals .ib-butler-ap-material { border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--s-line); background: var(--s-card); overflow: hidden; }
+.ib-butler-approvals .ib-butler-ap-material:has(.ib-butler-ap-material-img) {
+  background: repeating-conic-gradient(color-mix(in oklch, var(--foreground, #33312d) 2.2%, transparent) 0% 25%, transparent 0% 50%) 0 0 / 16px 16px;
+}
+.ib-butler-approvals .ib-butler-ap-material-md { background: var(--s-raise); }
+.ib-butler-approvals .ib-butler-ap-material-hint { color: var(--s-faint); font-size: 11.5px; }
+
+/* 完整需求卡折叠区:抬升面 */
+.ib-butler-approvals .ib-butler-ap-doc { border: 0; border-radius: 10px; background: var(--s-raise); }
+.ib-butler-approvals .ib-butler-ap-doc > summary { font-size: 12px; color: var(--s-quiet); padding: 9px 13px; }
+.ib-butler-approvals .ib-butler-ap-doc[open] > summary { border-bottom: 1px solid var(--s-line); color: var(--s-ink); }
+.ib-butler-approvals .ib-butler-ap-doc .ib-butler-md { background: var(--s-card); font-size: 12.5px; line-height: 1.7; border-radius: 0 0 10px 10px; }
+
+/* 决定区:抬升内衬,无分割线硬切 */
+.ib-butler-approvals .ib-butler-ap-decide { border-top: 0; background: color-mix(in oklch, var(--s-raise) 55%, transparent); }
+.ib-butler-approvals .ib-butler-ap-notelabel {
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--s-quiet);
+}
+.ib-butler-approvals .ib-butler-ap-note {
+  border: 1px solid var(--s-line);
+  background: var(--s-card);
+  border-radius: 9px;
+  font-size: 12.5px;
+  padding: 8px 11px;
+}
+.ib-butler-approvals .ib-butler-ap-note:focus { border-color: var(--s-line); box-shadow: 0 0 0 2.5px color-mix(in oklch, var(--s-accent) 28%, transparent); }
+
+/* 决定按钮:批准=主题实心,拒绝=浮起白卡,审阅=灰胶囊 */
+.ib-butler-approvals .ib-butler-ap-approve,
+.ib-butler-approvals .ib-butler-ap-deny {
+  border: 0;
+  border-radius: 10px;
+  height: 36px;
+  font-size: 12.5px;
+}
+.ib-butler-approvals .ib-butler-ap-approve { background: var(--s-accent); color: var(--primary-foreground, #fff); font-weight: 650; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14); }
+.ib-butler-approvals .ib-butler-ap-approve:hover:not(:disabled) { filter: brightness(1.06); }
+.ib-butler-approvals .ib-butler-ap-deny { background: var(--s-card); color: var(--s-ink); box-shadow: var(--s-shadow); transition: box-shadow 140ms ease, transform 140ms ease, color 140ms ease; }
+.ib-butler-approvals .ib-butler-ap-deny:hover:not(:disabled) { color: var(--destructive, #b42318); box-shadow: var(--s-shadow-hover); transform: translateY(-1px); }
+.ib-butler-approvals .ib-butler-ap-review {
+  border: 0;
+  background: var(--s-raise);
+  border-radius: 10px;
+  color: var(--s-quiet);
+}
+.ib-butler-approvals .ib-butler-ap-review:hover { color: var(--s-ink); background: var(--s-hover); }
+.ib-butler-approvals .ib-butler-ap-always { color: var(--s-quiet); font-size: 11.5px; }
+
+/* 已决定:发丝线行,状态=浅染胶囊 */
+.ib-butler-approvals .ib-butler-ap-hh {
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--s-faint);
+  border-bottom: 1px solid var(--s-line);
+  font-weight: 600;
+}
+.ib-butler-approvals .ib-butler-ap-hist { border-bottom: 1px solid var(--s-line); font-size: 11.5px; }
+.ib-butler-approvals .ib-butler-ap-hist-title { color: var(--s-ink); }
+.ib-butler-approvals .ib-butler-ap-status {
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--s-raise);
+  color: var(--s-quiet);
+}
+.ib-butler-approvals .ib-butler-ap-status.is-approved { color: color-mix(in oklab, #27a644 72%, var(--s-ink)); background: color-mix(in oklab, #27a644 10%, var(--s-card)); }
+.ib-butler-approvals .ib-butler-ap-status.is-denied,
+.ib-butler-approvals .ib-butler-ap-status.is-failed { color: #922018; background: color-mix(in oklab, #b42318 9%, var(--s-card)); }
+.ib-butler-approvals .ib-butler-ap-hist-time { font-family: var(--s-mono); font-size: 10px; color: var(--s-faint); }
+.ib-butler-approvals .ib-butler-ap-hist-note { color: var(--s-faint); font-size: 10.5px; }
+
