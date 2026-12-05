@@ -118,6 +118,29 @@ export interface RequirementProject {
   root: string;
 }
 
+/** 电话簿户口快照（owner 2026-12-04 spec 管家电话簿 US 4）：需求关联的项目，路径是唯一键
+ *  （同电话簿）；名字是登记时的样子，卡和工坊不用回查。 */
+export interface RequirementProjectRef {
+  name: string;
+  path: string;
+}
+
+/** 需求变更条目（owner 2026-12-05 spec 管家需求变更与收敛）：R 号即轮次，登记起 open，
+ *  下一件交付落地即消化（那件交付就是这轮的回应）。 */
+export interface RequirementChange {
+  no: number;
+  at: string;
+  /** 变更来源：主人发话 / 裁决退回 / 会话（或管家）提议经主人同意。 */
+  source: "owner" | "verdict" | "agent";
+  /** 影响段（范围/验收/…），自由文本。 */
+  sections?: string;
+  /** 改了什么，一句话。 */
+  what: string;
+  /** 依据：主人原话引用或批注摘要——管家只誊写，不发明变更。 */
+  basis?: string;
+  open?: boolean;
+}
+
 /** One requirement. Created by the person by hand; the id is 'req_' + ULID, the msg_/lch_ family. */
 export interface Requirement {
   id: string;
@@ -126,6 +149,11 @@ export interface Requirement {
   notes: string;
   /** The project this requirement belongs to (set at creation, changeable in the card). Absent/null: not set yet. */
   project?: RequirementProject | null;
+  /** 电话簿关联的多项目（owner 2026-12-04 spec 管家电话簿 US 4：前后端各一个仓库一张卡管到底）。
+   *  路径即户口；旧单值 project 不迁移——读取时视作列表一项。 */
+  projects?: RequirementProjectRef[];
+  /** 变更记录（owner 2026-12-05 spec 需求变更与收敛）：R 号即轮次；未决条目挡住收敛。 */
+  changes?: RequirementChange[];
   /** The agent this requirement's sessions start with ('claude-code' / 'opencode' / …, set in the card).
    *  Absent/null: the launch names one (the butler asks or picks). */
   agent?: string | null;
@@ -185,4 +213,27 @@ export interface RequirementEvent {
   /** The session the event belongs to ('msg_' id), recorded when the acting call carries one
    *  (progress 的 stage/say；交付与裁决由读侧从交付物的 thread 回查). Absent: 工坊手动操作或旧事件，无归属. */
   thread?: string;
+}
+
+/** 收敛判定（owner 2026-12-05 spec 管家需求变更与收敛,纯函数）：最新交付物获批准 且
+ *  变更记录无未决条目——「做完了吗」由机制回答,归档是它的机械结果,不是主人的决定。
+ *  verdict 与读侧（withWaiting）同源：从事件推导（say/审阅裁决,后落覆盖先落）,
+ *  存储记录里的 deliverable 不带 verdict。 */
+export function convergedRequirement(
+  record: {
+    deliverables?: { id: string; created_at: string; verdict?: string | null }[] | null;
+    changes?: RequirementChange[] | null;
+  } | null | undefined,
+  events: readonly { req?: string; kind?: string; field?: string; from?: string; to?: string }[] = [],
+): boolean {
+  if (!record) return false;
+  const verdictOf = new Map<string, "approved" | "annotated">(); 
+  for (const event of events) {
+    if (event.kind !== "say" || event.field !== "审阅裁决") continue;
+    if ((event.to === "approved" || event.to === "annotated") && typeof event.from === "string") verdictOf.set(event.from, event.to);
+  }
+  const deliverables = [...(record.deliverables ?? [])].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  const latest = deliverables[0];
+  if (!latest || verdictOf.get(latest.id) !== "approved") return false;
+  return !(record.changes ?? []).some((change) => change.open);
 }

@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBunRequirementRoutes, requirementEventFrame } from "./requirements";
+import { convergedRequirement } from "@plannotator/core/requirements-types";
 
 let dataDir: string;
 /** One instance per test (a fresh one would re-read the files, missing everything this one holds in memory). */
@@ -53,6 +54,29 @@ describe("the requirements routes", () => {
     expect(JSON.parse(readFileSync(join(dataDir, "requirements", "requirement-events.json"), "utf8")).events).toHaveLength(1);
     const again = await call("GET", "/api/requirements");
     expect((again.data.requirements as unknown[]).length).toBe(1);
+  });
+
+  // ── 多项目 projects[]（owner 2026-12-04 spec 管家电话簿 US 4/Q10：前后端各一个仓库，一张卡管到底）──
+  test("create 带着 projects（电话簿户口快照）落卡；卡片渲染项目行；旧单值 project 容忍读作列表一项", async () => {
+    const made = await call("POST", "/api/requirements", {
+      title: "桌宠前后端",
+      notes: "## 背景 / 为什么\nx",
+      projects: [
+        { name: "猫头鹰桌宠", path: "C:\\product\\owl-pet" },
+        { name: "服务端", path: "C:\\product\\owl-server" },
+      ],
+    });
+    expect(made.status).toBe(201);
+    const record = made.data.requirement as { projects?: { name: string; path: string }[] };
+    expect(record.projects?.map((entry) => entry.name)).toEqual(["猫头鹰桌宠", "服务端"]);
+    // 旧数据（单值 project）不迁移：normalize 时视作列表一项。
+    const file = JSON.parse(readFileSync(join(dataDir, "requirements", "requirements.json"), "utf8")) as { requirements: Record<string, unknown>[] };
+    delete file.requirements[0]!.projects;
+    file.requirements[0]!.project = { id: "prj_1", name: "旧项目", root: "C:\\product\\old" };
+    writeFileSync(join(dataDir, "requirements", "requirements.json"), JSON.stringify(file));
+    module = createBunRequirementRoutes({ dataDir });
+    const legacy = ((await call("GET", "/api/requirements")).data.requirements as { projects?: { name: string; path: string }[] }[])[0];
+    expect(legacy?.projects).toEqual([{ name: "旧项目", path: "C:\\product\\old" }]);
   });
 
   test("validation: an empty title, a too-long one, a stage at create, and a priority that is not one are refused, nothing written", async () => {
@@ -386,4 +410,45 @@ test("card lock: request-review-style patch locks, an annotated verdict unlocks"
   expect(locked.card_locked).toBe(true);
   await call("PATCH", `/api/requirements/${made.id}`, { cardLocked: false } as unknown as Record<string, unknown>);
   expect(((await call("GET", `/api/requirements/${made.id}`)).data.requirement as { card_locked?: boolean }).card_locked).toBe(false);
+});
+
+// ── 需求变更与收敛（owner 2026-12-05 spec：螺旋生命周期,管家只记账不干活）──
+describe("需求变更与收敛", () => {
+  test("change 登记 R 号自增、重开一轮(阶段回 dev+解锁)、卡片文件带变更记录段", async () => {
+    const made = await createOne("桌宠");
+    await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: "C:/tmp/a.md", title: "设计" });
+    await call("PATCH", `/api/requirements/${made.id}`, { stage: "done", cardLocked: true });
+    const changed = await call("POST", `/api/requirements/${made.id}/change`, { source: "owner", what: "加呼吸动画", sections: "范围,验收", basis: "主人:「加个呼吸动画」" });
+    expect(changed.status).toBe(200);
+    expect(changed.data.change).toMatchObject({ no: 1, open: true });
+    const record = routes().store.get(made.id)!.requirement as { stage: string; cardLocked?: boolean | null; changes?: { no: number; open?: boolean }[] };
+    expect(record.stage).toBe("dev");
+    expect(record.cardLocked ?? false).toBe(false);
+    expect(record.changes).toHaveLength(1);
+    const card = readFileSync(join(dataDir, "requirements", "cards", `${made.id}.md`), "utf8");
+    expect(card).toContain("## 变更记录");
+    expect(card).toContain("R1");
+    expect(card).toContain("加呼吸动画");
+    // 文件同步回来时剥离机器段:notes 不含变更记录。
+    routes().store.syncCards?.();
+    const after = routes().store.get(made.id)!.requirement;
+    expect((after.notes ?? "")).not.toContain("## 变更记录");
+  });
+
+  test("交付消化未决变更;converged 判定:批准+无未决才收敛", async () => {
+    const made = await createOne("桌宠");
+    await call("POST", `/api/requirements/${made.id}/change`, { source: "owner", what: "改配色" });
+    await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: "C:/tmp/b.md", title: "v2" });
+    let record = routes().store.get(made.id)!.requirement as { changes?: { open?: boolean }[]; deliverables: { id: string; verdict?: string }[] };
+    expect(record.changes![0]!.open).toBe(false); // 交付消化
+    expect(convergedRequirement(record, routes().store.get(made.id)!.events)).toBe(false); // 无 verdict
+    const d1 = record.deliverables[0]!;
+    routes().store.reviewVerdict(made.id, d1.id, "approved", null);
+    record = routes().store.get(made.id)!.requirement as typeof record;
+    expect(convergedRequirement(record, routes().store.get(made.id)!.events)).toBe(true);
+    // 批准后又来变更 → 不再收敛。
+    await call("POST", `/api/requirements/${made.id}/change`, { source: "owner", what: "再来一版" });
+    record = routes().store.get(made.id)!.requirement as typeof record;
+    expect(convergedRequirement(record, routes().store.get(made.id)!.events)).toBe(false);
+  });
 });

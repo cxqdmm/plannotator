@@ -15,8 +15,10 @@ import {
   REQUIREMENT_PRIORITIES,
   requirementStageLabel,
   type Requirement,
+  type RequirementChange,
   type RequirementContext,
   type RequirementProject,
+  type RequirementProjectRef,
 } from "./requirements-types";
 import { INBOX_HOST_NAMES } from "./inbox-types";
 
@@ -69,19 +71,42 @@ export interface RequirementCardInput {
   stage: Requirement["stage"];
   priority: Requirement["priority"];
   project?: RequirementProject | null;
+  /** 电话簿关联的多项目（owner 2026-12-04 spec 管家电话簿 US 4）；有它时项目行按它渲染。 */
+  projects?: readonly RequirementProjectRef[] | null;
+  /** 变更记录（owner 2026-12-05 spec 需求变更与收敛）：机器追加的段，最新一轮在前。 */
+  changes?: readonly RequirementChange[] | null;
   /** The card's default launch agent (`claude-code`, `opencode`, …); shown on the card when set. */
   agent?: string | null;
   contexts: readonly RequirementContext[];
 }
 
+/** 变更记录段（机器生成）：卡片文件与渲染器共用同一份排版——最新一轮在前。 */
+export function changeLogSection(changes: readonly RequirementChange[]): string {
+  if (changes.length === 0) return "";
+  const sourceWord: Record<string, string> = { owner: "主人", verdict: "裁决退回", agent: "会话提议" };
+  const lines = [...changes].sort((a, b) => b.no - a.no).map((change) => {
+    const bits = [
+      `来源:${sourceWord[change.source] ?? change.source}`,
+      ...(change.sections ? [`影响:${change.sections}`] : []),
+      ...(change.open ? ["未决"] : []),
+    ];
+    return `- **R${change.no}** ${change.at.slice(0, 10)} · ${bits.join(" · ")}\n  ${change.what}${change.basis ? `（依据：${change.basis}）` : ""}`;
+  });
+  return `## 变更记录\n\n${lines.join("\n")}\n`;
+}
+
 /** The card document, exactly as the execution session receives it. */
 export function renderRequirementCard(input: RequirementCardInput): string {
   const priority = REQUIREMENT_PRIORITIES.find((entry) => entry.id === input.priority)?.label ?? "无";
+  // 项目行：多项目（电话簿快照）优先；否则旧单值；都没有不渲染。
+  const projectLine = input.projects && input.projects.length > 0
+    ? `**项目**：${input.projects.map((entry) => `${entry.name}（\`${entry.path}\`）`).join("、")}`
+    : input.project ? `**项目**：${input.project.name}（\`${input.project.root}\`）` : null;
   const lines: string[] = [
     `${REQUIREMENT_CARD_TITLE_PREFIX}${input.title}`,
     "",
     `**需求 ID**：\`${input.id}\`　**阶段**：${requirementStageLabel(input.stage)}　**优先级**：${priority}`,
-    ...(input.project ? ["", `**项目**：${input.project.name}（\`${input.project.root}\`）`] : []),
+    ...(projectLine ? ["", projectLine] : []),
     ...(input.agent ? [`**执行 agent**：${INBOX_HOST_NAMES[input.agent] ?? input.agent}`] : []),
     "",
     requirementCardBody(input.notes),
@@ -92,6 +117,8 @@ export function renderRequirementCard(input: RequirementCardInput): string {
       lines.push(context.kind === "link" ? `- 链接：${context.ref} —— ${context.name}` : `- 文件：${context.ref} —— ${context.name}`);
     }
   }
+  const changeLog = input.changes && input.changes.length > 0 ? changeLogSection(input.changes) : "";
+  if (changeLog) lines.push("", ...changeLog.trimEnd().split("\n"));
   lines.push(
     "",
     "## 开始吧",
@@ -112,6 +139,8 @@ export function requirementCardFromRecord(requirement: Requirement): string {
     stage: requirement.stage,
     priority: requirement.priority,
     project: requirement.project ?? null,
+    projects: requirement.projects ?? null,
+    changes: requirement.changes ?? null,
     agent: requirement.agent ?? null,
     contexts: requirement.contexts,
   });

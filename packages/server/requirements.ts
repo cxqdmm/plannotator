@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { homedir } from "node:os";
 import { isAbsolute, join, basename } from "node:path";
 import { ulid } from "@plannotator/core/inbox-types";
-import { renderRequirementCard, requirementCardBody } from "@plannotator/core/requirement-card";
+import { changeLogSection, renderRequirementCard, requirementCardBody } from "@plannotator/core/requirement-card";
 import { loadConfig } from "@plannotator/shared/config";
 import {
   DELIVERABLE_KINDS,
@@ -34,8 +34,10 @@ import {
   type RequirementContext,
   type Requirement,
   type RequirementEvent,
+  type RequirementChange,
   type RequirementPriority,
   type RequirementProject,
+  type RequirementProjectRef,
   type RequirementStage,
   type RequirementSuggestion,
 } from "@plannotator/core/requirements-types";
@@ -73,18 +75,20 @@ interface RequirementEventsFile {
 }
 
 /** A field write that passed validation, ready to apply. */
-type RequirementPatch = { title?: string; notes?: string; stage?: Requirement["stage"]; priority?: RequirementPriority; archived?: boolean; threads?: string[]; project?: RequirementProject | null; agent?: string | null; cardLocked?: boolean | null };
+type RequirementPatch = { title?: string; notes?: string; stage?: Requirement["stage"]; priority?: RequirementPriority; archived?: boolean; threads?: string[]; project?: RequirementProject | null; projects?: RequirementProjectRef[] | null; agent?: string | null; cardLocked?: boolean | null };
 
 /** Everything a caller can ask the store to do; every failure is a thrown InboxError-shaped {error, code, field}. */
 export interface RequirementStore {
   /** The active board, or the archived page. */
   list(archived: boolean): { requirements: Requirement[]; archived: number };
   get(id: string): { requirement: Requirement; events: RequirementEvent[] } | null;
-  create(input: { title: string; priority?: RequirementPriority; notes?: string; project?: RequirementProject | null; agent?: string | null }): Requirement;
+  create(input: { title: string; priority?: RequirementPriority; notes?: string; project?: RequirementProject | null; projects?: RequirementProjectRef[]; agent?: string | null }): Requirement;
   patch(id: string, patch: RequirementPatch, opts?: { thread?: string | null }): Requirement;
   remove(id: string): void;
   link(id: string, threadId: string, by?: string | null): Requirement;
   deliver(id: string, input: { kind: DeliverableKind; ref: string; title?: string; by?: string | null; thread?: string | null }): Deliverable;
+  /** 变更登记（owner 2026-12-05 spec 需求变更与收敛）：R 号自增、重开一轮、卡片文件带段。 */
+  change(id: string, input: { source: "owner" | "verdict" | "agent"; what: string; sections?: string; basis?: string }): RequirementChange;
   undeliver(id: string, deliverableId: string): void;
   say(id: string, note: string, by?: string | null, thread?: string | null, from?: string | null): void;
   /** 设计评审的裁决落账（350d4537a 后阶段不再自动流转）：一条 审阅裁决 事件（from=交付物 id、to=approved/annotated），
@@ -166,12 +170,22 @@ function writeJson(path: string, value: unknown): boolean {
 
 /** A Wave-1 record (before threads/suggestions existed) reads with both empty. */
 function normalized(record: Partial<Requirement> & { id: string }): Requirement {
+  const legacyProject = record.project && typeof record.project === "object" && typeof (record.project as RequirementProject).id === "string" && typeof (record.project as RequirementProject).name === "string" && typeof (record.project as RequirementProject).root === "string"
+    ? { id: (record.project as RequirementProject).id, name: (record.project as RequirementProject).name, root: (record.project as RequirementProject).root }
+    : null;
+  // 多项目（owner 2026-12-04 spec 管家电话簿 US 4）：projects 为本尊；旧单值 project 不迁移，
+  // 读取时视作列表一项（spec Q10「容忍读取，不回写」）。
+  const validProjects = (list: unknown): RequirementProjectRef[] =>
+    Array.isArray(list)
+      ? list.filter((entry): entry is RequirementProjectRef =>
+          typeof entry === "object" && entry !== null &&
+          typeof (entry as RequirementProjectRef).name === "string" && (entry as RequirementProjectRef).name.trim() !== "" &&
+          typeof (entry as RequirementProjectRef).path === "string" && (entry as RequirementProjectRef).path.trim() !== "")
+      : [];
   return {
     title: typeof record.title === "string" ? record.title : "",
     notes: typeof record.notes === "string" ? record.notes : "",
-    project: record.project && typeof record.project === "object" && typeof (record.project as RequirementProject).id === "string" && typeof (record.project as RequirementProject).name === "string" && typeof (record.project as RequirementProject).root === "string"
-      ? { id: (record.project as RequirementProject).id, name: (record.project as RequirementProject).name, root: (record.project as RequirementProject).root }
-      : null,
+    project: legacyProject,
     agent: typeof record.agent === "string" && record.agent.trim() ? record.agent : null,
     priority: isRequirementPriority(record.priority) ? record.priority : "none",
     // review and code-review are retired as kinds (they are conclusions, not artifacts): whatever an old
@@ -187,6 +201,7 @@ function normalized(record: Partial<Requirement> & { id: string }): Requirement 
     ...record,
     // After the spread, the mended fields win: a legacy stage (待跟进) stays mended, an array stays an array.
     stage: record.stage === "triage" ? "design" : isRequirementStage(record.stage) ? record.stage : "design",
+    projects: validProjects(record.projects).length > 0 ? validProjects(record.projects) : legacyProject ? [{ name: legacyProject.name, path: legacyProject.root }] : [],
   } as Requirement;
 }
 
@@ -215,32 +230,44 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
   // 锁后修改走 update-requirement 审批。锁管的是管家（人设/技能的约定），主人永远能改。
   const cardsDir = join(dir, "cards");
   const cardPathOf = (id: string): string => join(cardsDir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.md`);
+  /** 卡片文件全文 = 正文 + 机器追加的变更记录段（owner 2026-12-05 spec：一个文件完整画像）。 */
+  const cardBodyOf = (record: Requirement): string => {
+    const body = record.notes ?? "";
+    const log = record.changes && record.changes.length > 0 ? changeLogSection(record.changes) : "";
+    return log ? `${body.replace(/\s*$/, "")}\n\n${log}` : body;
+  };
   const writeCardFile = (id: string, notes: string): void => {
     try {
       mkdirSync(cardsDir, { recursive: true });
-      writeFileSync(cardPathOf(id), notes ?? "", { mode: 0o600 });
-      cardMtimes.set(id, statSync(cardPathOf(id)).mtimeMs);
+      const record = file.requirements.find((r) => r.id === id);
+      writeFileSync(cardPathOf(id), record ? cardBodyOf(record) : notes ?? "", { mode: 0o600 });
+      const stat = statSync(cardPathOf(id));
+      cardMtimes.set(id, `${stat.mtimeMs}:${stat.size}`);
     } catch {
       // 文件写失败不阻断记录写入：下一次 notes 变更或同步会再试。
     }
   };
   /** 文件 → 记录的单卡同步（mtime 变了才读）。`why` 仅用于测试断言与 trace。 */
-  const cardMtimes = new Map<string, number>();
+  /** 卡片指纹（mtime:size）:同步判重的键——纯 mtime 在同毫秒直写碰撞时失明（现场 2026-12-05 测试翻出）。 */
+  const cardMtimes = new Map<string, string>();
   const syncCardFromDisk = (id: string, opts?: { silent?: boolean }): boolean => {
     const record = file.requirements.find((r) => r.id === id);
     if (!record) return false;
-    let mtime = 0;
+    let mark: string;
     let text: string;
     try {
-      mtime = statSync(cardPathOf(id)).mtimeMs;
+      const stat = statSync(cardPathOf(id));
+      mark = `${stat.mtimeMs}:${stat.size}`;
       text = readFileSync(cardPathOf(id), "utf8");
     } catch {
       return false;
     }
-    if (cardMtimes.get(id) === mtime) return false;
-    cardMtimes.set(id, mtime);
-    if (text === (record.notes ?? "")) return false;
-    record.notes = text;
+    if (cardMtimes.get(id) === mark) return false;
+    cardMtimes.set(id, mark);
+    // 变更记录段是机器 territory：同步时剥掉再比对（管家/主人改正文,不碰这段）。
+    const body = text.split("\n## 变更记录")[0]!.replace(/\s*$/, "");
+    if (body === (record.notes ?? "").replace(/\s*$/, "")) return false;
+    record.notes = body;
     touch(record);
     if (!opts?.silent) recordEvent(id, "field", { field: "notes", note: "卡片文件被直接修改，内容已同步" });
     save([id]);
@@ -382,7 +409,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       store.say(id, `需求已归档，${released.length} 个会话已释放${stopped > 0 ? `，其中 ${stopped} 个 Inbox 启动的会话已停止` : ""}`, "归档");
       return { released: released.length, stopped };
     },
-    create(input: { title: string; priority?: RequirementPriority; notes?: string; project?: RequirementProject | null; agent?: string | null }) {
+    create(input: { title: string; priority?: RequirementPriority; notes?: string; project?: RequirementProject | null; projects?: RequirementProjectRef[]; agent?: string | null }) {
       if ("stage" in (input as Record<string, unknown>)) throw new RequirementStoreError("validation_error", "stage: not at create (a requirement starts in 待跟进; PATCH moves it).", "stage");
       if (typeof input.title !== "string" || !input.title.trim()) throw new RequirementStoreError("validation_error", "title: a non-empty string.", "title");
       if (input.title.length > TITLE_MAX) throw new RequirementStoreError("validation_error", `title: at most ${TITLE_MAX} characters.`, "title");
@@ -390,12 +417,17 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       if (input.agent !== undefined && input.agent !== null && (typeof input.agent !== "string" || !input.agent.trim() || input.agent.length > 32)) throw new RequirementStoreError("validation_error", "agent: a launch agent id (at most 32 characters), or null.", "agent");
       const notes = input.notes ?? "";
       if (typeof notes !== "string" || notes.length > NOTES_MAX) throw new RequirementStoreError("validation_error", `notes: a string of at most ${NOTES_MAX} characters.`, "notes");
+      const projects = input.projects ?? [];
+      if (!Array.isArray(projects) || projects.length > 8 || !projects.every((entry) => entry && typeof entry.name === "string" && entry.name.trim() && typeof entry.path === "string" && entry.path.trim())) {
+        throw new RequirementStoreError("validation_error", "projects: a list of at most 8 { name, path } (电话簿户口快照).", "projects");
+      }
       const now = new Date().toISOString();
       const record: Requirement = {
         id: `req_${ulid()}`,
         title: input.title.trim(),
         notes,
         project: input.project ?? null,
+        projects,
         agent: input.agent ?? null,
         stage: "design",
         priority: input.priority ?? "none",
@@ -433,6 +465,13 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         }
         if ((record.project?.id ?? null) !== (next?.id ?? null)) recordEvent(id, "field", { field: "project", from: record.project?.id ?? "", to: next?.id ?? "" });
       }
+      if (patch.projects !== undefined) {
+        const next = patch.projects ?? [];
+        if (!Array.isArray(next) || next.length > 8 || !next.every((entry) => entry && typeof entry.name === "string" && entry.name.trim() && typeof entry.path === "string" && entry.path.trim())) {
+          throw new RequirementStoreError("validation_error", "projects: a list of at most 8 { name, path }, or null to clear.", "projects");
+        }
+        if (JSON.stringify(record.projects ?? []) !== JSON.stringify(next)) recordEvent(id, "field", { field: "projects", from: (record.projects ?? []).map((entry) => entry.path).join(","), to: next.map((entry) => entry.path).join(",") });
+      }
       if (patch.agent !== undefined && patch.agent !== null && (typeof patch.agent !== "string" || !patch.agent.trim() || patch.agent.length > 32)) {
         throw new RequirementStoreError("validation_error", "agent: a launch agent id (at most 32 characters), or null.", "agent");
       }
@@ -458,6 +497,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       }
       Object.assign(record, fields);
       if (patch.project !== undefined) record.project = patch.project ?? null;
+      if (patch.projects !== undefined) record.projects = patch.projects ?? [];
       if (patch.agent !== undefined) record.agent = patch.agent ?? null;
       if (patch.cardLocked !== undefined) record.cardLocked = patch.cardLocked ?? null;
       touch(record);
@@ -509,6 +549,11 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       };
       record.deliverables.unshift(deliverable);
       recordEvent(id, "deliverable", { to: deliverable.kind, note: deliverable.title ?? deliverable.ref, field: deliverable.ref, from: deliverable.id });
+      // 变更消化（owner 2026-12-05 spec 需求变更与收敛）：这件交付就是未决变更的回应——
+      // 登记起 open 的条目全部闭卷；裁决照常走交付物自己的 verdict。
+      if ((record.changes ?? []).some((change) => change.open)) {
+        for (const change of record.changes!) change.open = false;
+      }
       touch(record);
       save([id]);
       return deliverable;
@@ -543,6 +588,38 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       record.cardLocked = decision === "approved" ? true : false;
       touch(record);
       save([id]);
+    },
+    /** 变更登记（owner 2026-12-05 spec 管家需求变更与收敛）：管家只记账——R 号自增、
+     *  重开一轮（阶段超 dev 则机械回 dev、解锁卡片：批准锁的是上一轮的收敛不是永久）。
+     *  未决(open)起算，下一件交付落地消化。 */
+    change(id: string, input: { source: "owner" | "verdict" | "agent"; what: string; sections?: string; basis?: string }) {
+      const record = at(id);
+      if (typeof input.what !== "string" || !input.what.trim()) throw new RequirementStoreError("validation_error", "what: a non-empty line.", "what");
+      if (input.what.length > 200) throw new RequirementStoreError("validation_error", "what: at most 200 characters.", "what");
+      if (!["owner", "verdict", "agent"].includes(input.source)) throw new RequirementStoreError("validation_error", "source: owner | verdict | agent.", "source");
+      const no = (record.changes ?? []).reduce((max, change) => Math.max(max, change.no), 0) + 1;
+      const entry: RequirementChange = {
+        no,
+        at: new Date().toISOString(),
+        source: input.source,
+        ...(input.sections?.trim() ? { sections: input.sections.trim().slice(0, 50) } : {}),
+        what: input.what.trim(),
+        ...(input.basis?.trim() ? { basis: input.basis.trim().slice(0, 200) } : {}),
+        open: true,
+      };
+      record.changes = [...(record.changes ?? []), entry];
+      // 重开一轮：阶段在 dev 之后的机械回 dev（design 期变更就是改草稿,不动阶段）。
+      const rewind = record.stage !== "design" && record.stage !== "design-review" && record.stage !== "dev";
+      if (rewind) {
+        recordEvent(id, "stage", { from: record.stage, to: "dev" });
+        record.stage = "dev";
+      }
+      record.cardLocked = false;
+      recordEvent(id, "say", { field: "变更登记", from: `R${no}`, to: input.source, note: `R${no}：${entry.what}${entry.basis ? `（依据：${entry.basis}）` : ""}` });
+      touch(record);
+      save([id]);
+      writeCardFile(id, cardBodyOf(record));
+      return entry;
     },
     /** 需求上下文: the requirement's background material. `file` is the absolute path of a file already written
      *  into the requirement's context folder (the routes below do the writing); the store only records. */
@@ -856,15 +933,41 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         if (projectId && !project) return json({ error: "没有这个项目。", code: "not_found", field: "project_id" }, 404);
         const rawAgent = input.agent;
         const agent = rawAgent === undefined || rawAgent === null || rawAgent === "" ? null : (typeof rawAgent === "string" ? rawAgent.trim() : (undefined as unknown as string));
-        const { project_id: _projectId, agent: _agent, ...rest } = input;
-        return json({ requirement: store.create({ ...rest, ...(agent !== undefined && agent !== null ? { agent } : {}), ...(project ? { project } : {}) } as Parameters<RequirementStore["create"]>[0]) }, 201);
+        // 多项目（电话簿户口快照）：形状校验后原样透传，电话簿 membership 由管家动作层把（此处不认识电话簿）。
+        const rawProjects = input.projects;
+        const projects = rawProjects === undefined || rawProjects === null ? undefined : (
+          Array.isArray(rawProjects) && rawProjects.every((entry) => entry && typeof entry === "object" && typeof (entry as RequirementProjectRef).name === "string" && typeof (entry as RequirementProjectRef).path === "string")
+            ? (rawProjects as RequirementProjectRef[])
+            : (undefined as unknown as RequirementProjectRef[])
+        );
+        if (rawProjects !== undefined && rawProjects !== null && projects === undefined) return json({ error: "projects: a list of { name, path }.", code: "validation_error", field: "projects" }, 400);
+        const { project_id: _projectId, agent: _agent, projects: _projects, ...rest } = input;
+        return json({ requirement: store.create({ ...rest, ...(agent !== undefined && agent !== null ? { agent } : {}), ...(project ? { project } : {}), ...(projects ? { projects } : {}) } as Parameters<RequirementStore["create"]>[0]) }, 201);
       }
 
-      // /api/requirements/:id[/deliverables[/:did]|/suggestions[/:sid[/adopt]]]
+      // /api/requirements/:id[/deliverables[/:did]|/suggestions[/:sid[/adopt]]|/change]
       const rest = path.startsWith("/api/requirements/") ? path.slice("/api/requirements/".length) : null;
       if (rest === null) return null;
       const [idRaw, deeper] = rest.split(/\/(.*)/s, 2);
       const id = decodeURIComponent(idRaw ?? "");
+      // 变更登记（owner 2026-12-05 spec）：直行端点——管家记账用（act 通道的 record-change 同款）。
+      if (deeper === "change" && req.method === "POST") {
+        const input = (await body(req)) as { source?: unknown; what?: unknown; sections?: unknown; basis?: unknown };
+        if (typeof input.source !== "string" || !["owner", "verdict", "agent"].includes(input.source)) return json({ error: "source: owner | verdict | agent.", code: "validation_error", field: "source" }, 422);
+        if (typeof input.what !== "string" || !input.what.trim()) return json({ error: "what: a non-empty line.", code: "validation_error", field: "what" }, 422);
+        try {
+          const change = store.change(id, {
+            source: input.source as "owner" | "verdict" | "agent",
+            what: input.what,
+            ...(typeof input.sections === "string" && input.sections.trim() ? { sections: input.sections } : {}),
+            ...(typeof input.basis === "string" && input.basis.trim() ? { basis: input.basis } : {}),
+          });
+          return json({ change });
+        } catch (error) {
+          if (error instanceof RequirementStoreError) return json({ error: error.message, code: error.code, field: error.field }, 400);
+          throw error;
+        }
+      }
       if (deeper === undefined || deeper === "") {
         if (req.method === "GET") {
           const found = store.get(id);
