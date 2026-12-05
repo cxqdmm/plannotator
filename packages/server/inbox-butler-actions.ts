@@ -288,6 +288,43 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
    * 是给主人看的叙事；这里记排障要的——动作类型、参数摘要、结果与错误码、由哪笔事件
    * 引发（cause）。失败也算数：launch 的 422 和 tell 的 session_not_live 都该可查。
    */
+  /** 动作轨迹的人话摘要（owner 2026-12-05「所有管家动作要在最近50条记录里体现」）：
+   *  小签（subtype）管分类,摘要要讲清楚干了什么;没配的退回动词名。 */
+  const actionTraceSummary = (action: string, body: Record<string, unknown>, outcome: ButlerActionOutcome): string => {
+    const titleOf = (id: unknown): string => (typeof id === "string" ? (deps.requirements.get(id)?.requirement.title ?? id) : "");
+    const clip = (value: unknown, max = 40): string => (typeof value === "string" ? (value.length > max ? `${value.slice(0, max)}…` : value) : "");
+    switch (action) {
+      case "create-requirement":
+        return `建卡《${clip(body.title, 40)}》`;
+      case "update-requirement":
+        return `改卡《${titleOf(body.requirement)}》`;
+      case "launch-session":
+        return `开工会话（《${titleOf(body.requirement)}》）`;
+      case "tell-session":
+        return `转达给会话：${clip(body.words, 40)}`;
+      case "stop-session":
+        return `停止会话（《${titleOf(body.requirement)}》）`;
+      case "remind":
+        return `提醒会话（《${titleOf(body.requirement)}》）`;
+      case "set-stage": {
+        const stage = "stage" in outcome && typeof outcome.stage === "string" ? outcome.stage : typeof body.stage === "string" ? body.stage : "";
+        return `阶段推进：《${titleOf(body.requirement)}》→ ${stage ? requirementStageLabel(stage as RequirementStage) : clip(body.stage, 20)}`;
+      }
+      case "request-review":
+        return `送审（《${titleOf(body.requirement)}》）`;
+      case "annotate-deliverable":
+        return `登记交付物 ${clip(body.ref ?? body.title, 40)}（《${titleOf(body.requirement)}》）`;
+      case "register-project":
+        return `登记项目「${clip(body.name ?? body.path, 40)}」进电话簿`;
+      case "record-review":
+        return `落回顾：${clip(body.decision, 30)}（《${titleOf(body.requirement)}》）`;
+      case "record-change":
+        return `记变更：${clip(body.what, 40)}（《${titleOf(body.requirement)}》）`;
+      default:
+        return action;
+    }
+  };
+
   const traceAction = async (action: string, body: Record<string, unknown>, eventId: string | null, runIt: () => ButlerActionOutcome | Promise<ButlerActionOutcome>): Promise<ButlerActionOutcome> => {
     const outcome = await runIt();
     try {
@@ -295,7 +332,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         at: iso(),
         type: "action",
         subtype: action,
-        summary: `${action}${outcome.ok ? "" : "（没成）"}`,
+        summary: `${actionTraceSummary(action, body, outcome)}${outcome.ok ? "" : "（没成）"}`,
         detail: `${short(JSON.stringify(body), 500)}${outcome.ok ? "" : ` → ${outcome.code ?? "error"}: ${outcome.error ?? ""}`}`,
         outcome: outcome.ok ? "ok" : `error:${outcome.code ?? "error"}`,
         ...(eventId ? { cause: eventId } : {}),
