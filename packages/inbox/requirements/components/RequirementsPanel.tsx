@@ -37,7 +37,7 @@ function timeOf(iso: string): string {
 
 /** 卡片上不在活跃列表里的会话（已归档）：从归档列表（GET /threads/archived，收件箱设置页那同一份）
  *  读回它们的行——图标、标题都还在，展示不因归档而变形，只多一个「已归档」字样。缺谁读谁变。 */
-function useArchivedRows(on: boolean, missing: readonly string[]): Map<string, unknown> {
+export function useArchivedRows(on: boolean, missing: readonly string[]): Map<string, unknown> {
   const [rows, setRows] = useState<Map<string, unknown>>(() => new Map());
   const key = missing.join(',');
   useEffect(() => {
@@ -209,86 +209,20 @@ export function RequirementsPanel({
 
 /* ── A requirement card: icon + wrapping title, hover actions (out of flow), created
  * time pinned right on row 1, and its sessions as rows INSIDE the card. ── */
-function ReqCard({ requirement: r, rowsByThread, patch, hideArchivedSessions, selectedThreadId, onSession, onCard, onContexts, onHistory, onNewSession, onToast, onReview }: {
+/** 卡片上的会话行列表——从 ReqCard 原样抽出（owner 2026-12-05 工坊会话迁管家台
+ *  「功能样式全部复用,不需要新开发」）：管家台的会话卡片渲染的就是这一份,样式与
+ *  交互零分叉;去审阅/代码评审/打断菜单全在这行里。 */
+export function RequirementSessions({ requirement: r, rowsByThread, hideArchivedSessions, selectedThreadId, onSession, onReview, onToast, portal }: {
   requirement: Requirement;
   rowsByThread: Map<string, unknown>;
-  /** 乐观写（useRequirements 的 patch）：归档/恢复/重新开启都走它，卡片在视图间流动。 */
-  patch: (id: string, patch: { stage?: RequirementStage; archived?: boolean }) => Promise<boolean>;
-  /** 显示选项「隐藏归档会话」（本浏览器记忆，缺省隐藏）：true 时卡片不再画已归档的会话行。 */
   hideArchivedSessions: boolean;
-  /** 右侧详情正开着的那条会话（工坊反查选中态）：null = 详情没开或开的是别的面板。 */
   selectedThreadId: string | null;
   onSession: (threadId: string) => void;
-  onCard: () => void;
-  onContexts: () => void;
-  onHistory: () => void;
-  onNewSession: () => void;
+  onReview: (reqId: string, dlvId: string) => void;
   onToast: (toast: unknown, ms?: number) => void;
-  onReview: (requirementId: string, deliverableId: string) => void;
+  portal: HTMLElement | null;
 }) {
-  // 弹层的容器：.pn-inbox 本身（同 CopyMenus 的 usePortal）。菜单出 .pn-inbox 门，
-  // svg 拿不到描边样式，图标会糊成实心块——工坊菜单此前没传 container，正是这个症状。
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const [portal, setPortal] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const root = cardRef.current?.closest<HTMLElement>('.pn-inbox');
-    if (root) setPortal(root);
-  });
-  const dead = r.archived_at != null;
   return (
-    <div ref={cardRef} className="ib-req-wcard" data-requirement-id={r.id} data-dead={dead ? '' : undefined}>
-      <div className="ib-req-wcard-head">
-        <b className="ib-req-wcard-title" dir="auto">{r.title}</b>
-        {r.stage === 'done' && !dead && <span className="ib-req-wcard-done" title="阶段已到完成">✓ 已完成</span>}
-        {/* 常驻图标操作（气泡提示名字与数量）；窄面板下随标题换行、右对齐 */}
-        <div className="ib-req-wcard-acts">
-          <Tip content={`开启新会话${r.threads.length > 0 ? `（已有 ${r.threads.length} 个）` : ''}`}>
-            <button type="button" className="ib-req-wact" onClick={onNewSession} aria-label="开启新会话"><Icon name="chatPlus" size={15} /></button>
-          </Tip>
-          <Tip content="历史">
-            <button type="button" className="ib-req-wact" onClick={onHistory} aria-label="历史"><Icon name="clock" size={15} /></button>
-          </Tip>
-          {/* ⋯：次要操作收进菜单（样式/交互对齐会话面板的三点菜单） */}
-          <Menu.Root modal={false}>
-            <Tip content="更多">
-              <Menu.Trigger className="ib-req-wact" aria-label="更多操作" data-req-more="">
-                <Icon name="dots" size={15} />
-              </Menu.Trigger>
-            </Tip>
-            <Menu.Portal container={portal ?? undefined}>
-              <Menu.Positioner className="ib-pm-pos" side="bottom" align="end" sideOffset={4}>
-                <Menu.Popup className="ib-pm" aria-label={`需求「${r.title}」的操作`}>
-                  <Menu.Item className="ib-pmi" label="需求卡" onClick={onCard} data-req-menu="card">
-                    <Icon name="doc" size={15} /> 需求卡
-                  </Menu.Item>
-                  <Menu.Item className="ib-pmi" label="上下文" onClick={onContexts} data-req-menu="contexts">
-                    <Icon name="book" size={15} /> 上下文（{r.contexts.length}）
-                  </Menu.Item>
-                  {dead ? (
-                    <Menu.Item className="ib-pmi" label="恢复" onClick={() => { void patch(r.id, { archived: false }).then((ok) => { if (!ok) onToast({ icon: 'excl', lead: '恢复失败', wrap: true }); }); }} data-req-menu="restore">
-                      <Icon name="restart" size={15} /> 恢复（回到进行中）
-                    </Menu.Item>
-                  ) : (
-                    <>
-                      {r.stage === 'done' && (
-                        <Menu.Item className="ib-pmi" label="重新开启" onClick={() => { void patch(r.id, { stage: 'design' }).then((ok) => { if (!ok) onToast({ icon: 'excl', lead: '重新开启失败', wrap: true }); }); }} data-req-menu="reopen">
-                          <Icon name="restart" size={15} /> 重新开启（回到需求设计）
-                        </Menu.Item>
-                      )}
-                      <Menu.Separator className="ib-pm-sep" />
-                      <Menu.Item className="ib-pmi" label="归档需求" onClick={() => { void patch(r.id, { archived: true }).then((ok) => { if (!ok) onToast({ icon: 'excl', lead: '归档失败', wrap: true }); }); }} data-req-menu="archive">
-                        <Icon name="archive" size={15} /> 归档（释放全部会话）
-                      </Menu.Item>
-                    </>
-                  )}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
-        </div>
-        <span className="ib-req-wcard-time" title={timeOf(r.created_at)}>{timeOf(r.created_at)}</span>
-      </div>
-      {/* 会话就在卡片里：agent 侧栏的行模式 */}
       <div className="ib-req-wcard-sessions">
         {r.threads.map((tid) => {
           const row = rowsByThread.get(tid) as { subject?: string | null; section?: string; run?: 'starting' | 'working' | 'cloning' | null; launch_id?: string | null; busy?: boolean | null; resolved_at: string | null; back_from_archive?: boolean; unread?: boolean } | undefined;
@@ -432,6 +366,90 @@ function ReqCard({ requirement: r, rowsByThread, patch, hideArchivedSessions, se
         })}
         {r.threads.length === 0 && <p className="ib-req-wcard-nosess">还没有会话；悬停需求，点"开启新会话"。</p>}
       </div>
+  );
+}
+
+function ReqCard({ requirement: r, rowsByThread, patch, hideArchivedSessions, selectedThreadId, onSession, onCard, onContexts, onHistory, onNewSession, onToast, onReview }: {
+  requirement: Requirement;
+  rowsByThread: Map<string, unknown>;
+  /** 乐观写（useRequirements 的 patch）：归档/恢复/重新开启都走它，卡片在视图间流动。 */
+  patch: (id: string, patch: { stage?: RequirementStage; archived?: boolean }) => Promise<boolean>;
+  /** 显示选项「隐藏归档会话」（本浏览器记忆，缺省隐藏）：true 时卡片不再画已归档的会话行。 */
+  hideArchivedSessions: boolean;
+  /** 右侧详情正开着的那条会话（工坊反查选中态）：null = 详情没开或开的是别的面板。 */
+  selectedThreadId: string | null;
+  onSession: (threadId: string) => void;
+  onCard: () => void;
+  onContexts: () => void;
+  onHistory: () => void;
+  onNewSession: () => void;
+  onToast: (toast: unknown, ms?: number) => void;
+  onReview: (requirementId: string, deliverableId: string) => void;
+}) {
+  // 弹层的容器：.pn-inbox 本身（同 CopyMenus 的 usePortal）。菜单出 .pn-inbox 门，
+  // svg 拿不到描边样式，图标会糊成实心块——工坊菜单此前没传 container，正是这个症状。
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [portal, setPortal] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const root = cardRef.current?.closest<HTMLElement>('.pn-inbox');
+    if (root) setPortal(root);
+  });
+  const dead = r.archived_at != null;
+  return (
+    <div ref={cardRef} className="ib-req-wcard" data-requirement-id={r.id} data-dead={dead ? '' : undefined}>
+      <div className="ib-req-wcard-head">
+        <b className="ib-req-wcard-title" dir="auto">{r.title}</b>
+        {r.stage === 'done' && !dead && <span className="ib-req-wcard-done" title="阶段已到完成">✓ 已完成</span>}
+        {/* 常驻图标操作（气泡提示名字与数量）；窄面板下随标题换行、右对齐 */}
+        <div className="ib-req-wcard-acts">
+          <Tip content={`开启新会话${r.threads.length > 0 ? `（已有 ${r.threads.length} 个）` : ''}`}>
+            <button type="button" className="ib-req-wact" onClick={onNewSession} aria-label="开启新会话"><Icon name="chatPlus" size={15} /></button>
+          </Tip>
+          <Tip content="历史">
+            <button type="button" className="ib-req-wact" onClick={onHistory} aria-label="历史"><Icon name="clock" size={15} /></button>
+          </Tip>
+          {/* ⋯：次要操作收进菜单（样式/交互对齐会话面板的三点菜单） */}
+          <Menu.Root modal={false}>
+            <Tip content="更多">
+              <Menu.Trigger className="ib-req-wact" aria-label="更多操作" data-req-more="">
+                <Icon name="dots" size={15} />
+              </Menu.Trigger>
+            </Tip>
+            <Menu.Portal container={portal ?? undefined}>
+              <Menu.Positioner className="ib-pm-pos" side="bottom" align="end" sideOffset={4}>
+                <Menu.Popup className="ib-pm" aria-label={`需求「${r.title}」的操作`}>
+                  <Menu.Item className="ib-pmi" label="需求卡" onClick={onCard} data-req-menu="card">
+                    <Icon name="doc" size={15} /> 需求卡
+                  </Menu.Item>
+                  <Menu.Item className="ib-pmi" label="上下文" onClick={onContexts} data-req-menu="contexts">
+                    <Icon name="book" size={15} /> 上下文（{r.contexts.length}）
+                  </Menu.Item>
+                  {dead ? (
+                    <Menu.Item className="ib-pmi" label="恢复" onClick={() => { void patch(r.id, { archived: false }).then((ok) => { if (!ok) onToast({ icon: 'excl', lead: '恢复失败', wrap: true }); }); }} data-req-menu="restore">
+                      <Icon name="restart" size={15} /> 恢复（回到进行中）
+                    </Menu.Item>
+                  ) : (
+                    <>
+                      {r.stage === 'done' && (
+                        <Menu.Item className="ib-pmi" label="重新开启" onClick={() => { void patch(r.id, { stage: 'design' }).then((ok) => { if (!ok) onToast({ icon: 'excl', lead: '重新开启失败', wrap: true }); }); }} data-req-menu="reopen">
+                          <Icon name="restart" size={15} /> 重新开启（回到需求设计）
+                        </Menu.Item>
+                      )}
+                      <Menu.Separator className="ib-pm-sep" />
+                      <Menu.Item className="ib-pmi" label="归档需求" onClick={() => { void patch(r.id, { archived: true }).then((ok) => { if (!ok) onToast({ icon: 'excl', lead: '归档失败', wrap: true }); }); }} data-req-menu="archive">
+                        <Icon name="archive" size={15} /> 归档（释放全部会话）
+                      </Menu.Item>
+                    </>
+                  )}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </div>
+        <span className="ib-req-wcard-time" title={timeOf(r.created_at)}>{timeOf(r.created_at)}</span>
+      </div>
+      {/* 会话就在卡片里：agent 侧栏的行模式 */}
+      <RequirementSessions requirement={r} rowsByThread={rowsByThread} hideArchivedSessions={hideArchivedSessions} selectedThreadId={selectedThreadId} onSession={onSession} onReview={onReview} onToast={onToast} portal={portal} />
 
     </div>
   );
