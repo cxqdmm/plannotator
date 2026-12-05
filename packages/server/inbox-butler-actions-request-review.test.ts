@@ -31,21 +31,25 @@ afterEach(() => {
 });
 
 function actions(): ButlerActions {
-  const gateItems = new Map<string, { id: string; key: string; action: string; status: string }>();
+  const gateItems = new Map<string, { id: string; key: string; action: string; status: string; payload?: Record<string, unknown> }>();
   return createButlerActions({
     dir: butlerDir,
     requirementsOn: true,
     requirements: routes.store,
     // 决策请求必须到主人：开关误开成"直接允许"也不许绕过（见第一条测试）。
+    // list 带 payload（生产闸门同款）：同交付物防重要读它。
     approvals: {
       auto: () => true,
       byKey: (key) => {
         for (const item of gateItems.values()) if (item.key === key) return { id: item.id, key: item.key, status: item.status, result: null };
         return null;
       },
+      list: () => ({
+        pending: [...gateItems.values()].filter((item) => item.status === "pending").map((item) => ({ id: item.id, action: item.action, payload: item.payload ?? {} })),
+      }),
       request: (input) => {
         requests.push(input as unknown as { action: string; [k: string]: unknown });
-        const item = { id: `apr_${gateItems.size + 1}`, key: input.idempotency_key, action: input.action, status: "pending" };
+        const item = { id: `apr_${gateItems.size + 1}`, key: input.idempotency_key, action: input.action, status: "pending", payload: input.payload };
         gateItems.set(item.key, item);
         return { id: item.id, status: "pending", result: null };
       },
@@ -104,6 +108,19 @@ describe("request-review：材料送审是决策请求", () => {
     await act(api, { action: "request-review", requirement: id, deliverable, idempotency_key: "k-rr2" });
     const again = await act(api, { action: "request-review", requirement: id, deliverable, idempotency_key: "k-rr2" });
     expect(again.status).toBe(202);
+    expect(requests.filter((r) => r.action === "request-review").length).toBe(1);
+  });
+
+  // 现场 2026-12-05 01:00：annotate-deliverable 联动挂了送审单（00:59:48），管家按事件
+  // 指令再手动送审（01:00:05）——生产闸门没接 list，防重被静默跳过，同一交付物两张待批。
+  test("同交付物防重（不同幂等键）：第二张返回第一张的 id，不重复入队", async () => {
+    const api = actions();
+    const { id, deliverable } = await requirementWithSpec(api);
+    const first = await act(api, { action: "request-review", requirement: id, deliverable, idempotency_key: "k-dup-1" });
+    const firstId = first.data.approval_id;
+    const second = await act(api, { action: "request-review", requirement: id, deliverable, idempotency_key: "k-dup-2" });
+    expect(second.status).toBe(202);
+    expect(second.data.approval_id).toBe(firstId);
     expect(requests.filter((r) => r.action === "request-review").length).toBe(1);
   });
 

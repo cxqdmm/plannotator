@@ -228,7 +228,9 @@ describe("the butler's action channel in a running Inbox", () => {
     expect(retried.status).toBe(403);
     expect(((await retried.json()) as { code: string }).code).toBe("approval_denied");
 
-    // Launch is gated the same way: ask, approve, start; the switch then allows the next one.
+    // Launch 默认直接允许（owner 2026-12-04 spec 管家电话簿 Q4）——先关回「每次审批」
+    // 才能走一遍 ask → approve → start 的门；开关放开后下一次不再问。
+    await settings("launch-session", "ask");
     const first = await act({ action: "launch-session", agent: FAKE, project_id: project.id, requirement: id, idempotency_key: "ask-key" });
     expect(first.status).toBe(202);
     const launchApprovalId = ((await first.json()) as { approval_id: string }).approval_id;
