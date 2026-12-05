@@ -614,6 +614,13 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         recordEvent(id, "stage", { from: record.stage, to: "dev" });
         record.stage = "dev";
       }
+      // 螺旋回卷要连归档一起解开（owner 2026-12-05 独角兽案）：收敛归档抢在裁决簇中间
+      // 触发后,同簇的退回变更晚几秒落下——重开一轮若不解档,就留下「归档卡 + dev +
+      // 未决变更」的僵尸态。变更登记 = 需求活着。
+      if (record.archived_at != null) {
+        recordEvent(id, "field", { field: "archived", from: String(record.archived_at), to: "" });
+        record.archived_at = null;
+      }
       record.cardLocked = false;
       recordEvent(id, "say", { field: "变更登记", from: `R${no}`, to: input.source, note: `R${no}：${entry.what}${entry.basis ? `（依据：${entry.basis}）` : ""}` });
       touch(record);

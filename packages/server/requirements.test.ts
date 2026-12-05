@@ -234,6 +234,24 @@ describe("the requirements routes", () => {
     expect(detail.events.filter((event) => event.field === "审阅裁决")).toHaveLength(2);
   });
 
+  test("变更登记重开一轮连归档一起解开（独角兽案：收敛归档抢跑后,同簇退回变更晚几秒落下）", async () => {
+    const made = await createOne();
+    await call("PATCH", `/api/requirements/${made.id}`, { stage: "done" });
+    await call("PATCH", `/api/requirements/${made.id}`, { archived: true });
+    let detail = (await call("GET", `/api/requirements/${made.id}`)).data as { requirement: { archived_at: string | null } };
+    expect(detail.requirement.archived_at).not.toBeNull();
+    // 收敛抢跑归档后,退回变更才到——重开一轮必须解档,不留「归档卡 + dev + 未决变更」僵尸态。
+    routes().store.change(made.id, { source: "verdict", what: "退回返工：主视觉换宣纸底色" });
+    detail = (await call("GET", `/api/requirements/${made.id}`)).data as typeof detail & {
+      requirement: { archived_at: string | null; stage: string; changes: { no: number; open: boolean }[] };
+      events: { kind: string; field?: string; from?: string; to?: string }[];
+    };
+    expect(detail.requirement.archived_at).toBeNull();
+    expect(detail.requirement.stage).toBe("dev");
+    expect(detail.requirement.changes.every((change) => change.open)).toBe(true);
+    expect(detail.events.some((event) => event.kind === "field" && event.field === "archived" && event.to === "")).toBe(true);
+  });
+
   test("progress 的 stage/say 事件带 thread（会话归属），手动 PATCH 不带", async () => {
     const made = await createOne();
     // 手动 PATCH：阶段事件无归属。
