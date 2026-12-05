@@ -2478,6 +2478,8 @@ export interface InboxButlerTraceEntry {
   id: string;
   at: string;
   type: 'event' | 'wake' | 'turn' | 'action' | 'fuse' | 'group' | 'review';
+  /** 二级分类：事件的语义 kind（五路感官）或动作名；旧数据无。 */
+  subtype?: string;
   summary: string;
   detail?: string;
   cause?: string;

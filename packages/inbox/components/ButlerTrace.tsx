@@ -24,12 +24,69 @@ const TYPE_WORDS: Record<InboxButlerTraceEntry['type'], string> = {
   review: '回顾',
 };
 
+/**
+ * 二级分类（owner 2026-12-05「标记太粗,事件来自五种感官要分得清」）：subtype 是事件的
+ * 语义 kind 或动作的动作名,映射成中文小签;没映射到的退回原文,永不空白。
+ */
+const SUBTYPE_WORDS: Record<string, string> = {
+  // 五路感官——会话线程
+  'thread.agent_message': '会话汇报',
+  'thread.agent_question': '会话提问',
+  'thread.agent_action': '会话求动手',
+  'thread.person_message': '主人说话',
+  // 五路感官——活会话轮询
+  'session.started': '会话开始',
+  'session.working': '会话干活',
+  'session.ended': '会话结束',
+  'session.failed': '会话失败',
+  'session.waiting_person': '会话等主人',
+  // 五路感官——需求事件
+  'requirement.created': '新需求',
+  'requirement.stage': '阶段推进',
+  'requirement.delivered': '交付',
+  'requirement.verdict': '裁决',
+  'requirement.changed': '变更',
+  'requirement.archived': '归档',
+  'requirement.unarchived': '恢复',
+  'requirement.thread_linked': '挂会话',
+  'requirement.deleted': '需求删除',
+  // 五路感官——管家动作回声
+  'butler.action.approved': '动作·批准',
+  'butler.action.denied': '动作·拒绝',
+  'butler.action.failed': '动作·失败',
+  // 动作通道的动作名
+  'create-requirement': '建卡',
+  'update-requirement': '改卡',
+  'launch-session': '开工',
+  'tell-session': '转达',
+  'stop-session': '停会话',
+  'archive-requirement': '归档',
+  'set-stage': '推阶段',
+  'request-review': '送审',
+  'annotate-deliverable': '登记交付',
+  'register-project': '登记项目',
+  'record-review': '落回顾',
+  'record-change': '记变更',
+  'remind': '提醒',
+};
+
+const subtypeWord = (entry: InboxButlerTraceEntry): string | null => {
+  if (!entry.subtype) return null;
+  if (SUBTYPE_WORDS[entry.subtype]) return SUBTYPE_WORDS[entry.subtype];
+  // 前缀兜底（butler.action.* 的新键等）:取点号后的部分,不至于整串英文砸脸
+  const tail = entry.subtype.split('.').at(-1) ?? entry.subtype;
+  return tail === entry.subtype ? entry.subtype : `${tail}`;
+};
+
 const OUTCOME_WORDS: Record<string, { word: string; mood: 'ok' | 'warn' | 'mute' }> = {
   spoken: { word: '已开口', mood: 'ok' },
-  deferred: { word: '已延迟', mood: 'mute' },
-  suppressed: { word: '已静默', mood: 'warn' },
+  deferred: { word: '已让路', mood: 'mute' },
   ok: { word: '成功', mood: 'ok' },
-  'no-op': { word: '无事发生', mood: 'mute' },
+  pending: { word: '待裁决', mood: 'mute' },
+  claimed: { word: '已认领', mood: 'mute' },
+  consumed: { word: '已消费', mood: 'ok' },
+  returned: { word: '已归还', mood: 'warn' },
+  'no-op': { word: '无事', mood: 'mute' },
 };
 
 function outcomeOf(entry: InboxButlerTraceEntry): { word: string; mood: 'ok' | 'warn' | 'mute' } | null {
@@ -228,6 +285,7 @@ export function ButlerTrace({ open, rows, limit }: { open: boolean; rows: InboxB
                     const mood = outcome?.mood ?? (entry.type === 'fuse' ? 'warn' : 'mute');
                     const open = expanded === entry.id;
                     const causeEntry = entry.cause ? byId.get(entry.cause) : undefined;
+                    const sub = subtypeWord(entry);
                     return (
                       <div key={entry.id} className="ib-butler-trc-row" data-mood={mood} data-open={open || undefined}>
                         <button
@@ -240,12 +298,18 @@ export function ButlerTrace({ open, rows, limit }: { open: boolean; rows: InboxB
                           onClick={() => setExpanded(open ? null : entry.id)}
                           aria-expanded={open}
                         >
-                          <span className="ib-butler-trc-type">{TYPE_WORDS[entry.type]}</span>
+                          {/* 三栏对齐（owner 2026-12-05「缺对齐,状态靠右」）：左=标记+二级,中=内容,右=状态+时间。 */}
+                          <span className="ib-butler-trc-tag">
+                            <span className="ib-butler-trc-type">{TYPE_WORDS[entry.type]}</span>
+                            {sub && <span className="ib-butler-trc-sub">{sub}</span>}
+                          </span>
                           <span className="ib-butler-trc-main">
                             <span className="ib-butler-trc-sum">{entry.summary}</span>
-                            {outcome && <span className={`ib-butler-trc-out is-${outcome.mood}`}>{outcome.word}</span>}
                           </span>
-                          <span className="ib-butler-trc-when">{timeWord(entry.at)}</span>
+                          <span className="ib-butler-trc-side">
+                            {outcome && <span className={`ib-butler-trc-out is-${outcome.mood}`}>{outcome.word}</span>}
+                            <span className="ib-butler-trc-when">{timeWord(entry.at)}</span>
+                          </span>
                         </button>
                         {open && (
                           <div className="ib-butler-trc-detail">

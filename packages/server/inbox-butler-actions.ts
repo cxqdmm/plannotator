@@ -294,6 +294,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       butlerTraceOf(deps.dir).append({
         at: iso(),
         type: "action",
+        subtype: action,
         summary: `${action}${outcome.ok ? "" : "（没成）"}`,
         detail: `${short(JSON.stringify(body), 500)}${outcome.ok ? "" : ` → ${outcome.code ?? "error"}: ${outcome.error ?? ""}`}`,
         outcome: outcome.ok ? "ok" : `error:${outcome.code ?? "error"}`,

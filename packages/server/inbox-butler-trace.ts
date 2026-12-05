@@ -22,6 +22,9 @@ export interface ButlerTraceEntry {
   id: string;
   at: string;
   type: "event" | "wake" | "turn" | "action" | "fuse" | "group" | "review";
+  /** 二级分类（owner 2026-12-05「标记太粗,要有二级」）：事件的语义 kind（五路感官
+   *  各自的产物）、动作的动作名——读侧映射中文小签。旧数据没有它,按无二级渲染。 */
+  subtype?: string;
   summary: string;
   /** 排障细节：动作参数、错误码、失败原因。 */
   detail?: string;

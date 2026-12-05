@@ -1158,6 +1158,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       id: event.id,
       at: event.at,
       type: "event",
+      subtype: event.kind,
       summary: event.summary,
       detail: event.kind,
       ...(event.subject.requirement || event.subject.thread ? { refs: { ...(event.subject.requirement ? { requirement: event.subject.requirement } : {}), ...(event.subject.thread ? { thread: event.subject.thread } : {}) } } : {}),
