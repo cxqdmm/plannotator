@@ -141,6 +141,28 @@ describe("the semantic projector", () => {
 });
 
 describe("the ledger and the brief", () => {
+  test("自愈重挂（独角兽案）：事件带着 req+thread 而卡上没挂线程 → 入账时补挂,孤儿卡绝根", () => {
+    const routes = requirements();
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    events.start();
+    const made = routes.store.create({ title: "独角兽" });
+    // 前置：卡上没有线程（归档剥链/重开漏接后的孤儿形状）。
+    expect(routes.store.get(made.id)!.requirement.threads).toEqual([]);
+    events.record({
+      v: 1, at: new Date().toISOString(), dedupe: `heal-${made.id}`, domain: "thread", kind: "thread.agent_message", level: "notify",
+      summary: "汇报：v4 出好了", subject: { thread: "msg_orphan", requirement: made.id }, actor: "agent",
+    } as never);
+    // 线程补挂回卡上——会话在干活,卡看得见。
+    expect(routes.store.get(made.id)!.requirement.threads).toContain("msg_orphan");
+    // 只挂一次：再来一件同线程事件,不再重复挂。
+    events.record({
+      v: 1, at: new Date().toISOString(), dedupe: `heal2-${made.id}`, domain: "thread", kind: "thread.agent_message", level: "notify",
+      summary: "汇报：v5 出好了", subject: { thread: "msg_orphan", requirement: made.id }, actor: "agent",
+    } as never);
+    const links = (routes.store.get(made.id)!.events as { field?: string }[]).filter((event) => event.field === "threads");
+    expect(links).toHaveLength(1);
+    events.stop();
+  });
 
   test("回顾只看进行中的需求（owner 2026-12-05「已完成和已归档的不需要 15 分钟回顾」）", () => {
     const routes = requirements();
