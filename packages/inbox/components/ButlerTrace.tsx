@@ -20,6 +20,8 @@ const TYPE_WORDS: Record<InboxButlerTraceEntry['type'], string> = {
   turn: '开口',
   action: '动作',
   fuse: '熔断',
+  group: '组处理',
+  review: '回顾',
 };
 
 const OUTCOME_WORDS: Record<string, { word: string; mood: 'ok' | 'warn' | 'mute' }> = {
@@ -74,7 +76,7 @@ interface Lane {
   kind: 'main' | 'req' | 'archive';
 }
 
-export function ButlerTrace({ open, rows }: { open: boolean; rows: InboxButlerLedgerRow[] }) {
+export function ButlerTrace({ open, rows, limit }: { open: boolean; rows: InboxButlerLedgerRow[]; limit?: number }) {
   const [entries, setEntries] = useState<InboxButlerTraceEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -86,7 +88,7 @@ export function ButlerTrace({ open, rows }: { open: boolean; rows: InboxButlerLe
     if (!open) return;
     const load = () => {
       void inboxApi
-        .butlerTrace()
+        .butlerTrace(limit)
         .then((answer) => {
           setEntries((answer?.entries ?? []).slice().reverse());
           setError(null);
@@ -96,7 +98,7 @@ export function ButlerTrace({ open, rows }: { open: boolean; rows: InboxButlerLe
     load();
     const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
-  }, [open]);
+  }, [open, limit]);
 
   // 泳道分配：main + 活跃需求（按最近活跃，至多三条）+ 已归档折叠。
   const archivedSet = new Set(rows.filter((row) => row.archived).map((row) => row.req));
@@ -180,7 +182,7 @@ export function ButlerTrace({ open, rows }: { open: boolean; rows: InboxButlerLe
 
   return (
     <div className="ib-butler-trc">
-      <div className="ib-butler-trc-count">{entries.length > 0 ? `${entries.length} 条记录 · 最近 14 天` : '还没有记录'}</div>
+      <div className="ib-butler-trc-count">{entries.length > 0 ? `${entries.length} 条记录${limit ? ` · 最近 ${limit} 条` : ' · 最近 14 天'}` : '还没有记录'}</div>
       {error && <p className="ib-butler-ap-error" role="alert">{error}</p>}
       {entries.length === 0 ? (
         <div className="ib-butler-ap-empty">还没有行为记录——管家收到事件、开口、执行动作时都会记在这里。</div>

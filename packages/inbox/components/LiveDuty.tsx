@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react';
 import { inboxApi, type InboxButlerGroupItem, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
 import { requirementStageLabel, type RequirementStage } from '@plannotator/core/requirements-types';
+import { ButlerTrace } from './ButlerTrace';
 
 function stageWord(stage: string): string {
   try {
@@ -94,8 +95,6 @@ export function LiveDuty({ rows, queue, groups, totals, pendingByReq, delivSeen,
 
   return (
     <div className="ib-butler-live">
-      <QueueView items={queue} tick={tick} onOpenReq={onOpenReq} onOpenApprovals={onOpenApprovals} />
-      <GroupsView groups={groups} onOpenReq={onOpenReq} />
       <div className="ib-butler-live-sum">
         <span className="ib-butler-live-sum-num">需要你 <b>{totals.needYou}</b></span>
         <span className="ib-butler-live-sum-num">在跑 <b>{totals.running}</b></span>
@@ -103,6 +102,8 @@ export function LiveDuty({ rows, queue, groups, totals, pendingByReq, delivSeen,
           待批 <b>{totals.pending}</b>
         </button>
       </div>
+      {/* 信息架构（owner 2026-12-05）：需求（人）→ 事件组（管家还不知道什么）→
+          未闭环（世界还欠什么）→ 行为轨迹（管家干过什么），自上而下从「事」到「账」。 */}
       {active.length === 0 ? (
         <div className="ib-butler-ap-empty">没有活跃的需求。</div>
       ) : (
@@ -112,6 +113,9 @@ export function LiveDuty({ rows, queue, groups, totals, pendingByReq, delivSeen,
           ))}
         </div>
       )}
+      <GroupsView groups={groups} onOpenReq={onOpenReq} />
+      <QueueView items={queue} tick={tick} onOpenReq={onOpenReq} onOpenApprovals={onOpenApprovals} />
+      <ButlerTrace open rows={rows} limit={50} />
     </div>
   );
 }
@@ -401,8 +405,8 @@ function QueueView({ items, tick, onOpenReq, onOpenApprovals }: { items: InboxBu
   return (
     <div className="ib-qproto">
       <div className="ib-qproto-hd">
-        <b>在办</b>
-        <span>{sorted.length > 0 ? `${sorted.length} 件未闭环 · 各归其主（您的批 / 管家的催 / 裁决落地）${unread > 0 ? ` · ${unread} 件管家未读` : ''} · 闭环自动出栈` : '没有未闭环的事'}</span>
+        <b>未闭环</b>
+        <span>{sorted.length > 0 ? `${sorted.length} 件 · 各归其主（您的批 / 管家的催 / 裁决落地）${unread > 0 ? ` · ${unread} 件管家未读` : ''} · 闭环自动出栈` : '没有未闭环的事'}</span>
       </div>
       {sorted.length === 0 ? (
         <div className="ib-qproto-empty">没有未闭环的事。</div>

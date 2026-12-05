@@ -707,7 +707,10 @@ export class Butler {
     // 行为 trace（owner 2026-11-28「对管家本身的监控」）：事件入账、唤醒处置、开口、
     // 动作与结果、熔断自愈——一条因果可查的时间线。读时裁剪（14 天 / 2000 条）。
     if (url.pathname === "/api/inbox/butler/trace" && req.method === "GET") {
-      return Response.json({ entries: butlerTraceOf(this.dir).read() });
+      // limit（owner 2026-12-05「实况里行为轨迹默认只展示最近 50 条」）：10–500 夹取,缺省全量。
+      const rawLimit = Number.parseInt(new URL(req.url).searchParams.get("limit") ?? "", 10);
+      const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(10, rawLimit)) : undefined;
+      return Response.json({ entries: butlerTraceOf(this.dir).read({ ...(limit ? { limit } : {}) }) });
     }
     // 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6「在配置页统一切换」）：全局统一
     // 配置，主人不再逐次选 agent。切换立即生效（launch 每次现读偏好）并落行为轨迹。

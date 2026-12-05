@@ -14,7 +14,6 @@ import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerGroupItem, ty
 
 import { ButlerApprovals, ButlerAuthSettings } from './ButlerApprovals';
 import { ButlerLedger } from './ButlerLedger';
-import { ButlerTrace } from './ButlerTrace';
 import { LiveDuty } from './LiveDuty';
 import { ButlerCharacter, type ButlerMood } from './ButlerCharacter';
 import { ButlerRichText } from './ButlerCards';
@@ -109,7 +108,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
    * 区域」）：`section` 是菜单选中的一栏——对话、审批、台账；配置是菜单底部的一个入口，
    * 点开内容区整体换成配置。对话常驻为默认一栏。
    */
-  const [section, setSection] = useState<'chat' | 'approvals' | 'ledger' | 'trace' | 'live' | 'config'>('chat');
+  const [section, setSection] = useState<'chat' | 'approvals' | 'ledger' | 'live' | 'config'>('chat');
 
   const [approvalsModel, setApprovalsModel] = useState<InboxButlerApprovalsModel | null>(null);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
@@ -431,10 +430,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                 <Icon name="doc" size={15} />
                 工坊
               </button>
-              <button type="button" className="ib-butler-navbtn" role="tab" aria-selected={section === 'trace'} data-on={section === 'trace'} onClick={() => setSection(section === 'trace' ? 'chat' : 'trace')}>
-                <Icon name="map" size={15} />
-                行为
-              </button>
               <button type="button" className="ib-butler-navbtn" role="tab" aria-selected={section === 'live'} data-on={section === 'live'} onClick={() => setSection(section === 'live' ? 'chat' : 'live')}>
                 <Icon name="play" size={15} />
                 实况
@@ -633,11 +628,11 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                   />
                 </div>
               </div>
-              <aside className="ib-butler-side" data-open={section !== 'chat'} aria-hidden={section === 'chat'} aria-label={section === 'config' ? '配置' : section === 'trace' ? '行为' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '审批'}>
+              <aside className="ib-butler-side" data-open={section !== 'chat'} aria-hidden={section === 'chat'} aria-label={section === 'config' ? '配置' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '审批'}>
                 <div className="ib-butler-side-inner">
                   <header className="ib-butler-side-head">
                     <div>
-                      {section !== 'trace' && section !== 'ledger' && section !== 'live' && <span className="ib-butler-side-kicker">{section === 'config' ? 'SETTINGS' : 'APPROVALS'}</span>}
+                      {section !== 'ledger' && section !== 'live' && <span className="ib-butler-side-kicker">{section === 'config' ? 'SETTINGS' : 'APPROVALS'}</span>}
                       {/* 台账详情：返回箭头进大标题（owner 2026-11-28「放 header 大标题前面加个返回箭头」）。 */}
                       {section === 'ledger' && ledgerPick ? (
                         <h2 className="is-back">
@@ -647,7 +642,7 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                           <span>{ledgerRows.find((row) => row.req === ledgerPick)?.title ?? '台账'}</span>
                         </h2>
                       ) : (
-                        <h2>{section === 'config' ? '配置' : section === 'trace' ? '行为' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '待批事项'}</h2>
+                        <h2>{section === 'config' ? '配置' : section === 'live' ? '实况' : section === 'ledger' ? '台账' : '待批事项'}</h2>
                       )}
                     </div>
                     <div className="ib-butler-side-acts">
@@ -675,7 +670,6 @@ export function Butler({ open: openProp, onOpenChange }: { open?: boolean; onOpe
                         onRefresh={loadApprovals}
                       />
                     )}
-                    {section === 'trace' && <ButlerTrace open={section === 'trace'} rows={ledgerRows} />}
                     {section === 'live' && <LiveDuty rows={ledgerRows} queue={butlerQueue} groups={butlerGroups} totals={{ needYou: totalsNeedYou, running: totalsRunning, pending: totalsPending }} pendingByReq={pendingByReqRecord} delivSeen={delivSeen} onOpenReq={openLedgerOf} onOpenApprovals={() => setSection('approvals')} />}
                     {section === 'ledger' && (
                       <ButlerLedger

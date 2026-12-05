@@ -2332,7 +2332,7 @@ export const inboxApi = {
   /** 工坊会话详情「在终端打开」：GET 取命令串（terminal），POST 本机开窗（owner 2026-11-29「mac 和 windows 兼容」）。 */
   terminalOpen: (threadId: string) => post<{ ok: true; command: string }>(inboxUrl(`/threads/${encodeURIComponent(threadId)}/terminal`), {}),
   /** 管家行为 trace：事件入账、唤醒处置、开口、动作与结果、熔断自愈（14 天/2000 条）。 */
-  butlerTrace: () => get<{ entries: InboxButlerTraceEntry[] }>(inboxUrl('/butler/trace')),
+  butlerTrace: (limit?: number) => get<{ entries: InboxButlerTraceEntry[] }>(inboxUrl(`/butler/trace${limit ? `?limit=${limit}` : ''}`)),
   /** 期望未达定时器的节奏（分钟）：闲置阈值 / 冷却 / 最多催几次。 */
   butlerExpectingConfig: () => get<{ idleMinutes: number; cooldownMinutes: number; maxNags: number; everyMinutes: number }>(inboxUrl('/butler/expecting-config')),
   butlerExpectingConfigSave: (config: { idleMinutes: number; cooldownMinutes?: number; maxNags?: number; everyMinutes?: number }) =>
@@ -2477,7 +2477,7 @@ export interface InboxButlerLedgerRow {
 export interface InboxButlerTraceEntry {
   id: string;
   at: string;
-  type: 'event' | 'wake' | 'turn' | 'action' | 'fuse';
+  type: 'event' | 'wake' | 'turn' | 'action' | 'fuse' | 'group' | 'review';
   summary: string;
   detail?: string;
   cause?: string;
