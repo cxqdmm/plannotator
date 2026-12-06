@@ -16,6 +16,10 @@ export interface NoticeTurn {
   text: string;
   origin?: string;
   channel?: string;
+  /** 需求归属（消息卡片 spec 的需求签）:这条开口为哪个需求而发。 */
+  req?: string;
+  /** 需求标题快照（写时定格）。 */
+  reqTitle?: string;
 }
 
 /** 卡片稳定 id：时间 + 正文前 40 字（同刻同文几乎不可能撞）。 */
@@ -97,6 +101,9 @@ export function ButlerNoticeRail({
               onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}
             >
               <div className="top">
+                {/* 需求名占头部首位（owner 2026-12-06「头部放需求名称,更显眼」）:粗体墨色,
+                    一眼知道这条消息属于哪单;无归属的卡不占位 */}
+                {(turn.reqTitle || turn.req) && <b className="req-name">{turn.reqTitle || turn.req}</b>}
                 <span className={`k ${CHANNEL_CLASS[turn.channel ?? ''] ?? ''}`}>{CHANNEL_WORD[turn.channel ?? ''] ?? '消息'}</span>
                 <span className="t">{timeOf(turn.at)}</span>
                 {isUnread && <span className="dot" />}

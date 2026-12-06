@@ -847,7 +847,7 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
    ═══════════════════════════════════════════════════════════════ */
 .ib-butler-pane { flex-direction: row; }
 /* 左列对话:固定占比,窄屏下限。 */
-.ib-butler-chatcol { flex: 0 0 37%; min-width: 360px; display: flex; flex-direction: column; min-height: 0; padding: 10px 0 10px 10px; }
+.ib-butler-chatcol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding: 10px 0 10px 10px; }
 .ib-butler-chatcol .ib-butler-chat { flex: 1; min-height: 0; }
 
 /* ── 管家台外壳 ── */
@@ -859,7 +859,7 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
   --s-ink: var(--foreground, #33312d);
   --s-accent: var(--primary, #3b6ef6);
   --s-shadow: var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground, #33312d) 6%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 24px -12px rgba(58, 54, 44, 0.22));
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -1081,10 +1081,10 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
    对话列内左侧 224px 竖栏,事件驱动的开口出卡片（未读点/来源签/点卡展开+快捷回复）,
    asked 走内联。样式沿用 Soft 词汇。 */
 .ib-butler-chatzone { flex: 1; min-width: 0; min-height: 0; display: flex; }
-.ib-butler-chatzone > .ib-butler-chat { flex: 1; min-width: 0; }
-.ib-notice-rail { width: 224px; flex: none; display: flex; flex-direction: column; min-height: 0; transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-/* 点卡展开:整栏变宽（owner 2026-12-06「点击消息后应该变宽一点,不然主人没法读」） */
-.ib-notice-rail.open { width: min(400px, 44%); }
+/* 宽度编排改 flex 比例（owner 2026-12-06 定案「管家消息 flex1 · 对话 flex1 · 管家台 flex2」）:
+   对话列整体吃 2 份（内部 消息栏/对话流 再对半）,管家台吃 2 份,自适应无定宽。 */
+.ib-butler-chatzone > .ib-butler-chat { flex: 1 1 0; min-width: 0; }
+.ib-notice-rail { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 /* markdown 正文（chatMarkdownHtml 产物）的卡内排版 */
 .ib-notice-rail .ncard .txt p { margin: 0 0 6px; }
 .ib-notice-rail .ncard .txt p:last-child { margin-bottom: 0; }
@@ -1112,6 +1112,8 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 .ib-notice-rail .ncard.open .txt { -webkit-line-clamp: unset; }
 .ib-notice-rail .ncard.unread .txt { font-weight: 550; }
 .ib-notice-rail .ncard .more { font-size: 10px; color: var(--primary, #3b6ef6); margin-top: 3px; }
+/* 需求名（owner 2026-12-06「卡片头部放需求名称,更显眼」）:头部首位粗体墨色。 */
+.ib-notice-rail .ncard .req-name { font-size: 12px; font-weight: 650; color: var(--foreground); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-notice-rail .ncard .quick-reply { display: flex; gap: 5px; margin-top: 7px; }
 .ib-notice-rail .ncard .quick-reply input { flex: 1; min-width: 0; border: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent); background: var(--ib-raise, #efeee9); border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 11.5px; color: var(--foreground); }
 .ib-notice-rail .ncard .quick-reply input:focus { outline: 2px solid color-mix(in oklch, var(--primary, #3b6ef6) 30%, transparent); }
@@ -1120,7 +1122,7 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 .ib-notice-rail .ncard .quick-reply button.q { background: var(--ib-raise, #efeee9); color: var(--foreground); }
 /* 窄屏:竖栏折叠成对话列顶部横带（spec 窄屏思路） */
 @media (max-width: 1100px) {
-  .ib-notice-rail { width: 100%; max-height: 180px; }
+  .ib-notice-rail { max-height: 180px; }
 }
 
 /* 清除已读按钮（区头右侧,有已读卡才现形）。 */

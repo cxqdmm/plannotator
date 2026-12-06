@@ -41,6 +41,9 @@ interface ButlerTurn {
    *  旧历史/流式回合无此字段 → 按 asked 内联。 */
   origin?: 'asked' | 'event';
   channel?: 'wake' | 'group' | 'review';
+  /** 需求归属（消息卡片 spec 的需求签）。 */
+  req?: string;
+  reqTitle?: string;
 }
 
 /** 待发送的附件：已读成 data URL，发送时原样上交（服务端按字节落盘 + 图片内联）。 */

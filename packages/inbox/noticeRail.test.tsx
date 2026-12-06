@@ -11,14 +11,14 @@ import { createRoot, type Root } from 'react-dom/client';
 const hasDom = typeof document !== 'undefined';
 const { ButlerNoticeRail } = (hasDom ? await import('./components/ButlerNoticeRail') : {}) as typeof import('./components/ButlerNoticeRail');
 
-type RailTurn = { at: string; role: 'you' | 'butler'; text: string; origin?: string; channel?: string };
+type RailTurn = { at: string; role: 'you' | 'butler'; text: string; origin?: string; channel?: string; req?: string; reqTitle?: string };
 
 const JX = { at: '2026-12-06T14:47:00.000Z', text: '泾县海报巨图 v1 已挂审批，等您裁决。\n\n**交付物**：横版一张\n- 附评审页链接' };
 /** 卡 id = at|text前40字（与组件 cardIdOf 同式）。 */
 const jxId = `${JX.at}|${JX.text.slice(0, 40)}`;
 const TURNS: RailTurn[] = [
   { at: '2026-12-06T14:15:00.000Z', role: 'butler', text: '【对主人说】探针闲置 46 分钟', origin: 'event', channel: 'review' },
-  { at: '2026-12-06T14:32:00.000Z', role: 'butler', text: '独角兽组消费完：v4 萌化稿登记并送审', origin: 'event', channel: 'group' },
+  { at: '2026-12-06T14:32:00.000Z', role: 'butler', text: '独角兽组消费完：v4 萌化稿登记并送审', origin: 'event', channel: 'group', req: 'req_unicorn', reqTitle: '独角兽形象' },
   { at: '2026-12-06T14:40:00.000Z', role: 'you', text: '独角兽那边怎么样？' },
   { at: '2026-12-06T14:41:00.000Z', role: 'butler', text: 'v4 已交付送审，等您过目。', origin: 'asked' },
   { at: JX.at, role: 'butler', text: JX.text, origin: 'event', channel: 'wake' },
@@ -64,6 +64,10 @@ test('分流:event 出卡,asked/you 不进卡片栏', () => {
     expect(texts.join('|')).toContain('泾县海报巨图');
     expect(texts.join('|')).not.toContain('独角兽那边怎么样');
     expect(texts.join('|')).not.toContain('v4 已交付送审，等您过目');
+    // 需求名进卡片头部（owner 2026-12-06「头部放需求名称,更显眼」——旧版灰签在卡底看不出来）
+    const headName = cards.map((c) => c.querySelector('.top .req-name')?.textContent ?? null);
+    expect(headName.filter(Boolean)).toEqual(['独角兽形象']); // 只有带 req 的卡有
+    expect(host!.querySelectorAll('[data-reqtag]')).toHaveLength(0); // 旧卡底灰签退役
   });
 
   test('未读:readIds 之外的卡带未读点,头部计数正确', () => {
