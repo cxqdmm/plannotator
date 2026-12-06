@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>管家消息卡片栏 · 三变体原型（A 左竖栏 / B 顶部横带 / C 折叠抽屉）</title>
+<!--
+  原型计划（owner 2026-12-05 消息卡片 spec doc/管家消息卡片-spec.md 的形态问题）：
+  三种结构性不同的卡片栏形态,钉在真实对话列语境里（内联对话+输入框+Soft 令牌,
+  真数据形状:asked 内联/event 出卡/未读 2 条）,浮动条 1/2/3 或 ←/→ 切换：
+    A 左竖栏   —— 对话列常驻左栏（spec 原案）:永久可见,占横向空间
+    B 顶部横带 —— 头与对话流之间一条横向卡架:不占竖向空间,卡横向滚动
+    C 折叠抽屉 —— 默认收成左侧未读铃铛,点开滑出覆盖抽屉:对话零占用,多一击
+  共同行为:点卡展开全文+标已读;未读计数实时;asked 内联/event 不内联。
+-->
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  --card: #ffffff;
+  --raise: #efeee9;
+  --hover: rgba(239, 238, 233, 0.6);
+  --lit: color-mix(in oklch, #3b6ef6 9%, #ffffff);
+  --ink: #33312d;
+  --quiet: #7d7a73;
+  --faint: #a8a49b;
+  --accent: #3b6ef6;
+  --ok: #27a644;
+  --warn-ink: #8a4a10;
+  --line: rgba(51, 49, 45, 0.07);
+  --shadow: 0 0 0 1px rgba(51,49,45,0.055), inset 0 1px 0 rgba(255,255,255,0.9), 0 8px 22px -12px rgba(58,54,44,0.22);
+  --shadow-hover: 0 0 0 1px rgba(51,49,45,0.08), 0 14px 32px -12px rgba(58,54,44,0.26);
+  --mono: ui-monospace, 'SF Mono', Consolas, monospace;
+  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: var(--ink);
+  background: radial-gradient(110% 64% at 50% -10%, rgba(59,110,246,0.05), transparent 62%), #f6f5f2;
+  height: 100vh; overflow: hidden;
+}
+
+/* 浮动切换条（非交付物） */
+.proto-bar {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 90;
+  display: flex; align-items: center; gap: 10px;
+  background: #1b1b1a; color: #fff;
+  border-radius: 999px; padding: 8px 14px;
+  box-shadow: 0 10px 30px -8px rgba(0,0,0,0.45);
+  font-size: 12px;
+}
+.proto-bar button {
+  width: 26px; height: 26px; border-radius: 999px; border: 0; cursor: pointer;
+  background: rgba(255,255,255,0.14); color: #fff; font-size: 13px; line-height: 1;
+}
+.proto-bar button:hover { background: rgba(255,255,255,0.28); }
+.proto-bar .label b { font-weight: 700; }
+.proto-bar .label span { opacity: 0.72; }
+.proto-bar .keys { opacity: 0.55; font-size: 10.5px; }
+
+/* ── 舞台:管家对话列（真实语境） ── */
+.stage { height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.chatcol {
+  width: min(760px, 100%); height: 100%;
+  background: var(--card); border-radius: 16px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; overflow: hidden; position: relative;
+}
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.chat-head .who { width: 26px; height: 26px; border-radius: 8px; background: var(--lit); display: grid; place-items: center; font-size: 13px; color: var(--accent); }
+.chat-head b { font-size: 13.5px; font-weight: 650; }
+.chat-head span { font-size: 11px; color: var(--faint); }
+.chat-main { flex: 1; min-height: 0; display: flex; }
+.chat-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 86%; padding: 9px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.6; }
+.msg.person { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+.msg.butler { align-self: flex-start; background: var(--raise); color: var(--ink); border-bottom-left-radius: 4px; }
+.msg .meta { display: block; margin-top: 4px; font-size: 10px; color: var(--faint); }
+.msg.person .meta { color: rgba(255,255,255,0.7); }
+.stream-note { text-align: center; font-size: 10px; color: var(--faint); margin-top: 2px; }
+.chat-foot { padding: 10px 14px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex: none; }
+.chat-foot input { flex: 1; border: 1px solid var(--line); background: var(--raise); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 12.5px; color: var(--ink); }
+.chat-foot button { font: 600 12px/1 inherit; border: 0; background: var(--accent); color: #fff; border-radius: 10px; padding: 0 16px; cursor: pointer; }
+
+/* ── 卡片（三变体共用卡面词汇） ── */
+.ncard {
+  background: var(--card); border-radius: 12px; box-shadow: var(--shadow);
+  padding: 10px 12px; cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+  position: relative;
+}
+.ncard:hover { transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+.ncard.unread { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--accent) 28%, transparent), var(--shadow); }
+.ncard .top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ncard .k { font-size: 10px; font-weight: 650; color: var(--accent); background: var(--lit); border-radius: 999px; padding: 1px 8px; }
+.ncard .k.group { color: #17703a; background: color-mix(in oklab, #27a644 10%, #fff); }
+.ncard .k.review { color: var(--warn-ink); background: color-mix(in oklab, #b45309 10%, #fff); }
+.ncard .t { margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
+.ncard .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--accent); flex: none; }
+.ncard .txt { font-size: 12px; line-height: 1.6; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ncard.open .txt { -webkit-line-clamp: unset; }
+.ncard .more { font-size: 10px; color: var(--accent); margin-top: 3px; }
+.ncard.unread .txt { font-weight: 550; }
+/* 展开态快捷回复行 + 已回复签 */
+.ncard .quick-reply { display: flex; gap: 5px; margin-top: 7px; }
+.ncard .quick-reply input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--raise); border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 11.5px; color: var(--ink); }
+.ncard .quick-reply input:focus { outline: 2px solid color-mix(in oklch, var(--accent) 30%, transparent); }
+.ncard .quick-reply button { border: 0; background: var(--accent); color: #fff; border-radius: 8px; padding: 5px 10px; font: 600 11px/1 inherit; cursor: pointer; }
+.ncard .quick-reply button.q { background: var(--raise); color: var(--quiet); }
+.ncard .rp { display: inline-block; font-size: 10px; color: var(--ok); background: color-mix(in oklab, #27a644 10%, #fff); border-radius: 999px; padding: 1px 8px; margin-top: 5px; }
+
+/* 区头词汇（A/B/C 共用） */
+.rail-h { display: flex; align-items: baseline; gap: 7px; }
+.rail-h b { font-size: 12px; font-weight: 650; }
+.rail-h .n { font-size: 10.5px; color: var(--accent); font-weight: 650; }
+.rail-h .hint { margin-left: auto; font-size: 9.5px; color: var(--faint); }
+
+/* ═════════ 变体 A · 左竖栏（spec 原案） ═════════ */
+.va-rail { width: 228px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.va-rail-h { padding: 12px 14px 8px; }
+.va-rail-body { flex: 1; overflow-y: auto; padding: 2px 10px 12px; display: flex; flex-direction: column; gap: 7px; }
+
+/* ═════════ 变体 B · 顶部横带 ═════════ */
+.vb-shelf { flex: none; border-bottom: 1px solid var(--line); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; background: color-mix(in oklch, var(--raise) 40%, var(--card)); }
+.vb-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.vb-strip .ncard { flex: 0 0 240px; }
+.vb-strip .ncard .txt { -webkit-line-clamp: 2; }
+.vb-strip .ncard.open .txt { -webkit-line-clamp: unset; }
+
+/* ═════════ 变体 C · 折叠抽屉 ═════════ */
+.vc-tab {
+  position: absolute; left: 0; top: 96px; z-index: 5;
+  writing-mode: vertical-rl;
+  background: var(--card); color: var(--ink);
+  border: 0; border-radius: 0 10px 10px 0; box-shadow: var(--shadow);
+  font: 650 11.5px/1 inherit; font-family: inherit;
+  padding: 14px 8px; cursor: pointer; letter-spacing: 1px;
+  display: flex; align-items: center; gap: 6px;
+}
+.vc-tab .cnt { writing-mode: horizontal-tb; background: var(--accent); color: #fff; border-radius: 999px; font-size: 10px; padding: 1px 7px; }
+.vc-drawer {
+  position: absolute; left: 0; top: 0; bottom: 0; z-index: 6;
+  width: 264px; background: var(--card);
+  box-shadow: 14px 0 40px -18px rgba(30,28,24,0.3);
+  display: flex; flex-direction: column;
+  transform: translateX(-100%); transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.vc-drawer.open { transform: none; }
+.vc-drawer-h { display: flex; align-items: baseline; gap: 7px; padding: 14px 14px 8px; }
+.vc-drawer-h b { font-size: 12.5px; font-weight: 650; }
+.vc-drawer-h .n { font-size: 10.5px; color: var(--accent); font-weight: 650; }
+.vc-drawer-h button { margin-left: auto; border: 0; background: var(--raise); color: var(--quiet); border-radius: 8px; width: 24px; height: 24px; cursor: pointer; }
+.vc-drawer-body { flex: 1; overflow-y: auto; padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 7px; }
+.vc-scrim { position: absolute; inset: 0; z-index: 4; background: rgba(30,28,24,0.18); opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
+.vc-scrim.on { opacity: 1; pointer-events: auto; }
+
+/* 变体门控（原型不讲究特异度） */
+.vA, .vB, .vC { display: none !important; }
+body[data-v="a"] .vA { display: flex !important; }
+body[data-v="b"] .vB { display: block !important; }
+body[data-v="c"] .vC { display: block !important; }
+</style>
+</head>
+<body data-v="a">
+
+<div class="stage">
+  <div class="chatcol">
+
+    <div class="chat-head">
+      <span class="who">🦉</span>
+      <b>管家</b>
+      <span>五感在线 · 事件驱动开口出卡片</span>
+    </div>
+
+    <!-- ═══ 变体 B · 顶部横带（chatcol 直下:头与对话流之间） ═══ -->
+    <div class="vB">
+      <div class="vb-shelf">
+        <div class="rail-h"><b>管家消息</b><span class="n" data-count-b>2 未读</span><span class="hint">横滑 · 点卡展开</span></div>
+        <div class="vb-strip">
+          <div class="ncard unread">
+            <div class="top"><span class="k">唤醒</span><span class="t">14:47</span><span class="dot"></span></div>
+            <div class="txt">泾县海报巨图 v1 已挂审批，等您裁决。宣纸底色返工细节都在评审页里。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard unread">
+            <div class="top"><span class="k group">组处理</span><span class="t">14:32</span><span class="dot"></span></div>
+            <div class="txt">独角兽组消费完：v4 萌化稿登记并送审，改动清单已转达。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">14:15</span></div>
+            <div class="txt">【对主人说】探针闲置 46 分钟，再等一轮就停它省资源。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">13:58</span></div>
+            <div class="txt">泾县组：重复票折叠，R1 退回转达返工。</div>
+            <div class="more">展开全文</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 对话主体：A 竖栏 | 对话流（asked 内联;event 不在这里——spec 的分流） -->
+    <div class="chat-main">
+
+      <!-- ═══ 变体 A · 左竖栏 ═══ -->
+      <div class="va-rail vA">
+        <div class="rail-h va-rail-h"><b>管家消息</b><span class="n" data-count-a>2 未读</span><span class="hint">点卡展开</span></div>
+        <div class="va-rail-body">
+          <div class="ncard unread">
+            <div class="top"><span class="k">唤醒</span><span class="t">14:47</span><span class="dot"></span></div>
+            <div class="txt">泾县海报巨图 v1 已挂审批，等您裁决。会话按 R1 意见返过宣纸底色，这轮明细节都在评审页里。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard unread">
+            <div class="top"><span class="k group">组处理</span><span class="t">14:32</span><span class="dot"></span></div>
+            <div class="txt">owl-pet 独角兽那组事件消费完：v4 迪士尼萌化稿已登记并送审，改动清单转达给会话了。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">14:15</span></div>
+            <div class="txt">【对主人说】探针收件箱闲置 46 分钟，我按约定再等一轮；下一轮回顾还没动静就停止它省资源。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">13:58</span></div>
+            <div class="txt">泾县那组事件处理完：两票同类重复已折叠，裁决退回记了 R1 并转达返工。</div>
+            <div class="more">展开全文</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 对话流 -->
+      <div class="chat-body">
+        <div class="msg person">svg-icon-skill 那个技能做完了吗？<span class="meta">14:40</span></div>
+        <div class="msg butler">做完了。SKILL.md + 5 篇参考文档 + manifest 都在 <b>C:\Users\13818\.claude\skills\svg-icons</b>，送审单挂在审批里等您过目。<span class="meta">14:41</span></div>
+        <div class="msg person">独角兽那边怎么样？<span class="meta">14:44</span></div>
+        <div class="msg butler">v4 迪士尼萌化稿已交付送审。有两个候选您之前退掉了，这版是按「迪士尼萌化」新方向出的。<span class="meta">14:45</span></div>
+        <div class="stream-note">—— 事件驱动的开口不在这里,它们在卡片栏 ——</div>
+      </div>
+    </div>
+
+    <!-- ═══ 变体 C · 折叠抽屉（chatcol 直下,全绝对定位） ═══ -->
+    <div class="vC">
+      <div class="vc-scrim" data-scrim></div>
+      <button type="button" class="vc-tab" data-tab>管家消息 <span class="cnt" data-count-c>2</span></button>
+      <div class="vc-drawer" data-drawer>
+        <div class="vc-drawer-h"><b>管家消息</b><span class="n" data-count-c2>2 未读</span><button type="button" data-close>✕</button></div>
+        <div class="vc-drawer-body">
+          <div class="ncard unread">
+            <div class="top"><span class="k">唤醒</span><span class="t">14:47</span><span class="dot"></span></div>
+            <div class="txt">泾县海报巨图 v1 已挂审批，等您裁决。宣纸底色返工细节都在评审页里。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard unread">
+            <div class="top"><span class="k group">组处理</span><span class="t">14:32</span><span class="dot"></span></div>
+            <div class="txt">独角兽组消费完：v4 迪士尼萌化稿已登记并送审，改动清单转达给会话了。</div>
+            <div class="more">展开全文</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">14:15</span></div>
+            <div class="txt">【对主人说】探针收件箱闲置 46 分钟，按约定再等一轮；下轮没动静就停止它。</div>
+            <div class="more">展开全文</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-foot">
+      <input placeholder="和管家说话…（asked 走内联）">
+      <button>发送</button>
+    </div>
+  </div>
+</div>
+
+<div class="proto-bar">
+  <button data-prev aria-label="上一变体">‹</button>
+  <span class="label"><b data-vlabel>A</b> <span data-vname>左竖栏（spec 原案）</span></span>
+  <button data-next aria-label="下一变体">›</button>
+  <span class="keys">← → 或 1/2/3</span>
+</div>
+
+<script>
+  const names = { a: '左竖栏（spec 原案）', b: '顶部横带', c: '折叠抽屉' };
+  const order = ['a', 'b', 'c'];
+  const setV = (v) => {
+    document.body.dataset.v = v;
+    document.querySelector('[data-vlabel]').textContent = v.toUpperCase();
+    document.querySelector('[data-vname]').textContent = names[v];
+    if (v !== 'c') closeDrawer();
+  };
+  const cur = () => document.body.dataset.v;
+  const cycle = (dir) => setV(order[(order.indexOf(cur()) + dir + order.length) % order.length]);
+  document.querySelector('[data-prev]').onclick = () => cycle(-1);
+  document.querySelector('[data-next]').onclick = () => cycle(1);
+  addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea') || e.isComposing) return;
+    if (e.key === 'ArrowLeft') cycle(-1);
+    if (e.key === 'ArrowRight') cycle(1);
+    if (e.key === '1') setV('a');
+    if (e.key === '2') setV('b');
+    if (e.key === '3') setV('c');
+  });
+
+  /* 卡片交互:点卡展开/收起 + 标已读（当前变体未读计数实时变） */
+  const recount = () => {
+    const scope = document.querySelector(`body[data-v="${cur()}"]`);
+    const unread = scope.querySelectorAll('.ncard.unread').length;
+    scope.querySelectorAll('[data-count-a], [data-count-b], [data-count-c2]').forEach((el) => { el.textContent = unread > 0 ? `${unread} 未读` : '都读过了'; });
+    scope.querySelectorAll('[data-count-c]').forEach((el) => { el.textContent = String(unread); });
+  };
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-quick-send]')) {
+      /* 快捷回复:发送 = 带卡片引用注入主对话输入框（原型演示;真机走同一条 chat 管线,
+        服务端自动附卡片引用,管家秒懂指代） */
+      const row = e.target.closest('[data-quick]');
+      const card = row.closest('.ncard');
+      const words = row.querySelector('input').value.trim();
+      const summary = card.querySelector('.txt').textContent.trim().slice(0, 18);
+      const main = document.querySelector('.chat-foot input');
+      main.value = `（就「${summary}…」这张卡）${words}`;
+      main.focus();
+      card.classList.add('replied');
+      const tag = document.createElement('span');
+      tag.className = 'rp';
+      tag.textContent = '已回复 · 引用已带进输入框';
+      row.replaceWith(tag);
+      recount();
+      return;
+    }
+    if (e.target.closest('[data-quote]')) {
+      const card = e.target.closest('.ncard');
+      const summary = card.querySelector('.txt').textContent.trim().slice(0, 24);
+      const main = document.querySelector('.chat-foot input');
+      main.value = `关于「${summary}…」：`;
+      main.focus();
+      return;
+    }
+    const card = e.target.closest('.ncard');
+    if (!card) return;
+    card.classList.toggle('open');
+    card.classList.remove('unread');
+    card.querySelector('.more').textContent = card.classList.contains('open') ? '收起' : '展开全文';
+    /* 展开时注入快捷回复行（已回复的卡不再注入） */
+    if (card.classList.contains('open') && !card.querySelector('[data-quick]') && !card.classList.contains('replied')) {
+      const row = document.createElement('div');
+      row.className = 'quick-reply';
+      row.setAttribute('data-quick', '');
+      row.innerHTML = '<input placeholder="就这条回复管家…（自动带上卡片引用）"><button type="button" data-quick-send>发送</button><button type="button" class="q" data-quote title="引用到主输入框">引</button>';
+      card.appendChild(row);
+      row.querySelector('input').focus();
+    }
+    recount();
+  });
+
+  /* 变体 C 抽屉 */
+  const drawer = document.querySelector('[data-drawer]');
+  const scrim = document.querySelector('[data-scrim]');
+  const openDrawer = () => { drawer.classList.add('open'); scrim.classList.add('on'); };
+  const closeDrawer = () => { drawer.classList.remove('open'); scrim.classList.remove('on'); };
+  document.querySelector('[data-tab]').onclick = openDrawer;
+  document.querySelector('[data-close]').onclick = closeDrawer;
+  scrim.onclick = closeDrawer;
+</script>
+</body>
+</html>

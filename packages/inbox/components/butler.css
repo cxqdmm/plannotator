@@ -1076,3 +1076,39 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
   .ib-workbench-title { max-width: 36%; }
   .ib-workbench-rail { width: 168px; }
 }
+
+/* ── 管家消息卡片栏（owner 2026-12-05 spec doc/管家消息卡片-spec.md,变体 A 左竖栏）:
+   对话列内左侧 224px 竖栏,事件驱动的开口出卡片（未读点/来源签/点卡展开+快捷回复）,
+   asked 走内联。样式沿用 Soft 词汇。 */
+.ib-butler-chatzone { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.ib-butler-chatzone > .ib-butler-chat { flex: 1; min-width: 0; }
+.ib-notice-rail { width: 224px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+.ib-notice-h { display: flex; align-items: baseline; gap: 7px; padding: 12px 14px 8px; flex: none; }
+.ib-notice-h b { font-size: 12px; font-weight: 650; color: var(--foreground); }
+.ib-notice-h .n { font-size: 10.5px; color: var(--primary, #3b6ef6); font-weight: 650; }
+.ib-notice-h .hint { margin-left: auto; font-size: 9.5px; color: color-mix(in oklch, var(--muted-foreground) 55%, transparent); }
+.ib-notice-body { flex: 1; overflow-y: auto; padding: 2px 10px 12px; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
+.ib-notice-empty { font-size: 11px; line-height: 1.6; color: color-mix(in oklch, var(--muted-foreground) 55%, transparent); padding: 14px 6px; }
+.ib-notice-rail .ncard { background: var(--card, #fff); border-radius: 12px; box-shadow: var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground) 6%, transparent), 0 8px 22px -12px rgba(58,54,44,0.2)); padding: 10px 12px; cursor: pointer; position: relative; transition: transform 140ms ease, box-shadow 140ms ease; }
+.ib-notice-rail .ncard:hover { transform: translateY(-1px); }
+.ib-notice-rail .ncard.unread { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--primary, #3b6ef6) 28%, transparent), var(--ib-pane-shadow-soft, 0 8px 22px -12px rgba(58,54,44,0.2)); }
+.ib-notice-rail .ncard .top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ib-notice-rail .ncard .k { font-size: 10px; font-weight: 650; color: var(--primary, #3b6ef6); background: var(--ib-lit, color-mix(in oklch, var(--primary) 10%, #fff)); border-radius: 999px; padding: 1px 8px; }
+.ib-notice-rail .ncard .k.group { color: #17703a; background: color-mix(in oklab, #27a644 10%, #fff); }
+.ib-notice-rail .ncard .k.review { color: #8a4a10; background: color-mix(in oklab, #b45309 10%, #fff); }
+.ib-notice-rail .ncard .t { margin-left: auto; font-family: var(--mono, ui-monospace, monospace); font-size: 9.5px; color: color-mix(in oklch, var(--muted-foreground) 55%, transparent); }
+.ib-notice-rail .ncard .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--primary, #3b6ef6); flex: none; }
+.ib-notice-rail .ncard .txt { font-size: 12px; line-height: 1.6; color: var(--foreground); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ib-notice-rail .ncard.open .txt { -webkit-line-clamp: unset; }
+.ib-notice-rail .ncard.unread .txt { font-weight: 550; }
+.ib-notice-rail .ncard .more { font-size: 10px; color: var(--primary, #3b6ef6); margin-top: 3px; }
+.ib-notice-rail .ncard .quick-reply { display: flex; gap: 5px; margin-top: 7px; }
+.ib-notice-rail .ncard .quick-reply input { flex: 1; min-width: 0; border: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent); background: var(--ib-raise, #efeee9); border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 11.5px; color: var(--foreground); }
+.ib-notice-rail .ncard .quick-reply input:focus { outline: 2px solid color-mix(in oklch, var(--primary, #3b6ef6) 30%, transparent); }
+.ib-notice-rail .ncard .quick-reply button { border: 0; background: var(--primary, #3b6ef6); color: var(--primary-foreground, #fff); border-radius: 8px; padding: 5px 10px; font: 600 11px/1 inherit; cursor: pointer; }
+.ib-notice-rail .ncard .quick-reply button:disabled { opacity: 0.5; cursor: default; }
+.ib-notice-rail .ncard .quick-reply button.q { background: var(--ib-raise, #efeee9); color: var(--foreground); }
+/* 窄屏:竖栏折叠成对话列顶部横带（spec 窄屏思路） */
+@media (max-width: 1100px) {
+  .ib-notice-rail { width: 100%; max-height: 180px; }
+}

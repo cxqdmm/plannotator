@@ -14,6 +14,7 @@ import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerGroupItem, ty
 
 import { ButlerAuthSettings } from './ButlerApprovals';
 import { ButlerDesk } from './ButlerDesk';
+import { ButlerNoticeRail } from './ButlerNoticeRail';
 import { ButlerCharacter, type ButlerMood } from './ButlerCharacter';
 import { ButlerRichText } from './ButlerCards';
 import { cardReplyOf } from './butler-card-protocol';
@@ -36,6 +37,10 @@ interface ButlerTurn {
   role: 'you' | 'butler';
   text: string;
   files?: string[];
+  /** 消息卡片分流（doc/管家消息卡片-spec.md）：event=事件驱动开口（出卡片,不内联）。
+   *  旧历史/流式回合无此字段 → 按 asked 内联。 */
+  origin?: 'asked' | 'event';
+  channel?: 'wake' | 'group' | 'review';
 }
 
 /** 待发送的附件：已读成 data URL，发送时原样上交（服务端按字节落盘 + 图片内联）。 */
@@ -57,6 +62,18 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
     else setOpenState(next);
   };
   const [turns, setTurns] = useState<ButlerTurn[]>([]);
+  // 消息卡片已读（owner 2026-12-05 消息卡片 spec）：卡 id 集合存本浏览器,跨会话;裁最旧 200。
+  const [noticeRead, setNoticeRead] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('ib-butler-cards-read') ?? '[]') as string[]; } catch { return []; }
+  });
+  const markNoticeRead = (id: string) => {
+    setNoticeRead((current) => {
+      if (current.includes(id)) return current;
+      const next = [...current, id].slice(-200);
+      try { localStorage.setItem('ib-butler-cards-read', JSON.stringify(next)); } catch { /* 无存储不记 */ }
+      return next;
+    });
+  };
   const [draft, setDraft] = useState('');
   // 输入框的基础功能（owner 2026-11-25「关键的输入框的基础功能…图片文件等等」）：
   // 附件挑选/粘贴即读成 data URL 待发，超限当场拒绝；发送与文字一起走 chat 路由。
@@ -252,7 +269,7 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
   };
 
   /** 真正发一轮：输入框与卡片回话（「来自卡片：…」）共用同一条路径。 */
-  const sendText = async (message: string, files: PendingFile[] = []) => {
+  const sendText = async (message: string, files: PendingFile[] = [], quote?: string) => {
     if (pending) return;
     setCompoError(null);
     setTurns((current) => [...current, { at: new Date().toISOString(), role: 'you', text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) }]);
@@ -286,6 +303,7 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
             })),
         },
         files.map((file) => ({ name: file.name, mime: file.mime, data: file.data })),
+        quote,
       );
       setTurns((current) => {
         const next = [...current];
@@ -396,8 +414,16 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
       {open && (
         <div className="ib-butler-pane" role="dialog" aria-label="管家">
           {/* 左列：主人 ↔ 管家 对话（owner 2026-12-05 融合布局拍板「左侧菜单消失,
-              左=对话,右=融合面板」）。对话常驻,不再有平级页签。 */}
+              左=对话,右=融合面板」）。消息卡片栏（同日 spec）挂在对话流左侧——
+              事件驱动的开口出卡片,主人主动问的保持内联。 */}
           <div className="ib-butler-chatcol">
+            <div className="ib-butler-chatzone">
+              <ButlerNoticeRail
+                turns={turns}
+                readIds={noticeRead}
+                onMarkRead={markNoticeRead}
+                onQuickSend={(quote, words) => { void sendText(words, [], quote); }}
+              />
             <div className="ib-butler-chat" data-empty={turns.length === 0 && !pending ? '' : undefined}>
               {/* 猫头鹰悬浮在对话区顶部中间（owner 2026-11-28「ib-butler-top 太占地方，去掉，
                   avatar 悬浮在顶部中间就够了，关闭按钮也去掉」）：不占布局高度，内容从它身下
@@ -434,6 +460,9 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
                   ) : (
                     <>
                       {turns.map((turn, index) => {
+                        // 消息卡片分流（owner 2026-12-05 spec）：事件驱动的开口出卡片栏,
+                        // 不再内联——主人主动问的（you/asked）保持现状。
+                        if (turn.role === 'butler' && turn.origin === 'event') return null;
                         // 管家的话按 markdown 画（ui 的净化渲染；流式中仍在长的最后一条保持纯文本，
                         // 完成的那一刻成格式化——不做逐增量重排）。
                         const streaming = pending && index === turns.length - 1 && turn.role === 'butler';
@@ -564,7 +593,8 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
                   />
                 </div>
               </div>
-          </div>
+            </div>
+            </div>{/* /ib-butler-chatzone */}
           {/* 右列：管家台（融合面板）——pane 的第二个子,与对话列并排（不是叠在对话下面!）。
               配置是 ⚙ 浮层;工坊入口按拍板暂撤。 */}
           <ButlerDesk

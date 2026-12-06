@@ -1,0 +1,121 @@
+/**
+ * 管家消息卡片栏（doc/管家消息卡片-spec.md，owner 2026-12-05「事件驱动的开口出卡片,
+ * 主人主动问的保持内联」）：对话列左侧的消息卡片竖栏。
+ *
+ * 受控组件：数据（turns）与已读集合（readIds）由调用方持有（localStorage + history
+ * 轮询在 Butler.tsx），本组件只渲染与回调——分流（origin=event 出卡）、展开、
+ * 快捷回复（onQuickSend 走主对话同一条 chat 管线,服务端附卡片引用）、已读上报
+ * （onMarkRead）。卡片 id = `at|text前40字`（稳定,无服务端 id 也够用）。
+ */
+import { useState } from 'react';
+
+export interface NoticeTurn {
+  at: string;
+  role: 'you' | 'butler';
+  text: string;
+  origin?: string;
+  channel?: string;
+}
+
+/** 卡片稳定 id：时间 + 正文前 40 字（同刻同文几乎不可能撞）。 */
+const cardIdOf = (turn: NoticeTurn): string => `${turn.at}|${turn.text.slice(0, 40)}`;
+
+/** 来源签：唤醒 / 组处理 / 回顾——卡片上的小签词。 */
+const CHANNEL_WORD: Record<string, string> = { wake: '唤醒', group: '组处理', review: '回顾' };
+const CHANNEL_CLASS: Record<string, string> = { wake: '', group: 'group', review: 'review' };
+
+function timeOf(at: string): string {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+}
+
+export function ButlerNoticeRail({
+  turns,
+  readIds,
+  onMarkRead,
+  onQuickSend,
+}: {
+  turns: NoticeTurn[];
+  /** 已读卡片 id 集合（调用方持久化）。 */
+  readIds: string[];
+  onMarkRead: (id: string) => void;
+  /** 快捷回复：quote=卡片摘要（服务端附进 prompt）,words=主人净话。 */
+  onQuickSend?: (quote: string, words: string) => void;
+}) {
+  const events = turns.filter((turn) => turn.role === 'butler' && turn.origin === 'event').reverse(); // 最新在上
+  const unread = events.filter((turn) => !readIds.includes(cardIdOf(turn))).length;
+  /** 展开的卡（本组件内的展开态;已读持久化归调用方）。 */
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+
+  const toggle = (id: string) => {
+    setOpenId((current) => (current === id ? null : id));
+    if (!readIds.includes(id)) onMarkRead(id);
+  };
+
+  return (
+    <div className="ib-notice-rail" aria-label="管家消息">
+      <div className="ib-notice-h">
+        <b>管家消息</b>
+        <span className="n" data-count>{unread > 0 ? `${unread} 未读` : '都读过了'}</span>
+        <span className="hint">点卡展开</span>
+      </div>
+      <div className="ib-notice-body">
+        {events.length === 0 && <div className="ib-notice-empty">有事我会卡片通知您；想问什么随时在下面说。</div>}
+        {events.map((turn) => {
+          const id = cardIdOf(turn);
+          const open = openId === id;
+          const isUnread = !readIds.includes(id);
+          return (
+            <div
+              key={id}
+              className={`ncard${isUnread ? ' unread' : ''}${open ? ' open' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => toggle(id)}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}
+            >
+              <div className="top">
+                <span className={`k ${CHANNEL_CLASS[turn.channel ?? ''] ?? ''}`}>{CHANNEL_WORD[turn.channel ?? ''] ?? '消息'}</span>
+                <span className="t">{timeOf(turn.at)}</span>
+                {isUnread && <span className="dot" />}
+              </div>
+              <div className="txt">{turn.text}</div>
+              {open && onQuickSend && (
+                <div className="quick-reply" data-quick onClick={(event) => event.stopPropagation()}>
+                  <input
+                    value={draft}
+                    placeholder="就这条回复管家…（自动带上卡片引用）"
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && draft.trim()) { onQuickSend(turn.text, draft.trim()); setDraft(''); }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-quick-send
+                    disabled={!draft.trim()}
+                    onClick={() => { if (draft.trim()) { onQuickSend(turn.text, draft.trim()); setDraft(''); } }}
+                  >
+                    发送
+                  </button>
+                  <button
+                    type="button"
+                    className="q"
+                    title="引用到主输入框"
+                    onClick={() => {
+                      const main = document.querySelector<HTMLInputElement>('.ib-butler-input, .chat-foot input, textarea');
+                      if (main) { main.value = `关于「${turn.text.slice(0, 24)}…」：`; main.focus(); }
+                    }}
+                  >
+                    引
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
