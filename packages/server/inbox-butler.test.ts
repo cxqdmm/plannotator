@@ -157,7 +157,9 @@ describe("消息卡片分流（doc/管家消息卡片-spec.md）——四个落�
     seedSession();
     const butler = await loadButler(fakeBin);
     butler.init();
-    await butler.wake("【动态】\n- 需求「登录页改版」：设计稿已交付", [{ kind: "requirement.delivered", id: "evt_del1" }]);
+    await butler.wake("【动态】\n- 需求「登录页改版」：设计稿已交付", [
+      { kind: "requirement.delivered", id: "evt_del1", req: "req_login", reqTitle: "登录页改版" },
+    ]);
     const rows = historyRows();
     const spoken = rows.filter((row) => row.role === "butler");
     expect(spoken.length).toBeGreaterThan(0);
@@ -165,6 +167,8 @@ describe("消息卡片分流（doc/管家消息卡片-spec.md）——四个落�
       expect(row).toMatchObject({ origin: "event", channel: "wake" });
     }
     expect(spoken[0]!.cause).toContain("evt_del1");
+    // 需求归属（owner 2026-12-06「管家消息不知道是哪个需求的」）:卡片上的需求签数据源
+    expect(spoken.at(-1)).toMatchObject({ req: "req_login", reqTitle: "登录页改版" });
     expect(spoken.at(-1)!.text).toContain("设计稿已交付");
   });
 
@@ -181,6 +185,8 @@ describe("消息卡片分流（doc/管家消息卡片-spec.md）——四个落�
       expect(row).toMatchObject({ origin: "event", channel: "group" });
     }
     expect(spoken[0]!.cause).toBe("evt_g1");
+    // 需求归属:组处理天生知道自己属于哪个需求,落账带上（卡片需求签）
+    expect(spoken[0]).toMatchObject({ req: "req_1", reqTitle: "桌宠" });
   });
 
   test("回顾的【对主人说】标 origin=event channel=review（回顾卡）", async () => {
@@ -228,6 +234,42 @@ describe("消息卡片分流（doc/管家消息卡片-spec.md）——四个落�
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ role: "butler", text: "老管家的最后一句话" });
     expect(rows[0]!.origin).toBeUndefined(); // 不补写不炸,窗口按 asked 兜底渲染内联
+  });
+
+  test("需求签回填:正文唯一提到某需求标题的旧卡,history() 读回时标上归属", async () => {
+    seedSession();
+    const historyPath = join(home, "plannotator-butler", "history.jsonl");
+    writeFileSync(
+      historyPath,
+      [
+        JSON.stringify({ at: "2026-12-06T08:00:00.000Z", role: "butler", text: "管家台图标化的 spec 在审批等您，顺手挑三件事", origin: "event", channel: "wake", cause: "evt_old1" }),
+        JSON.stringify({ at: "2026-12-06T08:05:00.000Z", role: "butler", text: "无所归属的一句话", origin: "event", channel: "wake", cause: "evt_old2" }),
+      ].join("\n") + "\n",
+    );
+    const butlerModule = await import("./inbox-butler");
+    const butler = new butlerModule.Butler({
+      bootstrapBin: fakeBin,
+      requirementTitles: () => [
+        { id: "req_icon", title: "管家台图标化" },
+        { id: "req_other", title: "泾县旅游海报" },
+      ],
+    });
+    butler.init();
+    const rows = butler.history();
+    expect(rows[0]).toMatchObject({ req: "req_icon", reqTitle: "管家台图标化" }); // 正文唯一提到 → 回填归属
+    expect(rows[1].req).toBeUndefined(); // 没提到任何标题 → 不标（宁缺毋滥）
+    // 多命中不标:正文同时含两个 ≥4 字标题（嵌套）时宁缺毋滥
+    const multi = new butlerModule.Butler({
+      bootstrapBin: fakeBin,
+      requirementTitles: () => [
+        { id: "req_a", title: "管家台图标化" },
+        { id: "req_b", title: "管家台图标化的验收清单" },
+      ],
+    });
+    multi.init();
+    writeFileSync(historyPath, `${JSON.stringify({ at: "2026-12-06T08:10:00.000Z", role: "butler", text: "管家台图标化的验收清单也在审批里", origin: "event", channel: "wake", cause: "evt_m1" })}\n`);
+    const mrows = multi.history();
+    expect(mrows[0]!.req).toBeUndefined();
   });
 
   test("chat 带 quote:引用前缀进 prompt(管家看到),history you 回合留净话", async () => {

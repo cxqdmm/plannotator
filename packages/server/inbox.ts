@@ -5049,9 +5049,19 @@ data: {}\n\n`)) : () => {};
       return all;
     },
     // 事件唤醒（§8.1）：only speaks when the owner already has a butler session; otherwise the
-    // digest waits for the next chat (Butler.wake)。需求事件不再走这条路径——组是它们的
-    // 消费路径（owner 2026-12-05 spec 管家事件管理）。
-    onWake: (digest, events) => void butlerRef?.wake(digest, events),
+    // digest waits for the next chat (Butler.wake)。非需求事件才走这条路径——需求事件走组
+    // 消费（owner 2026-12-05 spec 管家事件管理）。事件映射带 req/reqTitle（消息卡片 spec
+    // 的需求签:owner 2026-12-06「管家消息不知道是哪个需求的」）。
+    onWake: (digest, events) =>
+      void butlerRef?.wake(
+        digest,
+        events.map((event) => {
+          const req = (event as { subject?: { requirement?: string } }).subject?.requirement;
+          if (!req) return event;
+          const title = requirements.store.get(req)?.requirement.title;
+          return { ...event, req, ...(title ? { reqTitle: title } : {}) };
+        }),
+      ),
     // 事件组路由：需求归属的事件进组收件箱（批处理消费）；快照随台账路由带给实况页
     // （带需求标题，实况页事件模块直接可读）。
     onGroupEvent: (event) => butlerGroups.ingest(event),
@@ -5225,7 +5235,17 @@ data: {}\n\n`)) : () => {};
   // An approval marked approved before a crash is run once its executor exists.
   void approvals.resume();
 
-  const butler = new Butler({ digests: () => butlerEvents.takeDigest(), cardsDir: join(dataDir, "requirements", "cards") });
+  const butler = new Butler({
+    digests: () => butlerEvents.takeDigest(),
+    cardsDir: join(dataDir, "requirements", "cards"),
+    // 需求签回填（owner 2026-12-06「管家消息不知道是哪个需求的」）:旧卡正文唯一提到
+    // 某需求标题 → history 读回时标上归属。
+    requirementTitles: () =>
+      [
+        ...requirements.store.list(false).requirements,
+        ...requirements.store.list(true).requirements,
+      ].map((r) => ({ id: r.id, title: r.title })),
+  });
   butlerRef = butler;
   butler.init();
   butlerEvents.start();

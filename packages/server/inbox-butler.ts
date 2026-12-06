@@ -132,6 +132,10 @@ interface ButlerTurn {
   channel?: "wake" | "group" | "review";
   /** 触发这条开口的事件 id / 需求 id（卡片追踪因果用）。 */
   cause?: string;
+  /** 需求归属（消息卡片 spec 的需求签）：这条开口为哪个需求而发。 */
+  req?: string;
+  /** 需求标题快照（写时定格,卡片直接显示,不回查）。 */
+  reqTitle?: string;
 }
 
 /** 主人发来的一个附件（base64，wire 上与工坊上传同款）。 */
@@ -215,6 +219,8 @@ export class Butler {
   private readonly dir = butlerDir();
   private readonly historyPath = join(this.dir, "history.jsonl");
   private readonly statePath = join(this.dir, "state.json");
+  /** 需求标题清单（消息卡片 spec 的需求签回填数据源;inbox.ts 传工坊台账的 id+title）。 */
+  private requirementTitles: (() => { id: string; title: string }[]) | null = null;
   /** 测试注入：bootstrap 用的 CLI 路径（默认 PATH 上的 opencode）。 */
   private readonly bootstrapBin: string;
   /** bootstrap 回合用的模型（主人的 opencode.json 默认模型）；测试可注入。 */
@@ -243,12 +249,13 @@ export class Butler {
   /** 卡片文件目录（草稿区）：AGENTS.md 页脚给管家写文件的绝对路径。 */
   private readonly cardsDir: string | null;
 
-  constructor(options: { bootstrapBin?: string; model?: string; digests?: () => string; provider?: ButlerBrainProvider | null; cardsDir?: string | null } = {}) {
+  constructor(options: { bootstrapBin?: string; model?: string; digests?: () => string; provider?: ButlerBrainProvider | null; cardsDir?: string | null; requirementTitles?: () => { id: string; title: string }[] } = {}) {
     this.model = options.model ?? readOpencodeDefaultModel();
     this.bootstrapBin = options.bootstrapBin ?? (Bun.which("opencode") ?? "opencode");
     this.digests = options.digests ?? null;
     this.cardsDir = options.cardsDir ?? null;
     this.provider = options.provider ?? null;
+    this.requirementTitles = options.requirementTitles ?? null;
   }
 
   /** 初始化（守护进程启动时调用）：管家文件夹就绪。 */
@@ -256,14 +263,31 @@ export class Butler {
     ensureButlerDir(this.cardsDir ?? undefined);
   }
 
-  /** 历史（窗口管家界面的初始渲染，最旧在前）。 */
+  /** 历史（窗口管家界面的初始渲染，最旧在前）。旧卡（落账时还没有 req 字段）读回时
+   *  按「正文包含需求标题」唯一命中回填归属（owner 2026-12-06「管家消息不知道是
+   *  哪个需求的」）——正文提到谁就归谁;零命中或多命中宁缺毋滥。 */
   history(): ButlerTurn[] {
     if (!existsSync(this.historyPath)) return [];
     try {
-      return readFileSync(this.historyPath, "utf8")
+      const rows = readFileSync(this.historyPath, "utf8")
         .split("\n")
         .filter((line) => line.trim())
         .map((line) => JSON.parse(line) as ButlerTurn);
+      // 需求签回填（owner 2026-12-06「管家消息不知道是哪个需求的」）:落账时还没有 req
+      // 字段的旧卡,正文唯一提到某需求标题（≥4 字,防超短误命中）→ 标上归属;零命中或
+      // 多命中宁缺毋滥。纯读回填,不落盘——落盘的新卡自带 req。
+      const titles = this.requirementTitles?.() ?? [];
+      if (titles.length > 0) {
+        for (const row of rows) {
+          if (row.req || row.role !== "butler") continue;
+          const hits = titles.filter((entry) => entry.title.length >= 4 && row.text.includes(entry.title));
+          if (hits.length === 1) {
+            row.req = hits[0]!.id;
+            row.reqTitle = hits[0]!.title;
+          }
+        }
+      }
+      return rows;
     } catch {
       return [];
     }
@@ -464,7 +488,8 @@ export class Butler {
    * （比如提议开执行会话）就该由管家接着做。现场 2026-11-27：批准建卡后没有任何后续，
    * 因为重启后 brainSession 为空，唤醒被静静压后了。
    */
-  async wake(digest: string, events: readonly { kind: string; id?: string }[] = []): Promise<void> {
+  /** events 可带 req/reqTitle（调用方从事件 subject 映射,消息卡片 spec 的需求签数据源）。 */
+  async wake(digest: string, events: readonly { kind: string; id?: string; req?: string; reqTitle?: string }[] = []): Promise<void> {
     const text = digest.trim();
     if (!text) return;
     const trace = butlerTraceOf(this.dir);
@@ -488,7 +513,17 @@ export class Butler {
     this.running += 1;
     try {
       const reply = await this.askButlerStream(full, () => {}, [], false, cause);
-      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "event", channel: "wake", cause: events[0]?.id ?? cause });
+      const reqEvent = events.find((event) => event.req);
+      this.appendHistory({
+        at: new Date().toISOString(),
+        role: "butler",
+        text: reply,
+        origin: "event",
+        channel: "wake",
+        cause: events[0]?.id ?? cause,
+        // 需求归属（owner 2026-12-06「管家消息不知道是哪个需求的」）:首个带需求的事件映射而来
+        ...(reqEvent?.req ? { req: reqEvent.req, ...(reqEvent.reqTitle ? { reqTitle: reqEvent.reqTitle } : {}) } : {}),
+      });
       // detail 带全量注入文本（动态注入 spec）：现场「管家没做」可回查当时给了什么指令。
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "spoken", detail: full.slice(0, 400), ...(pendingText ? { note: "随本次唤醒补上了此前延迟的动态" } : {}) });
     } catch (error) {
@@ -530,7 +565,16 @@ export class Butler {
     this.running += 1;
     try {
       const reply = await this.askButlerStream(text, () => {}, [], false, input.events[0]?.id);
-      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "event", channel: "group", cause: input.events[0]?.id ?? input.req });
+      this.appendHistory({
+        at: new Date().toISOString(),
+        role: "butler",
+        text: reply,
+        origin: "event",
+        channel: "group",
+        cause: input.events[0]?.id ?? input.req,
+        req: input.req,
+        reqTitle: input.title,
+      });
       trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 300) });
       return true;
     } catch (error) {
