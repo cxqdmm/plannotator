@@ -39,6 +39,17 @@ describe("review packet 组装（纯函数）", () => {
     expect(packet.sessions).toBe(0);
     expect(packet.idleMinutes).toBeNull();
     expect(packet.lastReview).toBeNull();
+    expect(packet.converged).toBe(false); // 缺省不报收敛
+  });
+
+  test("提示臂（owner 2026-12-06 第二程去自动化「管家推」）：converged 进包进行，扳阶段留给管家判断", () => {
+    const packet = reviewPacketOf({ ...base, converged: true });
+    expect(packet.converged).toBe(true);
+    const line = reviewPacketLine(packet);
+    expect(line).toContain("已收敛·未标完成");
+    expect(line).toContain("set-stage done");
+    // 未收敛的单子行里不出这段（降噪）。
+    expect(reviewPacketLine(reviewPacketOf({ ...base }))).not.toContain("已收敛");
   });
 });
 

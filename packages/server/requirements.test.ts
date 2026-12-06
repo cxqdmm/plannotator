@@ -204,7 +204,7 @@ describe("the requirements routes", () => {
     expect((read.data.requirement as { stage: string }).stage).toBe("design");
   });
 
-  test("stage moves only through the progress op / PATCH: a delivered design doc does NOT auto-move it", async () => {
+  test("stage moves only through the workshop's PATCH (主人的手): a delivered design doc does NOT auto-move it", async () => {
     const made = await createOne();
     await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: "docs/plan.md", by: null });
     const afterDeliver = await call("GET", `/api/requirements/${made.id}`);
@@ -237,31 +237,34 @@ describe("the requirements routes", () => {
     expect(detail.events.filter((event) => event.field === "审阅裁决")).toHaveLength(2);
   });
 
-  test("变更登记重开一轮连归档一起解开（独角兽案：收敛归档抢跑后,同簇退回变更晚几秒落下）", async () => {
+  test("变更登记解档连 R 照记,阶段不再机械回 dev（第二程去自动化：复工由管家判断）", async () => {
     const made = await createOne();
     await call("PATCH", `/api/requirements/${made.id}`, { stage: "done" });
     await call("PATCH", `/api/requirements/${made.id}`, { archived: true });
     let detail = (await call("GET", `/api/requirements/${made.id}`)).data as { requirement: { archived_at: string | null } };
     expect(detail.requirement.archived_at).not.toBeNull();
-    // 收敛抢跑归档后,退回变更才到——重开一轮必须解档,不留「归档卡 + dev + 未决变更」僵尸态。
+    // 收敛抢跑归档后,退回变更才到——簿记照做：解档 + R 未决,但阶段原地（owner 2026-12-06
+    // 「所有的阶段推进不要用自动化流程来做」——回 dev 由管家 set-stage 按判断推）。
     routes().store.change(made.id, { source: "verdict", what: "退回返工：主视觉换宣纸底色" });
     detail = (await call("GET", `/api/requirements/${made.id}`)).data as typeof detail & {
       requirement: { archived_at: string | null; stage: string; changes: { no: number; open: boolean }[] };
       events: { kind: string; field?: string; from?: string; to?: string }[];
     };
     expect(detail.requirement.archived_at).toBeNull();
-    expect(detail.requirement.stage).toBe("dev");
+    expect(detail.requirement.stage).toBe("done"); // 不再机械回 dev
     expect(detail.requirement.changes.every((change) => change.open)).toBe(true);
     expect(detail.events.some((event) => event.kind === "field" && event.field === "archived" && event.to === "")).toBe(true);
+    // 变更登记本身零阶段事件（前面的 PATCH done 是主人的手，不算）。
+    expect(detail.events.filter((event) => event.kind === "stage")).toHaveLength(1);
   });
 
-  test("progress 的 stage/say 事件带 thread（会话归属），手动 PATCH 不带", async () => {
+  test("stage 事件的 thread 归属：store.patch 带 thread 落归属（管家 set-stage 路径），手动 PATCH 不带", async () => {
     const made = await createOne();
     // 手动 PATCH：阶段事件无归属。
     await call("PATCH", `/api/requirements/${made.id}`, { stage: "design-review" });
     const first = (await call("GET", `/api/requirements/${made.id}`)).data.events as { kind: string; thread?: string }[];
     expect(first.find((e) => e.kind === "stage")?.thread).toBeUndefined();
-    // progress 路径（store 直调，同 MCP op 形状）：stage 事件带调用会话。
+    // 带 thread 的 store.patch（管家的阶段路径）：stage 事件带调用会话。
     routes().store.patch(made.id, { stage: "dev" }, { thread: "msg_smoke-thread" });
     routes().store.say(made.id, "一段进展", "Claude Code", "msg_smoke-thread");
     const events = (await call("GET", `/api/requirements/${made.id}`)).data.events as { kind: string; thread?: string }[];
@@ -435,7 +438,7 @@ test("card lock: request-review-style patch locks, an annotated verdict unlocks"
 
 // ── 需求变更与收敛（owner 2026-12-05 spec：螺旋生命周期,管家只记账不干活）──
 describe("需求变更与收敛", () => {
-  test("change 登记 R 号自增、重开一轮(阶段回 dev+解锁)、卡片文件带变更记录段", async () => {
+  test("change 登记 R 号自增、解锁卡片（阶段不回卷,第二程去自动化）、卡片文件带变更记录段", async () => {
     const made = await createOne("桌宠");
     await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: "C:/tmp/a.md", title: "设计" });
     await call("PATCH", `/api/requirements/${made.id}`, { stage: "done", cardLocked: true });
@@ -443,8 +446,8 @@ describe("需求变更与收敛", () => {
     expect(changed.status).toBe(200);
     expect(changed.data.change).toMatchObject({ no: 1, open: true });
     const record = routes().store.get(made.id)!.requirement as { stage: string; cardLocked?: boolean | null; changes?: { no: number; open?: boolean }[] };
-    expect(record.stage).toBe("dev");
-    expect(record.cardLocked ?? false).toBe(false);
+    expect(record.stage).toBe("done"); // 阶段不随变更机械回 dev（复工由管家 set-stage 判断）
+    expect(record.cardLocked ?? false).toBe(false); // 解锁保留（批准锁的是上一轮的收敛）
     expect(record.changes).toHaveLength(1);
     const card = readFileSync(join(dataDir, "requirements", "cards", `${made.id}.md`), "utf8");
     expect(card).toContain("## 变更记录");

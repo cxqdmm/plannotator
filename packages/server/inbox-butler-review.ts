@@ -42,6 +42,9 @@ export interface ReviewPacketInput {
   balls: string[];
   /** 变更轮（owner 2026-12-05 spec 需求变更与收敛）：open>0 = 有未决变更,球在会话。 */
   changes?: { total: number; open: number } | null;
+  /** 已收敛未完成（owner 2026-12-06 第二程 阶段去自动化,提示臂）：收敛判定通过
+   *  （最新交付批准 + 无未决变更）而 stage 还没到 done——球在管家,判断后 set-stage done。 */
+  converged?: boolean;
   lastReview: ReviewDecision | null;
 }
 
@@ -60,6 +63,7 @@ export interface ReviewPacket {
   approvalTitles: string[];
   balls: string[];
   changes: { total: number; open: number } | null;
+  converged: boolean;
   lastReview: ReviewDecision | null;
 }
 
@@ -83,6 +87,7 @@ export function reviewPacketOf(input: ReviewPacketInput): ReviewPacket {
     approvalTitles: input.pendingApprovals.map((approval) => approval.title),
     balls: [...input.balls],
     changes: input.changes ? { ...input.changes } : null,
+    converged: input.converged === true,
     lastReview: input.lastReview ? { ...input.lastReview } : null,
   };
 }
@@ -108,6 +113,9 @@ export function reviewPacketLine(packet: ReviewPacket): string {
     packet.pendingApprovals > 0 ? `待批${packet.pendingApprovals}（${packet.approvalTitles[0] ?? ""}）` : "",
     packet.balls.length > 0 ? `球在主人:${packet.balls[0]}` : "",
     packet.changes && packet.changes.total > 0 ? `变更R${packet.changes.total}${packet.changes.open > 0 ? `·未决${packet.changes.open}` : "已消化"}` : "",
+    // 提示臂（owner 2026-12-06 第二程 去自动化裁定）：收敛不再自动扳阶段——管家按
+    // 事实判断后自己 set-stage done（台账带依据）。
+    packet.converged ? "已收敛·未标完成(球在我的:set-stage done)" : "",
   ].filter(Boolean);
   const last = packet.lastReview
     ? ` ｜ 上次回顾:${REVIEW_DECISION[packet.lastReview.decision] ?? packet.lastReview.decision}${packet.lastReview.why ? `——${packet.lastReview.why}` : ""}${packet.lastReview.checkpoint ? `（复核点:${packet.lastReview.checkpoint}）` : ""}`

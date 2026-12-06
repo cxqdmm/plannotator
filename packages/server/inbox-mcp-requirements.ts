@@ -1,10 +1,10 @@
 /**
  * The workshop (需求) panel's `requirement` tool: the one-line calls an agent working a
  * requirement uses to keep it current — see what it is (get/mine), attach what it just
- * finished (deliver), and record progress with the agent's own judgment of the stage
- * (progress — one call replaces the old say + stage pair, so a natural "report when a
- * stretch is done" also keeps the stage honest). Stages otherwise move only by the
- * person's hand (the workshop's PATCH); a review verdict is recorded (已批准/已退回)
+ * finished (deliver), and record a line of progress (progress). Stages move only by the
+ * butler's judgment (its set-stage action) or the person's hand (the workshop's PATCH)
+ * — owner 2026-12-06 第二程 阶段编排全量去自动化: no mechanical stage pushes, and the
+ * agent's progress no longer carries one. A review verdict is recorded (已批准/已退回)
  * but never moves one.
  *
  * The agent never creates a requirement and never ties one to a thread: 立项与会话挂靠
@@ -21,7 +21,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { DELIVERABLE_KINDS, DELIVERABLE_KIND_LABELS, REQUIREMENT_STAGES, isRequirementStage, requirementStageLabel, type DeliverableKind, type Requirement, type RequirementStage } from "@plannotator/core/requirements-types";
+import { DELIVERABLE_KINDS, DELIVERABLE_KIND_LABELS, requirementStageLabel, type DeliverableKind, type Requirement } from "@plannotator/core/requirements-types";
 import type { RequirementStore } from "./requirements";
 import { guarded, okComplete } from "./inbox-mcp-result";
 
@@ -30,7 +30,7 @@ export type InboxRequirementOp = (typeof INBOX_REQUIREMENT_OPS)[number];
 
 /** For raw MCP clients; the agent tool words its action line itself (INBOX_AGENT_ACTION_LEADS.requirement). */
 export const REQUIREMENT_DESCRIPTION =
-  'Work the person\'s requirements (the workshop board). Requirements are created and tied to threads by the person in the workshop — never by you. A feature the person asks for in a requirement\'s session stacks onto THAT requirement: deliver there, never ask for a new one. op: mine (the requirements of a thread you are in: thread_id; without one, every active requirement), get (one requirement: requirement — its stage, deliverables and their review verdicts), deliver (attach what you just finished to the requirement you are working — the one tied to this thread; mine with your thread_id lists it: kind one of design-doc, test-report, checklist, link, file, and ref — a path, URL or PR; a link ref is a full http(s) URL; a design-doc ref is the document itself, a .md/.markdown/.txt/.html path or URL you saved, NEVER a session id like pn-…: the review opens the document, so anything else is refused. A design-doc is a DECISION artifact the person must confirm before you continue — a plan, a design with real alternatives, acceptance criteria. Reference material they only need to read (analyses, inventories, how-things-work notes) is NOT a design-doc: send it as a link or file, or just say it in the thread), progress (record a line of progress and your judgment of the stage: note and/or stage — a changed stage lands as a stage event, an unchanged one just the note; call it whenever a stretch of work is done). Stages: design, design-review, dev, qa, code-review, done. Workflow with the butler: the spec you write before coding is delivered as a design-doc (the butler relays it for review); when development is done, deliver a checklist — an acceptance list of checkable items the owner ticks through (not a test report). DELIVERY IS THE TOOL CALL, not words: saying 「已交付 SPEC.md」 in a thread message does NOT register a deliverable — the owner review and approval pipeline only sees what you deliver here, so always call deliver for anything awaiting the owner decision. Questions and blockers go to the butler in the thread; it answers what the card answers and escalates the rest. They move by progress here or by the person in the workshop — a review verdict (已批准/已退回) is recorded but never moves one.';
+  'Work the person\'s requirements (the workshop board). Requirements are created and tied to threads by the person in the workshop — never by you. A feature the person asks for in a requirement\'s session stacks onto THAT requirement: deliver there, never ask for a new one. op: mine (the requirements of a thread you are in: thread_id; without one, every active requirement), get (one requirement: requirement — its stage, deliverables and their review verdicts), deliver (attach what you just finished to the requirement you are working — the one tied to this thread; mine with your thread_id lists it: kind one of design-doc, test-report, checklist, link, file, and ref — a path, URL or PR; a link ref is a full http(s) URL; a design-doc ref is the document itself, a .md/.markdown/.txt/.html path or URL you saved, NEVER a session id like pn-…: the review opens the document, so anything else is refused. A design-doc is a DECISION artifact the person must confirm before you continue — a plan, a design with real alternatives, acceptance criteria. Reference material they only need to read (analyses, inventories, how-things-work notes) is NOT a design-doc: send it as a link or file, or just say it in the thread), progress (record a line of progress: note — call it whenever a stretch of work is done; stages are NOT set here). Stages: design, design-review, dev, qa, code-review, done. Workflow with the butler: the spec you write before coding is delivered as a design-doc (the butler relays it for review); when development is done, deliver a checklist — an acceptance list of checkable items the owner ticks through (not a test report). DELIVERY IS THE TOOL CALL, not words: saying 「已交付 SPEC.md」 in a thread message does NOT register a deliverable — the owner review and approval pipeline only sees what you deliver here, so always call deliver for anything awaiting the owner decision. Questions and blockers go to the butler in the thread; it answers what the card answers and escalates the rest. They move only by the butler (its set-stage action) or by the person in the workshop — never by you; a review verdict (已批准/已退回) is recorded but never moves one.';
 
 
 /** One requirement as one line of text: every fact an agent acts on. */
@@ -103,17 +103,10 @@ async function runRequirementCall(context: { requirements?: RequirementStore }, 
     const stopped = archivedGuard();
     if (stopped) return stopped;
     const note = typeof input.note === "string" ? input.note.trim() : "";
-    const to = typeof input.stage === "string" ? (input.stage as RequirementStage) : null;
-    if (!note && to === null) return { text: "progress: a note and/or the stage you judge the work is at — one of them." };
-    if (to !== null && !isRequirementStage(to)) return { text: `stage: one of ${REQUIREMENT_STAGES.map((stage) => stage.label).join(", ")}.` };
+    if (!note) return { text: "progress: a note — one line of what moved. Stages are not set here (stage moves by the butler's judgment or the person's hand)." };
     const thread = resolveThread();
-    const from = found.requirement.stage;
-    const moving: RequirementStage | null = to !== null && to !== from ? to : null;
-    const moved = moving !== null ? store.patch(requirementId, { stage: moving }, { thread }) : null;
-    if (moving !== null) store.say(requirementId, `阶段：${requirementStageLabel(from)} → ${requirementStageLabel(moving)}`, "阶段", thread);
-    if (note) store.say(requirementId, note, authorOf(input), thread);
-    const stageLine = moving !== null ? `Stage: ${requirementStageLabel(from)} → ${requirementStageLabel(moving)}.` : `Stage unchanged (${requirementStageLabel(from)}).`;
-    return { text: `${note ? "Noted. " : ""}${stageLine} ${requirementLineText(moved ?? found.requirement)}` };
+    store.say(requirementId, note, authorOf(input), thread);
+    return { text: `Noted. Stage unchanged (${requirementStageLabel(found.requirement.stage)}). ${requirementLineText(found.requirement)}` };
   }
   return { text: `op: one of ${INBOX_REQUIREMENT_OPS.join(", ")}.` };
 }
@@ -133,7 +126,7 @@ export function registerInboxRequirementTool(server: McpServer, context: { requi
           ref: z.string().optional().describe("deliver: what it points at — a session id, owner/repo#123, a URL or a path."),
           title: z.string().optional().describe("deliver: the deliverable's name."),
           note: z.string().optional().describe("progress: one line of progress."),
-          stage: z.string().optional().describe("progress: the stage you judge the work is at (design, design-review, dev, qa, code-review, done); a changed one lands as a stage event."),
+          stage: z.string().optional().describe("progress: ignored. Stages move only by the butler (its set-stage action) or by the person in the workshop — never by you; progress records the note only."),
           agent_name: z.string().optional().describe("How the person sees you, e.g. \"Claude Code\"."),
           agent_host: z.string().optional().describe("Your agent host, e.g. claude-code, codex, cursor."),
           agent_session: z.string().optional().describe("Your session id; the `plannotator inbox mcp` shim fills it."),

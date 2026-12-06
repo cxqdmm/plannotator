@@ -5212,19 +5212,14 @@ data: {}\n\n`)) : () => {};
     listProjects: () => store.listProjects().map((project) => ({ id: project.id, name: project.name, root: project.root })),
   });
   butlerActionsRef = butlerActions;
-  // 收敛看护（owner 2026-12-05 spec 管家需求变更与收敛；同日独角兽案拍板改向）：
-  // 退回自动记 R 照旧;收敛的机械终点从「自动归档」改为「标记完成」——归档权收回
-  // 主人（工坊私权）,管家彻底不碰归档。标记完成走 set-stage 动作通道,天然落行为轨迹
-  // （owner 同日「所有管家动作要在最近50条记录里体现,包括修改需求状态」）。
+  // 收敛看护（owner 2026-12-05 spec 管家需求变更与收敛）：退回自动记 R 照旧。
+  // 收敛自动「标记完成」已拆（owner 2026-12-06 第二程 阶段编排全量去自动化）——
+  // done 由管家按判断走 set-stage 动作通道推，或主人在工坊亲手改；机器不再借道。
   const butlerConvergence =
     requirementsSwitchOn()
       ? createButlerConvergence({
           watch: requirements.watch as never,
           store: requirements.store,
-          markDone: async (req) => {
-            const outcome = await butlerActionsRef?.execute("set-stage", { requirement: req, stage: "done", idempotency_key: `converge:${req}` } as never, { approved: true });
-            return outcome?.ok ?? false;
-          },
         })
       : null;
   // An approval marked approved before a crash is run once its executor exists.

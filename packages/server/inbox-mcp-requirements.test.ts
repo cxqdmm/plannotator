@@ -91,11 +91,13 @@ describe("the requirement tool without create and link", () => {
     expect(text(mine)).toContain(made.id);
     const delivered = await call({ op: "deliver", requirement: made.id, kind: "design-doc", ref: "docs/plan.md", title: "改版设计" });
     expect(text(delivered)).toContain("改版设计");
+    // 去自动化（owner 2026-12-06 第二程）：stage 不再由 agent 推——带 stage 也只记 note。
     const progressed = await call({ op: "progress", requirement: made.id, note: "设计说明已交付，等审阅。", stage: "design-review" });
-    expect(text(progressed)).toContain("需求设计 → 设计评审");
+    expect(text(progressed)).toContain("Stage unchanged");
     const got = await call({ op: "get", requirement: made.id });
     expect(text(got)).toContain("改版设计");
     expect(text(got)).toContain("提案");
+    expect(text(got)).toContain("需求设计"); // 阶段原地未动
   });
 
   test("the served tool description says the person creates, and lists only the kept ops", async () => {
@@ -105,6 +107,8 @@ describe("the requirement tool without create and link", () => {
     const list = await client.listTools();
     const requirement = list.tools.find((tool) => tool.name === "requirement")!;
     expect(requirement.description).toContain("never by you");
+    // 去自动化（owner 2026-12-06 第二程）：工具描述明说阶段只走管家 set-stage 或主人的手。
+    expect(requirement.description).toContain("its set-stage action");
     expect(requirement.description).not.toContain("create (");
     expect(requirement.description).not.toContain("link (tie");
     const schema = requirement.inputSchema as { properties?: Record<string, { description?: string; anyOf?: { enum?: string[] }[] }> };
@@ -143,9 +147,9 @@ describe("the requirement tool without create and link", () => {
     const project = server.store.ensureProject({ name: "web", root: join(root, "web") });
     const thread = server.store.startPersonThread({ project_id: project.id, body: "开工。", to: { host: "claude-code", session: "ses_r" }, idempotency_key: "k-req-own" }).message;
     const made = await personCreate("登录页改版");
-    await call({ op: "progress", requirement: made.id, note: "开工了。", stage: "dev" });
+    await call({ op: "progress", requirement: made.id, note: "开工了。" });
     const detail = (await (await person("GET", `/api/requirements/${encodeURIComponent(made.id)}`)).json()) as { events: { kind: string; thread?: string | null }[] };
-    const attributed = detail.events.filter((e) => e.kind === "stage" || (e.kind === "say" && e.thread !== undefined));
+    const attributed = detail.events.filter((e) => e.kind === "say" && e.thread !== undefined);
     expect(attributed.length).toBeGreaterThan(0);
     for (const e of attributed) expect(e.thread).toBe(thread.id);
     expect(attributed.some((e) => e.thread === "ses_r")).toBe(false);

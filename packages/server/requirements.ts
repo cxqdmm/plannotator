@@ -590,8 +590,9 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       save([id]);
     },
     /** 变更登记（owner 2026-12-05 spec 管家需求变更与收敛）：管家只记账——R 号自增、
-     *  重开一轮（阶段超 dev 则机械回 dev、解锁卡片：批准锁的是上一轮的收敛不是永久）。
-     *  未决(open)起算，下一件交付落地消化。 */
+     *  解锁卡片（批准锁的是上一轮的收敛不是永久）。未决(open)起算，下一件交付消化。
+     *  阶段不再动（owner 2026-12-06 第二程 阶段编排全量去自动化：重开回 dev 由管家
+     *  set-stage 按判断推，机器只报事实）。 */
     change(id: string, input: { source: "owner" | "verdict" | "agent"; what: string; sections?: string; basis?: string }) {
       const record = at(id);
       if (typeof input.what !== "string" || !input.what.trim()) throw new RequirementStoreError("validation_error", "what: a non-empty line.", "what");
@@ -608,13 +609,9 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         open: true,
       };
       record.changes = [...(record.changes ?? []), entry];
-      // 重开一轮：阶段在 dev 之后的机械回 dev（design 期变更就是改草稿,不动阶段）。
-      const rewind = record.stage !== "design" && record.stage !== "design-review" && record.stage !== "dev";
-      if (rewind) {
-        recordEvent(id, "stage", { from: record.stage, to: "dev" });
-        record.stage = "dev";
-      }
-      // 螺旋回卷要连归档一起解开（owner 2026-12-05 独角兽案）：收敛归档抢在裁决簇中间
+      // 阶段不随变更机械回 dev（owner 2026-12-06 第二程 阶段编排全量去自动化）：
+      // 重开一轮的复工是管家的判断（set-stage），机器只记账、解锁、解档。
+      // 螺旋簿记要连归档一起解开（owner 2026-12-05 独角兽案）：收敛归档抢在裁决簇中间
       // 触发后,同簇的退回变更晚几秒落下——重开一轮若不解档,就留下「归档卡 + dev +
       // 未决变更」的僵尸态。变更登记 = 需求活着。
       if (record.archived_at != null) {
