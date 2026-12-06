@@ -760,6 +760,18 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
   const TEXT_SUFFIXES = [".md", ".markdown", ".txt", ".csv", ".json", ".log", ".yaml", ".yml", ".toml"] as const;
   const IMAGE_SUFFIXES = [".png", ".jpg", ".jpeg", ".gif", ".webp"] as const;
   const ANNOTATABLE_SUFFIXES = [".md", ".markdown", ".txt", ".html", ".htm"] as const;
+  // 审阅工作台的读法（doc/审阅工作台-spec.md §大文件阈值定案）：卡片预览维持 200KB；
+  // `?full=1` 整篇读到 2MB；更长的走 `?from=` 分段（段长 512K 字符，行边界对齐至多再
+  // 向前 64K）。分段读的总闸 24MB——更大的文件也只服务前 24MB，truncated 标志说明。
+  const CARD_TEXT_LIMIT = 200 * 1024;
+  const WORKBENCH_TEXT_LIMIT = 2 * 1024 * 1024;
+  const WORKBENCH_SEGMENT = 512 * 1024;
+  const WORKBENCH_SEGMENT_PAD = 64 * 1024;
+  const WORKBENCH_READ_CEILING = 24 * 1024 * 1024;
+  const FILES_LIST_LIMIT = 300;
+  const FILES_LIST_DEPTH = 3;
+  /** 同一文件判定（win 大小写/斜杠不敏感，同 aliveAnnotateOf 的规矩）。 */
+  const sameFile = (a: string, b: string): boolean => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
   const deliverableAt = (id: string, deliverableId: string): { record: Requirement; deliverable: Deliverable } | { error: Response } => {    try {
       const record = at(id);
       const deliverable = record.deliverables.find((entry) => entry.id === deliverableId);
@@ -769,43 +781,167 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       return { error: json({ error: "No such requirement.", code: "not_found" }, 404) };
     }
   };
-  const deliverableContent = async (id: string, deliverableId: string): Promise<Response> => {
+  const deliverableContent = async (id: string, deliverableId: string, params: URLSearchParams): Promise<Response> => {
     const found = deliverableAt(id, deliverableId);
     if ("error" in found) return found.error;
     // A Plannotator session id is not a file: say so in the person's words, never as a read failure.
     if (/^pn-/.test(found.deliverable.ref)) return json({ session: found.deliverable.ref });
-    const lower = found.deliverable.ref.toLowerCase();
     // An agent delivers from its working folder, so its paths can be relative: they resolve against the project
     // root of the requirement's session (projectRootOf, wired by inbox.ts), the absolute ref first.
     const candidates = /^https?:/.test(found.deliverable.ref) || found.deliverable.ref.startsWith("/")
       ? [found.deliverable.ref]
       : [options.projectRootOf?.(id), undefined].filter((root): root is string => typeof root === "string" && root.trim().length > 0).map((root) => join(root, found.deliverable.ref));
     try {
-      let bytes = Bun.file(candidates[0] ?? found.deliverable.ref);
+      let refPath = candidates[0] ?? found.deliverable.ref;
+      let bytes = Bun.file(refPath);
       if (candidates.length > 1) {
-        // The first candidate that is there wins; a lone candidate's failure is the answer itself.
+        // The first candidate that is there wins (refPath follows it — the stat/suffix/?file=
+        // logic below reads the resolved path, never a name Bun guesses); a lone candidate's
+        // failure is the answer itself.
         for (const candidate of candidates) {
           bytes = Bun.file(candidate);
-          if (await bytes.exists()) break;
+          if (await bytes.exists()) {
+            refPath = candidate;
+            break;
+          }
         }
       }
+      let stat: { size: number; isDirectory: boolean } | null = null;
+      try {
+        const s = statSync(refPath);
+        stat = { size: s.size, isDirectory: s.isDirectory() };
+      } catch {
+        stat = null;
+      }
+      // 工作台多文件：ref 是目录时 `?file=` 点名目录内一个文件；包含校验（resolve 后必须
+      // 落在目录内，`..` 段直接拒），逃逸 403。ref 是文件时 `?file=` 无意义，忽略。
+      let targetPath = refPath;
+      const named = params.get("file");
+      if (named) {
+        if (!stat?.isDirectory) return json({ error: "这份交付物不是文件夹，没有可点名的子文件。", code: "not_a_folder" }, 400);
+        if (named.split(/[\\/]/).includes("..")) return json({ error: "子路径越出了交付物文件夹。", code: "path_escape" }, 403);
+        const root = refPath;
+        const inner = join(root, named);
+        const innerNorm = inner.replaceAll("\\", "/").toLowerCase();
+        const rootNorm = root.replaceAll("\\", "/").toLowerCase();
+        if (innerNorm !== rootNorm && !innerNorm.startsWith(`${rootNorm}/`)) return json({ error: "子路径越出了交付物文件夹。", code: "path_escape" }, 403);
+        targetPath = inner;
+        bytes = Bun.file(inner);
+        if (!(await bytes.exists())) return json({ error: "这个子文件在这台机器上读不到。", code: "unreadable" }, 404);
+        stat = { size: statSync(inner).size, isDirectory: false };
+      }
+      if (stat?.isDirectory) return json({ error: "这份交付物是文件夹，用 /files 列出里面的文件。", code: "is_directory" }, 400);
+      const lower = targetPath.toLowerCase();
+      const full = params.get("full") === "1";
+      const fromRaw = params.get("from");
+      const from = fromRaw !== null && /^\d+$/.test(fromRaw) ? Math.max(0, Number(fromRaw)) : null;
       if (lower.endsWith(".svg")) {
         // SVG 是文本 XML，却常被当作图用：预览按图返回（data:image/svg+xml），审批卡/评审都能直显。
-        const text = (await bytes.text()).slice(0, 200 * 1024);
-        return json({ image: `data:image/svg+xml;base64,${Buffer.from(text, "utf8").toString("base64")}` });
+        const fullText = await bytes.text();
+        const capped = full ? fullText.slice(0, WORKBENCH_TEXT_LIMIT) : fullText.slice(0, CARD_TEXT_LIMIT);
+        const truncated = capped.length < fullText.length;
+        return json({ image: `data:image/svg+xml;base64,${Buffer.from(capped, "utf8").toString("base64")}`, ...(truncated ? { truncated: true, total_chars: fullText.length } : {}) });
       }
       if (IMAGE_SUFFIXES.some((suffix) => lower.endsWith(suffix))) {
         const buffer = new Uint8Array(await bytes.arrayBuffer()).slice(0, 2 * 1024 * 1024);
-        return json({ image: `data:${bytes.type || "image/png"};base64,${Buffer.from(buffer).toString("base64")}` });
+        const truncated = buffer.byteLength === 2 * 1024 * 1024 && stat !== null && stat.size > buffer.byteLength;
+        return json({ image: `data:${bytes.type || "image/png"};base64,${Buffer.from(buffer).toString("base64")}`, ...(truncated ? { truncated: true, total_bytes: stat!.size } : {}) });
       }
       if (TEXT_SUFFIXES.some((suffix) => lower.endsWith(suffix)) || lower.endsWith(".html") || lower.endsWith(".htm") || !/\.[A-Za-z0-9]{1,8}$/.test(lower)) {
-        const text = (await bytes.text()).slice(0, 200 * 1024);
-        return json({ text, html: lower.endsWith(".html") || lower.endsWith(".htm"), annotatable: ANNOTATABLE_SUFFIXES.some((suffix) => lower.endsWith(suffix)) });
+        const isHtml = lower.endsWith(".html") || lower.endsWith(".htm");
+        const annotatable = ANNOTATABLE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+        const whole = await bytes.text();
+        const ceiling = Math.min(whole.length, WORKBENCH_READ_CEILING);
+        const cappedWhole = whole.slice(0, ceiling);
+        const cappedByCeiling = ceiling < whole.length;
+        // 分段读（工作台懒加载）：`?full=1&from=N` 从字符 N 起一段，行边界对齐（段尾最近
+        // 换行，至多向前 64K），next_from 是下一段起点；eof 说明读完了。
+        if (full && from !== null) {
+          if (from >= cappedWhole.length) return json({ text: "", next_from: from, eof: true, total_chars: cappedWhole.length, ...(cappedByCeiling ? { truncated: true } : {}), html: isHtml, annotatable });
+          const rawEnd = Math.min(cappedWhole.length, from + WORKBENCH_SEGMENT);
+          // 段尾对齐行边界：rawEnd 之后的第一个换行（至多向前 64K）；找不到就按 rawEnd 切。
+          const nl = cappedWhole.indexOf("\n", rawEnd);
+          const end = rawEnd < cappedWhole.length && nl !== -1 && nl <= rawEnd + WORKBENCH_SEGMENT_PAD ? nl + 1 : rawEnd;
+          return json({ text: cappedWhole.slice(from, end), next_from: end, eof: end >= cappedWhole.length, total_chars: cappedWhole.length, ...(cappedByCeiling ? { truncated: true } : {}), html: isHtml, annotatable });
+        }
+        const limit = full ? WORKBENCH_TEXT_LIMIT : CARD_TEXT_LIMIT;
+        const text = cappedWhole.slice(0, limit);
+        const truncated = text.length < cappedWhole.length || cappedByCeiling;
+        return json({ text, html: isHtml, annotatable, ...(full || truncated ? { total_chars: cappedWhole.length } : {}), ...(truncated ? { truncated: true } : {}) });
       }
       return json({ binary: true, annotatable: ANNOTATABLE_SUFFIXES.some((suffix) => lower.endsWith(suffix)) });
     } catch {
       return json({ error: "这个产物的文件在这台机器上读不到。", code: "unreadable" }, 404);
     }
+  };
+  /**
+   * 工作台多文件（doc/审阅工作台-spec.md）：ref 是文件给单条，是目录浅递归列文件
+   * （深度 ≤3、≤300 项、跳隐藏目录与 node_modules）。只列元数据不读内容；链接与
+   * pn- 会话引用按 /content 的口径给 {link}/{session}。
+   */
+  const deliverableFiles = async (id: string, deliverableId: string): Promise<Response> => {
+    const found = deliverableAt(id, deliverableId);
+    if ("error" in found) return found.error;
+    if (/^pn-/.test(found.deliverable.ref)) return json({ session: found.deliverable.ref });
+    if (/^https?:/.test(found.deliverable.ref)) return json({ link: found.deliverable.ref });
+    const target = fileTargetOf(id, found.deliverable.ref);
+    if (!target) return json({ error: "这个交付物解析不出可读的文件。", code: "unreadable" }, 404);
+    if (!("file" in target)) return json({ session: found.deliverable.ref });
+    if (!existsSync(target.file)) return json({ error: `文件不在磁盘上：${target.file}（会话的工作区可能已删除或移动）`, code: "doc_missing" }, 404);
+    let stat: { isDirectory: () => boolean };
+    try {
+      stat = statSync(target.file);
+    } catch {
+      return json({ error: "这个产物的文件在这台机器上读不到。", code: "unreadable" }, 404);
+    }
+    const entries: { path: string; name: string; size: number; dir: boolean }[] = [];
+    let overflow = false;
+    const push = (path: string, name: string, size: number, dir: boolean): void => {
+      if (entries.length >= FILES_LIST_LIMIT) {
+        overflow = true;
+        return;
+      }
+      entries.push({ path, name, size, dir });
+    };
+    const walk = (root: string, relative: string, depth: number): void => {
+      if (overflow || depth > FILES_LIST_DEPTH) return;
+      let names: string[];
+      try {
+        names = readdirSync(join(root, relative));
+      } catch {
+        return;
+      }
+      for (const name of names.sort()) {
+        if (overflow) return;
+        if (name.startsWith(".") || name === "node_modules") continue;
+        const childRelative = relative ? `${relative}/${name}` : name;
+        let info;
+        try {
+          info = statSync(join(root, childRelative));
+        } catch {
+          continue;
+        }
+        if (info.isDirectory()) {
+          // 目录只在还有深度预算时列出（孩子深度 ≤FILES_LIST_DEPTH）：可见的目录必有列得出的孩子。
+          if (depth < FILES_LIST_DEPTH) {
+            push(childRelative, name, 0, true);
+            walk(root, childRelative, depth + 1);
+          }
+        } else if (info.isFile()) {
+          push(childRelative, name, info.size, false);
+        }
+      }
+    };
+    const isDir = stat.isDirectory();
+    if (isDir) {
+      walk(target.file, "", 1);
+      entries.sort((a, b) => Number(b.dir) - Number(a.dir) || a.path.localeCompare(b.path));
+    } else {
+      const { size } = statSync(target.file);
+      push(basename(target.file), basename(target.file), size, false);
+    }
+    // root 说明 ref 本体是文件还是目录：目录型（哪怕只列出一个文件）走 ?file= 点名读。
+    return json({ root: isDir ? "dir" : "file", files: entries, ...(overflow ? { truncated: true } : {}) });
   };
   /** pn- 会话 id 的解析：注册表（sessions/*.json 的 reviewId）命中后，活的给 URL，
    *  死的给它的 target——那次会话打开的原始文档路径，可重新 annotate。 */
@@ -1058,7 +1194,13 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
       const contentMatch = /^deliverables\/([^/]+)\/content$/.exec(deeper);
       if (contentMatch && req.method === "GET") {
         if (req.headers.get("sec-fetch-site")?.trim().toLowerCase() !== "same-origin") return json({ error: "The preview answers only the Inbox window.", code: "window_only" }, 403);
-        return await deliverableContent(id, decodeURIComponent(contentMatch[1]!));
+        return await deliverableContent(id, decodeURIComponent(contentMatch[1]!), url.searchParams);
+      }
+      // 工作台多文件列表（same-origin 同 /content；只列元数据，不读内容）。
+      const filesMatch = /^deliverables\/([^/]+)\/files$/.exec(deeper);
+      if (filesMatch && req.method === "GET") {
+        if (req.headers.get("sec-fetch-site")?.trim().toLowerCase() !== "same-origin") return json({ error: "The preview answers only the Inbox window.", code: "window_only" }, 403);
+        return await deliverableFiles(id, decodeURIComponent(filesMatch[1]!));
       }
       const annotateMatch = /^deliverables\/([^/]+)\/annotate$/.exec(deeper);
       if (annotateMatch && req.method === "POST") {

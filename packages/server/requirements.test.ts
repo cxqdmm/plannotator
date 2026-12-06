@@ -26,10 +26,13 @@ afterEach(() => {
 
 const routes = () => (module ??= createBunRequirementRoutes({ dataDir }));
 
-async function call(method: string, path: string, body?: unknown): Promise<{ status: number; data: Record<string, unknown> }> {
-  const answer = await routes().route(new Request(`http://x${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }), new URL(`http://x${path}`));
+async function call(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; data: Record<string, unknown> }> {
+  const answer = await routes().route(new Request(`http://x${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers }), new URL(`http://x${path}`));
   return { status: answer!.status, data: (await answer!.json()) as Record<string, unknown> };
 }
+
+/** 工作台的读法只答自己的窗口（Sec-Fetch-Site 闸）：预览路由的测试都从这里走。 */
+const sameOrigin = { "sec-fetch-site": "same-origin" };
 
 async function createOne(title = "登录页改版"): Promise<{ id: string }> {
   const made = await call("POST", "/api/requirements", { title });
@@ -468,5 +471,100 @@ describe("需求变更与收敛", () => {
     await call("POST", `/api/requirements/${made.id}/change`, { source: "owner", what: "再来一版" });
     record = routes().store.get(made.id)!.requirement as typeof record;
     expect(convergedRequirement(record, routes().store.get(made.id)!.events)).toBe(false);
+  });
+
+  /** 交付一个指向磁盘上文件/文件夹的交付物，返回交付物 id。 */
+  async function deliverRef(madeId: string, ref: string): Promise<string> {
+    const made = await call("POST", `/api/requirements/${madeId}/deliverables`, { kind: "file", ref, title: "工作台材料" });
+    expect(made.status).toBe(201);
+    return (made.data.deliverable as { id: string }).id;
+  }
+
+  test("工作台 /files：单文件给一条，目录浅递归（隐藏目录与 node_modules 跳过、目录在前、深度限 3）", async () => {
+    const made = await createOne("工作台材料");
+    const docPath = join(dataDir, "docs", "figure-characters.md");
+    mkdirSync(join(dataDir, "docs"), { recursive: true });
+    writeFileSync(docPath, "# 人物\n");
+    const single = await deliverRef(made.id, docPath);
+    const one = await call("GET", `/api/requirements/${made.id}/deliverables/${single}/files`, undefined, sameOrigin);
+    expect(one.status).toBe(200);
+    expect(one.data.root).toBe("file");
+    expect(one.data.files).toEqual([{ path: "figure-characters.md", name: "figure-characters.md", size: expect.any(Number), dir: false }]);
+
+    const folder = join(dataDir, "docs", "svg-icons");
+    mkdirSync(join(folder, "references", "deeper", "bottommost", "floor4"), { recursive: true });
+    mkdirSync(join(folder, ".hidden", "inner"), { recursive: true });
+    mkdirSync(join(folder, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), "主文档\n");
+    writeFileSync(join(folder, "references", "figures.md"), "人物\n");
+    writeFileSync(join(folder, "references", "deeper", "three.md"), "第三层\n");
+    writeFileSync(join(folder, "references", "deeper", "bottommost", "floor4", "four.md"), "第四层越界\n");
+    writeFileSync(join(folder, ".hidden", "inner", "x.md"), "隐藏\n");
+    writeFileSync(join(folder, "node_modules", "pkg", "y.md"), "依赖\n");
+    const dirDlv = await deliverRef(made.id, folder);
+    const listed = await call("GET", `/api/requirements/${made.id}/deliverables/${dirDlv}/files`, undefined, sameOrigin);
+    expect(listed.status).toBe(200);
+    expect(listed.data.root).toBe("dir");
+    const files = listed.data.files as { path: string; dir: boolean }[];
+    // 深度 ≤3：bottommost（第 3 层空壳目录,孩子越界）与 floor4 的四层文件不出现；隐藏与 node_modules 不出现。
+    expect(files.map((f) => f.path)).toEqual(["references", "references/deeper", "references/deeper/three.md", "references/figures.md", "SKILL.md"]);
+    expect(files.find((f) => f.path === "references")?.dir).toBe(true);
+  });
+
+  test("工作台 /content?file= 只吃目录内子文件：点名可读，.. 与越界路径 403，非目录 400", async () => {
+    const made = await createOne("工作台材料");
+    const folder = join(dataDir, "docs", "kit");
+    mkdirSync(join(folder, "sub"), { recursive: true });
+    writeFileSync(join(folder, "readme.md"), "# 套件\n");
+    writeFileSync(join(folder, "sub", "inner.txt"), "内层\n");
+    writeFileSync(join(dataDir, "outside-secret.txt"), "机密\n");
+    const dlv = await deliverRef(made.id, folder);
+    const ok = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content?file=${encodeURIComponent("sub/inner.txt")}`, undefined, sameOrigin);
+    expect(ok.status).toBe(200);
+    expect(ok.data.text).toBe("内层\n");
+    const dotdot = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content?file=${encodeURIComponent("../outside-secret.txt")}`, undefined, sameOrigin);
+    expect(dotdot.status).toBe(403);
+    const sneak = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content?file=${encodeURIComponent("sub/../../outside-secret.txt")}`, undefined, sameOrigin);
+    expect(sneak.status).toBe(403);
+    const single = await deliverRef(made.id, join(folder, "readme.md"));
+    const notFolder = await call("GET", `/api/requirements/${made.id}/deliverables/${single}/content?file=readme.md`, undefined, sameOrigin);
+    expect(notFolder.status).toBe(400);
+    // 目录本体按 /content 读是明确的 400（用 /files 列），不是静默错误。
+    const dirSelf = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content`, undefined, sameOrigin);
+    expect(dirSelf.status).toBe(400);
+    expect(dirSelf.data.code).toBe("is_directory");
+  });
+
+  test("工作台分段读：full=1 解 200KB 卡片闸（带 total_chars），from= 段行边界对齐、eof 收口、截断带标志", async () => {
+    const made = await createOne("长文档");
+    const longPath = join(dataDir, "docs", "long.md");
+    mkdirSync(join(dataDir, "docs"), { recursive: true });
+    // ~720KB（跨两个 512KB 段）、行边界清楚（每行 60 字符）。
+    const line = `${"字".repeat(59)}\n`;
+    writeFileSync(longPath, `# 长\n${line.repeat(12 * 1024)}`);
+    const dlv = await deliverRef(made.id, longPath);
+    const card = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content`, undefined, sameOrigin);
+    expect((card.data.text as string).length).toBe(200 * 1024);
+    expect(card.data.truncated).toBe(true);
+    expect(typeof card.data.total_chars).toBe("number");
+
+    const full = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content?full=1`, undefined, sameOrigin);
+    expect(full.data.truncated).toBeUndefined();
+    const total = full.data.total_chars as number;
+    expect((full.data.text as string).length).toBe(total);
+
+    const seg = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content?full=1&from=0`, undefined, sameOrigin);
+    const text = seg.data.text as string;
+    expect(text.length).toBeGreaterThan(200 * 1024); // 越过了卡片闸
+    expect(text.length).toBeLessThanOrEqual(512 * 1024 + 64 * 1024); // 段长 + 行对齐余量
+    expect(text.endsWith("\n")).toBe(true); // 行边界对齐
+    expect(seg.data.eof).toBe(false);
+    const next = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content?full=1&from=${seg.data.next_from}`, undefined, sameOrigin);
+    expect((next.data.text as string).length).toBeGreaterThan(0);
+    expect(next.data.eof).toBe(true);
+    // 拼起来不重不漏。
+    expect(text + (next.data.text as string)).toBe(full.data.text as string);
+    const tail = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content?full=1&from=${total}`, undefined, sameOrigin);
+    expect(tail.data.eof).toBe(true);
   });
 });
