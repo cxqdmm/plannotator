@@ -133,7 +133,7 @@ interface Lane {
   kind: 'main' | 'req' | 'archive';
 }
 
-export function ButlerTrace({ open, rows, limit }: { open: boolean; rows: InboxButlerLedgerRow[]; limit?: number }) {
+export function ButlerTrace({ open, rows, limit, only }: { open: boolean; rows: InboxButlerLedgerRow[]; limit?: number; /** 只看管家道 + 这一个需求的道（owner 2026-12-05：轨迹已在每个需求里,别家的不再混入）;空 = 全局（旧实况用法）。 */ only?: string | null }) {
   const [entries, setEntries] = useState<InboxButlerTraceEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -147,7 +147,8 @@ export function ButlerTrace({ open, rows, limit }: { open: boolean; rows: InboxB
       void inboxApi
         .butlerTrace(limit)
         .then((answer) => {
-          setEntries((answer?.entries ?? []).slice().reverse());
+          const all = (answer?.entries ?? []).slice().reverse();
+          setEntries(only ? all.filter((entry) => !entry.refs?.requirement || entry.refs.requirement === only) : all);
           setError(null);
         })
         .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
@@ -155,7 +156,7 @@ export function ButlerTrace({ open, rows, limit }: { open: boolean; rows: InboxB
     load();
     const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
-  }, [open, limit]);
+  }, [open, limit, only]);
 
   // 泳道分配：main + 活跃需求（按最近活跃，至多三条）+ 已归档折叠。
   const archivedSet = new Set(rows.filter((row) => row.archived).map((row) => row.req));
@@ -239,7 +240,7 @@ export function ButlerTrace({ open, rows, limit }: { open: boolean; rows: InboxB
 
   return (
     <div className="ib-butler-trc">
-      <div className="ib-butler-trc-count">{entries.length > 0 ? `${entries.length} 条记录${limit ? ` · 最近 ${limit} 条` : ' · 最近 14 天'}` : '还没有记录'}</div>
+      <div className="ib-butler-trc-count">{entries.length > 0 ? `${entries.length} 条记录${limit ? ` · 最近 ${limit} 条${only ? ' · 管家 + 本需求' : ''}` : ' · 最近 14 天'}` : '还没有记录'}</div>
       {error && <p className="ib-butler-ap-error" role="alert">{error}</p>}
       {entries.length === 0 ? (
         <div className="ib-butler-ap-empty">还没有行为记录——管家收到事件、开口、执行动作时都会记在这里。</div>

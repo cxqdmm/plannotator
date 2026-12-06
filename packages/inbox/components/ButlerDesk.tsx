@@ -298,9 +298,9 @@ export function ButlerDesk({
                   </div>
                 </div>
                 <div className="ib-desk-zone">
-                  <div className="ib-desk-zone-h"><b>行为轨迹</b><span>最近 50 条 · 全局</span></div>
+                  <div className="ib-desk-zone-h"><b>行为轨迹</b><span>管家 + 本需求 · 最近 50 条</span></div>
                   <div className="ib-desk-zone-scroll">
-                    <ButlerTrace open rows={rows} limit={50} />
+                    <ButlerTrace open rows={rows} limit={50} only={current.req} />
                   </div>
                 </div>
               </div>
