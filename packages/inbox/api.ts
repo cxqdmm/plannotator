@@ -2258,11 +2258,13 @@ export const inboxApi = {
       onToolResult?: (result: { id: string | null; text: string }) => void;
     },
     files: { name: string; mime: string; data: string }[] = [],
+    /** 卡片快捷回复的引用摘要（消息卡片 spec）：服务端附进 prompt,history 留净话。 */
+    quote?: string,
   ): Promise<string> => {
     const response = await fetch(inboxUrl('/butler/chat'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify({ message, files, ...(pageSession ? { serverSession: pageSession } : {}) }),
+      body: JSON.stringify({ message, files, ...(quote ? { quote } : {}), ...(pageSession ? { serverSession: pageSession } : {}) }),
     });
     if (!response.ok || !response.body) {
       const detail = await response.text().catch(() => '');
@@ -2320,7 +2322,7 @@ export const inboxApi = {
   /** 打断管家正在流式的回复（owner 2026-11-27「类似 interrupt 功能」）。 */
   butlerStop: () => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/stop'), {}),
   /** 管家：对话历史（最旧在前），用于管家界面的初始渲染。 */
-  butlerHistory: () => get<{ history: { at: string; role: 'you' | 'butler'; text: string }[] }>(inboxUrl('/butler/history')),
+  butlerHistory: () => get<{ history: { at: string; role: 'you' | 'butler'; text: string; origin?: 'asked' | 'event'; channel?: 'wake' | 'group' | 'review' }[] }>(inboxUrl('/butler/history')),
   /** 管家页的「审批」页签：待批 + 已决定 + 授权开关。 */
   butlerApprovals: () => get<InboxButlerApprovalsModel>(inboxUrl('/butler/approvals')),
   /** 管家台账（只读）：每个需求一行摘要；点开再看一份的完整台账（服务端渲染的 Markdown）+ 交付物。 */

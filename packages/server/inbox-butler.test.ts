@@ -127,6 +127,137 @@ async function chat(
   return { frames, status };
 }
 
+describe("消息卡片分流（doc/管家消息卡片-spec.md）——四个落账点的 origin/channel 标记", () => {
+  /** 预种管家会话 id：大脑走 resume（假 provider 回声），绕开 Windows 上起不来的 bootstrap CLI。 */
+  function seedSession() {
+    mkdirSync(join(home, "plannotator-butler"), { recursive: true });
+    writeFileSync(join(home, "plannotator-butler", "state.json"), `${JSON.stringify({ sessionId: "ses_seedorigin" })}\n`);
+  }
+  function historyRows() {
+    const historyPath = join(home, "plannotator-butler", "history.jsonl");
+    if (!existsSync(historyPath)) return [];
+    return readFileSync(historyPath, "utf8")
+      .trim()
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line) as { role: string; text: string; origin?: string; channel?: string; cause?: string });
+  }
+
+  test("主人问的回答落账标 origin=asked（asked 走内联）", async () => {
+    seedSession();
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    const reply = await butler.chat("早安，管家");
+    expect(reply).toContain("早安，管家");
+    const rows = historyRows();
+    expect(rows.at(-1)).toMatchObject({ role: "butler", origin: "asked" });
+  });
+
+  test("事件唤醒的开口标 origin=event channel=wake + cause（event 出卡片）", async () => {
+    seedSession();
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    await butler.wake("【动态】\n- 需求「登录页改版」：设计稿已交付", [{ kind: "requirement.delivered", id: "evt_del1" }]);
+    const rows = historyRows();
+    const spoken = rows.filter((row) => row.role === "butler");
+    expect(spoken.length).toBeGreaterThan(0);
+    for (const row of spoken) {
+      expect(row).toMatchObject({ origin: "event", channel: "wake" });
+    }
+    expect(spoken[0]!.cause).toContain("evt_del1");
+    expect(spoken.at(-1)!.text).toContain("设计稿已交付");
+  });
+
+  test("组处理汇报标 channel=group + cause=需求 id", async () => {
+    seedSession();
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    const ok = await butler.processGroup({ req: "req_1", title: "桌宠", events: [{ id: "evt_g1", at: "2026-12-06T10:00:00Z", kind: "thread.agent_message", level: "notify", summary: "v4 交付" }] });
+    expect(ok).toBe(true);
+    const rows = historyRows();
+    const spoken = rows.filter((row) => row.role === "butler");
+    expect(spoken.length).toBeGreaterThan(0);
+    for (const row of spoken) {
+      expect(row).toMatchObject({ origin: "event", channel: "group" });
+    }
+    expect(spoken[0]!.cause).toBe("evt_g1");
+  });
+
+  test("回顾的【对主人说】标 origin=event channel=review（回顾卡）", async () => {
+    seedSession();
+    const butlerModule = await import("./inbox-butler");
+    const speaking = {
+      resumeSession: async (id: string) => ({
+        id,
+        parentSessionId: null,
+        get isActive() {
+          return false;
+        },
+        abort() {},
+        query: async function* () {
+          yield { type: "text", text: "回顾完毕\n【对主人说】探针收件箱闲置 46 分钟，提醒主人处置" };
+        },
+      }),
+    };
+    const butler = new butlerModule.Butler({ bootstrapBin: fakeBin, provider: speaking as never });
+    butler.init();
+    await butler.reviewBoard(["- 需求「桌宠」：闲置一轮"]);
+    const rows = historyRows();
+    const spoken = rows.filter((row) => row.role === "butler");
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0]).toMatchObject({ origin: "event", channel: "review" });
+    expect(spoken[0]!.text).toContain("探针收件箱闲置");
+  });
+
+  test("回顾静默（无【对主人说】）不落历史", async () => {
+    seedSession();
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    // 回声 provider 的回复以「回复：」开头、无行首【对主人说】→ speechForOwner=null → 全静默。
+    await butler.reviewBoard(["- 需求「桌宠」：无球"]);
+    expect(historyRows().filter((row) => row.role === "butler")).toHaveLength(0);
+  });
+
+  test("旧历史没有 origin → 读回原样（零迁移,窗口按 asked 兜底）", async () => {
+    seedSession();
+    const historyPath = join(home, "plannotator-butler", "history.jsonl");
+    writeFileSync(historyPath, `${JSON.stringify({ at: "2026-11-01T09:00:00.000Z", role: "butler", text: "老管家的最后一句话" })}\n`);
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    const rows = butler.history();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ role: "butler", text: "老管家的最后一句话" });
+    expect(rows[0]!.origin).toBeUndefined(); // 不补写不炸,窗口按 asked 兜底渲染内联
+  });
+
+  test("chat 带 quote:引用前缀进 prompt(管家看到),history you 回合留净话", async () => {
+    seedSession();
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    const frames = await new Promise<Record<string, unknown>[]>(async (resolve) => {
+      const rows: Record<string, unknown>[] = [];
+      const response = await butler.route(
+        new Request("http://127.0.0.1:53998/api/inbox/butler/chat", {
+          method: "POST",
+          headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+          body: JSON.stringify({ message: "好，我这就去看", quote: "泾县海报 v1 挂审批" }),
+        }),
+        new URL("http://127.0.0.1:53998/api/inbox/butler/chat"),
+      );
+      const text = await response!.text();
+      for (const frame of text.split("\n\n").filter((frame) => frame.startsWith("data: "))) rows.push(JSON.parse(frame.slice(6)));
+      resolve(rows);
+    });
+    const done = frames.find((f) => f.done === true);
+    // 回声 provider:prompt 原样回来 → 引用前缀必须进 prompt 让管家看到。
+    expect(String(done!.reply)).toContain("（就「泾县海报 v1 挂审批」卡）");
+    expect(String(done!.reply)).toContain("好，我这就去看");
+    // history 的 you 回合留主人净话,不带机械前缀。
+    const rows = historyRows();
+    expect(rows.find((row) => row.role === "you")!.text).toBe("好，我这就去看");
+  });
+});
+
 describe("the butler streaming chat", () => {
   test("the reply streams as deltas plus a done frame, and the turn lands in history", async () => {
     const butler = await loadButler(fakeBin);

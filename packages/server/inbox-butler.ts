@@ -125,6 +125,13 @@ interface ButlerTurn {
   text: string;
   /** 这条消息带的附件名（落盘在 files/ 下）；无附件省略。 */
   files?: string[];
+  /** 消息卡片分流（doc/管家消息卡片-spec.md）：asked=主人主动问（内联）；event=事件驱动
+   *  开口（出卡片）。旧历史无此字段 → 窗口按 asked 兜底（零迁移）。 */
+  origin?: "asked" | "event";
+  /** event 开口的来源面：唤醒 / 组处理 / 回顾转达。卡片上的来源签。 */
+  channel?: "wake" | "group" | "review";
+  /** 触发这条开口的事件 id / 需求 id（卡片追踪因果用）。 */
+  cause?: string;
 }
 
 /** 主人发来的一个附件（base64，wire 上与工坊上传同款）。 */
@@ -318,12 +325,14 @@ export class Butler {
     return { ok: true };
   }
 
-  /** 一条对话：先落 you 侧历史，opencode 回复后落 butler 侧并返回全文。 */
-  async chat(message: string, files: ButlerStoredFile[] = []): Promise<string> {
+  /** 一条对话：先落 you 侧历史，opencode 回复后落 butler 侧并返回全文。
+   *  `quote`：卡片快捷回复的引用摘要（消息卡片 spec）——前缀进 prompt 让管家秒懂
+   *  指代；history 的 you 回合留主人净话，不带机械前缀。 */
+  async chat(message: string, files: ButlerStoredFile[] = [], quote?: string): Promise<string> {
     const at = new Date().toISOString();
     this.appendHistory({ at, role: "you", text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) });
-    const reply = await this.askButler(message, files);
-    this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply });
+    const reply = await this.askButler(quote ? `（就「${quote}」卡）\n${message}` : message, files);
+    this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "asked" });
     return reply;
   }
 
@@ -479,7 +488,7 @@ export class Butler {
     this.running += 1;
     try {
       const reply = await this.askButlerStream(full, () => {}, [], false, cause);
-      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply });
+      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "event", channel: "wake", cause: events[0]?.id ?? cause });
       // detail 带全量注入文本（动态注入 spec）：现场「管家没做」可回查当时给了什么指令。
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "spoken", detail: full.slice(0, 400), ...(pendingText ? { note: "随本次唤醒补上了此前延迟的动态" } : {}) });
     } catch (error) {
@@ -521,7 +530,7 @@ export class Butler {
     this.running += 1;
     try {
       const reply = await this.askButlerStream(text, () => {}, [], false, input.events[0]?.id);
-      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply });
+      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "event", channel: "group", cause: input.events[0]?.id ?? input.req });
       trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 300) });
       return true;
     } catch (error) {
@@ -555,7 +564,7 @@ export class Butler {
     try {
       const reply = await this.askButlerStream(text, () => {}, [], false, `review:${new Date().toISOString()}`);
       const speech = speechForOwner(reply);
-      if (speech) this.appendHistory({ at: new Date().toISOString(), role: "butler", text: speech });
+      if (speech) this.appendHistory({ at: new Date().toISOString(), role: "butler", text: speech, origin: "event", channel: "review", cause: "review" });
       trace.append({ at: new Date().toISOString(), type: "review", summary: speech ? `整板回顾（${lines.length} 件），对主人说：${speech.slice(0, 80)}` : `整板回顾（${lines.length} 件）完毕，静默`, outcome: "spoken", detail: reply.slice(0, 300) });
       return true;
     } catch (error) {
@@ -770,10 +779,13 @@ export class Butler {
 
   private async chatRoute(req: Request): Promise<Response> {
     let message = "";
+    let quote = "";
     let files: ButlerStoredFile[] = [];
     try {
-      const body = (await req.json()) as { message?: unknown; files?: unknown };
+      const body = (await req.json()) as { message?: unknown; files?: unknown; quote?: unknown };
       message = typeof body.message === "string" ? body.message.trim() : "";
+      // 卡片快捷回复的引用摘要（消息卡片 spec）：前缀进 prompt,history 留净话。
+      quote = typeof body.quote === "string" ? body.quote.trim().slice(0, 60) : "";
       // 附件（图片文件等，owner 2026-11-25「关键的输入框的基础功能…图片文件等等」）：
       // 先验收落盘，验收失败直接 4xx，不进历史不进会话。
       const raw = Array.isArray(body.files) ? (body.files as ButlerFile[]) : [];
@@ -796,8 +808,9 @@ export class Butler {
             this.stopRequested = false;
         try {
           this.appendHistory({ at: new Date().toISOString(), role: "you", text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) });
+          const prompt = quote ? `（就「${quote}」卡）\n${message || `（主人发来了 ${files.length} 个附件）`}` : message || `（主人发来了 ${files.length} 个附件）`;
           reply = await this.askButlerStream(
-            message || `（主人发来了 ${files.length} 个附件）`,
+            prompt,
             (delta) => {
               received += delta;
               send({ delta });
@@ -811,7 +824,7 @@ export class Butler {
               else send({ tool_result: { id: event.id, text: event.text } });
             },
           );
-          this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply });
+          this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "asked" });
           send({ done: true, reply });
         } catch (error) {
           const why = error instanceof Error ? error.message : String(error);
@@ -821,7 +834,7 @@ export class Butler {
           if (this.stopRequested && /abort|interrupt/i.test(why)) {
             this.stopRequested = false;
             if (received.trim()) {
-              this.appendHistory({ at: new Date().toISOString(), role: "butler", text: received.trim() });
+              this.appendHistory({ at: new Date().toISOString(), role: "butler", text: received.trim(), origin: "asked" });
               send({ done: true, reply: received.trim(), stopped: true });
             } else {
               send({ done: true, reply: "", stopped: true });
