@@ -15,7 +15,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InboxButlerApproval, InboxButlerApprovalsModel, InboxButlerGroupItem, InboxButlerLedgerRow, InboxButlerQueueItem } from '../api';
 import { inboxApi } from '../api';
-import { reviewDeliverable } from '../requirements/api';
+import { archiveRequirement, reviewDeliverable } from '../requirements/api';
 import type { Requirement } from '@plannotator/core/requirements-types';
 import { Tip } from '@plannotator/ui/components/inbox-thread/Tip';
 import { Icon, type IconName } from '../icons';
@@ -124,11 +124,26 @@ export function ButlerDesk({
   // 点会话行,面板在本区右侧补位。
   const [view, setView] = useState<'focus' | 'approvals'>('focus');
   const [sessionThread, setSessionThread] = useState<string | null>(null);
+  /** 归档进行中（owner 2026-12-06「管家台每个需求支持点击归档,按钮放详情面板顶部右侧」）:
+   *  走工坊同一条归档实现（POST /archive）——主人亲手点,合规路径。 */
+  const [archiving, setArchiving] = useState(false);
   const candidates = [...inProgress, ...doneRows, ...archivedRows];
   const pickRow = pick ? candidates.find((row) => row.req === pick) ?? null : null;
   const current = pickRow ?? inProgress[0] ?? null;
   const currentRequirement: Requirement | null = current ? (requirements ?? []).find((r) => r.id === current.req) ?? null : null;
   const sessionRequirement = sessionThread ? (requirements ?? []).find((r) => r.threads.includes(sessionThread)) ?? null : null;
+
+  /** 归档当前需求（工坊同一条实现:POST /archive,释放会话;台账刷新后卡片落已归档组）。 */
+  const archiveCurrent = async (): Promise<void> => {
+    if (!current || archiving) return;
+    setArchiving(true);
+    try {
+      await archiveRequirement(current.req);
+      onReloadLedger();
+    } finally {
+      setArchiving(false);
+    }
+  };
 
   // 未闭环走秒（QueueView 的停留时长每秒递增）。
   const [tick, setTick] = useState(0);
@@ -299,6 +314,16 @@ export function ButlerDesk({
                   )}
                   {review && <span className="fact">{REVIEW_DECISION_WORD[review.decision] ?? review.decision}</span>}
                 </span>
+                {/* 归档 = 主人的私权,但私权也该在管家台一步可点（owner 2026-12-06「每个需求
+                    支持点击归档,按钮放详情面板顶部右侧」）:走工坊同一条 /archive 实现,
+                    释放会话;已完成/进行中皆可归,已归档的不重复出按钮。 */}
+                {!current.archived && (
+                  <Tip content="归档：释放全部会话，卡片入档（可随时恢复）">
+                    <button type="button" className="ib-desk-archive" disabled={archiving} onClick={() => void archiveCurrent()}>
+                      <Icon name="archive" size={14} /> 归档
+                    </button>
+                  </Tip>
+                )}
               </div>
 
               {/* 区一 · 行动区:未闭环 + 事件组（owner 同日「审批不该塞进需求卡」——审批

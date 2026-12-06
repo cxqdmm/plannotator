@@ -912,7 +912,16 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-desk-fhead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .ib-desk-fhead h3 { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 .ib-desk-fhead .stage { font-size: 11px; color: var(--s-quiet); }
-.ib-desk-fhead .facts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.ib-desk-fhead .facts { display: flex; gap: 8px; align-items: center; }
+.ib-desk-fhead .ib-desk-archive {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 0; background: var(--ib-raise, #efeee9); color: var(--foreground);
+  border-radius: 999px; padding: 5px 12px; font: 600 11px/1 inherit; font-family: inherit;
+  cursor: pointer; transition: background 140ms ease, color 140ms ease;
+}
+.ib-desk-fhead .ib-desk-archive:hover { background: color-mix(in oklch, var(--primary, #3b6ef6) 12%, #fff); color: var(--primary, #3b6ef6); }
+.ib-desk-fhead .ib-desk-archive:disabled { opacity: 0.55; cursor: default; }
 .ib-desk-fhead .fact { font-size: 10.5px; color: var(--s-faint); white-space: nowrap; }
 .ib-desk-fhead .fact-live { display: inline-flex; }
 
