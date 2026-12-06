@@ -82,8 +82,8 @@ test("the plugin's scopes by Claude Code's precedence: managed, then the project
   expect(state({}).state).toBe("absent");
 });
 
-test("the attach command quotes the folder for the shell", () => {
-  expect(claudeAttachCommand("/Users/me/it's here", "4f1c9a2e")).toBe("cd '/Users/me/it'\\''s here' && claude attach 4f1c9a2e");
+test("the attach command is a bare cross-shell one-liner (no folder cd)", () => {
+  expect(claudeAttachCommand("4f1c9a2e")).toBe("claude attach 4f1c9a2e");
 });
 
 describe("the person's shared Claude supervisor survives our calls", () => {

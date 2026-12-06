@@ -103,12 +103,12 @@ describe("Claude Code's paths on Windows", () => {
 });
 
 describe("commands a person copies on Windows run in PowerShell", () => {
-  test("attach and trust: Set-Location, then the command only when the folder was entered", () => {
-    expect(claudeAttachCommand("C:\\Users\\me\\it's here", "4f1c9a2e", "win32")).toBe("Set-Location -LiteralPath 'C:\\Users\\me\\it''s here'; if ($?) { claude attach 4f1c9a2e }");
+  test("attach: a bare cross-shell one-liner (no Set-Location); trust keeps the folder entry", () => {
+    expect(claudeAttachCommand("4f1c9a2e", "win32")).toBe("claude attach 4f1c9a2e");
     // PowerShell also ends a single-quoted string at ‘ ’ ‚ ‛: each is doubled.
     expect(claudeTrustCommand("C:\\Users\\me\\Bob’s", "win32")).toBe("Set-Location -LiteralPath 'C:\\Users\\me\\Bob’’s'; if ($?) { claude }");
     // macOS and Linux: as before.
-    expect(claudeAttachCommand("/Users/me/it's here", "4f1c9a2e", "darwin")).toBe("cd '/Users/me/it'\\''s here' && claude attach 4f1c9a2e");
+    expect(claudeAttachCommand("4f1c9a2e", "darwin")).toBe("claude attach 4f1c9a2e");
     expect(claudeTrustCommand("/Users/me/x", "linux")).toBe("cd '/Users/me/x' && claude");
   });
 

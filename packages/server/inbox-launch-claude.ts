@@ -182,10 +182,14 @@ export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The command that opens the session in a terminal (the ⋯ menu's Copy attach command): PowerShell's on Windows. */
-export function claudeAttachCommand(folder: string, short: string, platform: NodeJS.Platform = process.platform): string {
-  if (platform === "win32") return powerShellInFolder(folder, `claude attach ${powerShellQuote(short)}`);
-  return `cd ${shellQuote(folder)} && claude attach ${short}`;
+/** The command that opens the session in a terminal (the ⋯ menu's Copy attach command):
+ *  a bare cross-shell one-liner（owner 2026-12-05「明显没法在终端直接粘贴后打开」）：
+ *  attach 按后台会话 id 直连,不需要先 cd 到启动目录（transcript/supervisor 全局,
+ *  实测任意目录可连）——PowerShell 专式的 Set-Location/if ($?) 链在 cmd/Git Bash
+ *  直接语法报错,裸命令 PowerShell/cmd/bash 三处皆可粘贴即用。 */
+export function claudeAttachCommand(short: string, platform: NodeJS.Platform = process.platform): string {
+  void platform;
+  return `claude attach ${short}`;
 }
 
 // ── Workspace trust, as Claude Code keys it (code.claude.com/docs permissions, "workspace trust"; the launch's
@@ -801,10 +805,10 @@ export function createClaudeLaunchHost(ctx: LaunchHostContext) {
       return { ...resultOf(result), ...(result.skipped ? { skipped: result.skipped } : {}) };
     },
 
-    attach: (launch: InboxLaunchRecord) => (launch.session_ref ? claudeAttachCommand(launch.folder, launch.session_ref) : null),
+    attach: (launch: InboxLaunchRecord) => (launch.session_ref ? claudeAttachCommand(launch.session_ref) : null),
     /** A start or restart Claude refused for trust: plain `claude` where trust is keyed, so its trust prompt shows. */
     terminal: (launch: InboxLaunchRecord, untrusted: boolean) =>
-      launch.session_ref && !untrusted ? claudeAttachCommand(launch.folder, launch.session_ref) : claudeTrustCommand(trustFolderOf(launch)),
+      launch.session_ref && !untrusted ? claudeAttachCommand(launch.session_ref) : claudeTrustCommand(trustFolderOf(launch)),
 
     permissions: createLaunchPermissions,
 
