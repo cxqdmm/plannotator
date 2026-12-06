@@ -254,7 +254,9 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
     load();
     const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
-  }, [open]);
+    // ledgerReload 在依赖里（owner 2026-12-06「点归档后要等好几秒才变已归档」）：
+    // 融合重构后 reload 自增没人消费,归档/刷新钮只能等 5 秒轮询——计入依赖即即刷。
+  }, [open, ledgerReload]);
 
   // 新消息/流式追加时滚到底。
   useEffect(() => {
