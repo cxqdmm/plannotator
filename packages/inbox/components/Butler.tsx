@@ -74,6 +74,18 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
       return next;
     });
   };
+  // 清掉的卡（owner 2026-12-06「看了不需要回复的可以关掉,顶部加清除已读」）：本浏览器记忆,
+  // 跨会话;清的是已读卡,未读的保留。dismissed 集合裁 400（比已读多留余量）。
+  const [noticeDismissed, setNoticeDismissed] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('ib-butler-cards-dismissed') ?? '[]') as string[]; } catch { return []; }
+  });
+  const dismissNoticeRead = (ids: string[]) => {
+    setNoticeDismissed((current) => {
+      const next = [...current, ...ids].slice(-400);
+      try { localStorage.setItem('ib-butler-cards-dismissed', JSON.stringify(next)); } catch { /* 无存储不记 */ }
+      return next;
+    });
+  };
   const [draft, setDraft] = useState('');
   // 输入框的基础功能（owner 2026-11-25「关键的输入框的基础功能…图片文件等等」）：
   // 附件挑选/粘贴即读成 data URL 待发，超限当场拒绝；发送与文字一起走 chat 路由。
@@ -423,6 +435,8 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
                 readIds={noticeRead}
                 onMarkRead={markNoticeRead}
                 onQuickSend={(quote, words) => { void sendText(words, [], quote); }}
+                dismissedIds={noticeDismissed}
+                onDismissRead={dismissNoticeRead}
               />
             <div className="ib-butler-chat" data-empty={turns.length === 0 && !pending ? '' : undefined}>
               {/* 猫头鹰悬浮在对话区顶部中间（owner 2026-11-28「ib-butler-top 太占地方，去掉，

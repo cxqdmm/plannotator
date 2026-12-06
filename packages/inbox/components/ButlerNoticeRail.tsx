@@ -8,6 +8,7 @@
  * （onMarkRead）。卡片 id = `at|text前40字`（稳定,无服务端 id 也够用）。
  */
 import { useState } from 'react';
+import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 
 export interface NoticeTurn {
   at: string;
@@ -34,6 +35,8 @@ export function ButlerNoticeRail({
   readIds,
   onMarkRead,
   onQuickSend,
+  dismissedIds = [],
+  onDismissRead,
 }: {
   turns: NoticeTurn[];
   /** 已读卡片 id 集合（调用方持久化）。 */
@@ -41,10 +44,18 @@ export function ButlerNoticeRail({
   onMarkRead: (id: string) => void;
   /** 快捷回复：quote=卡片摘要（服务端附进 prompt）,words=主人净话。 */
   onQuickSend?: (quote: string, words: string) => void;
+  /** 主人手动清掉的卡 id（owner 2026-12-06「看了不需要回复的可以关掉,顶部加清除已读」）。 */
+  dismissedIds?: string[];
+  onDismissRead?: (ids: string[]) => void;
 }) {
-  const events = turns.filter((turn) => turn.role === 'butler' && turn.origin === 'event').reverse(); // 最新在上
+  const events = turns
+    .filter((turn) => turn.role === 'butler' && turn.origin === 'event')
+    .filter((turn) => !dismissedIds.includes(cardIdOf(turn)))
+    .reverse(); // 最新在上
+  const clearable = events.filter((turn) => readIds.includes(cardIdOf(turn))).map(cardIdOf);
   const unread = events.filter((turn) => !readIds.includes(cardIdOf(turn))).length;
-  /** 展开的卡（本组件内的展开态;已读持久化归调用方）。 */
+  /** 展开的卡（本组件内的展开态;已读持久化归调用方）。展开时整栏变宽（owner 2026-12-06
+   *  「点击消息后应该变宽一点,不然主人没法读」）。 */
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
 
@@ -54,11 +65,21 @@ export function ButlerNoticeRail({
   };
 
   return (
-    <div className="ib-notice-rail" aria-label="管家消息">
+    <div className={`ib-notice-rail${openId ? ' open' : ''}`} aria-label="管家消息">
       <div className="ib-notice-h">
         <b>管家消息</b>
         <span className="n" data-count>{unread > 0 ? `${unread} 未读` : '都读过了'}</span>
-        <span className="hint">点卡展开</span>
+        {clearable.length > 0 && onDismissRead && (
+          <button
+            type="button"
+            className="clear"
+            data-clear-read
+            title="把已读的卡片从栏里清掉（未读的保留）"
+            onClick={() => onDismissRead(clearable)}
+          >
+            清除已读
+          </button>
+        )}
       </div>
       <div className="ib-notice-body">
         {events.length === 0 && <div className="ib-notice-empty">有事我会卡片通知您；想问什么随时在下面说。</div>}
@@ -80,7 +101,9 @@ export function ButlerNoticeRail({
                 <span className="t">{timeOf(turn.at)}</span>
                 {isUnread && <span className="dot" />}
               </div>
-              <div className="txt">{turn.text}</div>
+              {/* 正文走 markdown 渲染器（owner 2026-12-06「消息内容也要用 markdown 渲染器」）:
+                  与对话同款 chatMarkdownHtml 净化渲染,粗体/列表/链接就地成型。 */}
+              <div className="txt" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(turn.text) }} />
               {open && onQuickSend && (
                 <div className="quick-reply" data-quick onClick={(event) => event.stopPropagation()}>
                   <input

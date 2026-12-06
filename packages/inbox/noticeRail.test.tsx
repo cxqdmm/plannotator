@@ -13,12 +13,15 @@ const { ButlerNoticeRail } = (hasDom ? await import('./components/ButlerNoticeRa
 
 type RailTurn = { at: string; role: 'you' | 'butler'; text: string; origin?: string; channel?: string };
 
+const JX = { at: '2026-12-06T14:47:00.000Z', text: '泾县海报巨图 v1 已挂审批，等您裁决。\n\n**交付物**：横版一张\n- 附评审页链接' };
+/** 卡 id = at|text前40字（与组件 cardIdOf 同式）。 */
+const jxId = `${JX.at}|${JX.text.slice(0, 40)}`;
 const TURNS: RailTurn[] = [
   { at: '2026-12-06T14:15:00.000Z', role: 'butler', text: '【对主人说】探针闲置 46 分钟', origin: 'event', channel: 'review' },
   { at: '2026-12-06T14:32:00.000Z', role: 'butler', text: '独角兽组消费完：v4 萌化稿登记并送审', origin: 'event', channel: 'group' },
   { at: '2026-12-06T14:40:00.000Z', role: 'you', text: '独角兽那边怎么样？' },
   { at: '2026-12-06T14:41:00.000Z', role: 'butler', text: 'v4 已交付送审，等您过目。', origin: 'asked' },
-  { at: '2026-12-06T14:47:00.000Z', role: 'butler', text: '泾县海报巨图 v1 已挂审批，等您裁决。', origin: 'event', channel: 'wake' },
+  { at: JX.at, role: 'butler', text: JX.text, origin: 'event', channel: 'wake' },
 ];
 
 let root: Root | null = null;
@@ -68,7 +71,7 @@ test('分流:event 出卡,asked/you 不进卡片栏', () => {
     expect(host!.querySelectorAll('.ncard.unread')).toHaveLength(3);
     expect(host!.querySelector('[data-count]')?.textContent).toContain('3');
     // 已读其中一张:计数减、卡摘签
-    mount({ readIds: ['2026-12-06T14:47:00.000Z|泾县海报巨图 v1 已挂审批，等您裁决。'] });
+    mount({ readIds: [jxId] });
     expect(host!.querySelectorAll('.ncard.unread')).toHaveLength(2);
     expect(host!.querySelector('[data-count]')?.textContent).toContain('2');
   });
@@ -78,9 +81,16 @@ test('分流:event 出卡,asked/you 不进卡片栏', () => {
     const card = host!.querySelectorAll('.ncard')[0];
     act(() => { (card as HTMLElement).click(); });
     expect(card.classList.contains('open')).toBe(true);
-    expect(card.querySelector('.txt')?.textContent).toContain('泾县海报巨图 v1 已挂审批，等您裁决。');
+    // 点卡后卡片栏变宽（owner 2026-12-06「点击消息后应该变宽一点,不然没法读」）
+    expect(host!.querySelector('.ib-notice-rail')?.classList.contains('open')).toBe(true);
+    // 正文走对话同款 markdown 渲染器（owner 同日「消息内容也要用 markdown 渲染器」）:
+    // 换行成型为 <br>、段落包裹——与管家对话排版一致。
+    expect(card.querySelector('.txt')?.innerHTML).toContain('<br>');
+    expect(card.querySelector('.txt')?.innerHTML).toContain('<p>');
+    expect(card.querySelector('.txt')?.textContent).toContain('横版一张');
     act(() => { (card as HTMLElement).click(); });
     expect(card.classList.contains('open')).toBe(false);
+    expect(host!.querySelector('.ib-notice-rail')?.classList.contains('open')).toBe(false);
   });
 
   test('快捷回复:发送回调带卡片引用摘要与话;展开态注入回复行', () => {
@@ -97,7 +107,7 @@ test('分流:event 出卡,asked/you 不进卡片栏', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     act(() => { (row!.querySelector('[data-quick-send]') as HTMLElement).click(); });
-    expect(sent!).toEqual({ quote: '泾县海报巨图 v1 已挂审批，等您裁决。', words: '好，评审页发我' });
+    expect(sent!).toEqual({ quote: '泾县海报巨图 v1 已挂审批，等您裁决。\n\n**交付物**：横版一张\n- 附评审页链接', words: '好，评审页发我' });
   });
 
   test('发送后标已读回调;空话不发送', () => {
@@ -110,6 +120,24 @@ test('分流:event 出卡,asked/you 不进卡片栏', () => {
     // 空话点发送:不回调
     act(() => { (card.querySelector('[data-quick-send]') as HTMLElement).click(); });
     expect(sent).toBe(0);
+  });
+
+  test('清除已读:按钮只在有已读卡时出现,回调带上已读卡 id;dismissed 不渲染（未读保留）', () => {
+    let dismissed: string[] | null = null;
+    mount({ readIds: [jxId], onDismissRead: (ids) => { dismissed = ids; } });
+    const btn = host!.querySelector('[data-clear-read]') as HTMLElement;
+    expect(btn).toBeTruthy(); // 有已读卡:按钮在
+    act(() => { btn.click(); });
+    expect(dismissed!).toEqual([jxId]);
+    // dismissed 后:该卡消失,未读两张保留,按钮隐藏（没有已读卡了）
+    mount({ readIds: [jxId], dismissedIds: [jxId], onDismissRead: (ids) => { dismissed = ids; } });
+    const cards = Array.from(host!.querySelectorAll('.ncard'));
+    expect(cards).toHaveLength(2);
+    expect(cards.map((c) => c.textContent ?? '').join('|')).not.toContain('泾县海报巨图');
+    expect(host!.querySelector('[data-clear-read]')).toBeNull();
+    // 全未读:按钮不出现
+    mount({});
+    expect(host!.querySelector('[data-clear-read]')).toBeNull();
   });
 
   test('空态:没有 event 卡时显示静默占位', () => {

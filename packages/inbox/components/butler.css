@@ -1082,7 +1082,17 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
    asked 走内联。样式沿用 Soft 词汇。 */
 .ib-butler-chatzone { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .ib-butler-chatzone > .ib-butler-chat { flex: 1; min-width: 0; }
-.ib-notice-rail { width: 224px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+.ib-notice-rail { width: 224px; flex: none; display: flex; flex-direction: column; min-height: 0; transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* 点卡展开:整栏变宽（owner 2026-12-06「点击消息后应该变宽一点,不然主人没法读」） */
+.ib-notice-rail.open { width: min(400px, 44%); }
+/* markdown 正文（chatMarkdownHtml 产物）的卡内排版 */
+.ib-notice-rail .ncard .txt p { margin: 0 0 6px; }
+.ib-notice-rail .ncard .txt p:last-child { margin-bottom: 0; }
+.ib-notice-rail .ncard .txt ul, .ib-notice-rail .ncard .txt ol { margin: 4px 0 6px 16px; }
+.ib-notice-rail .ncard .txt li { margin: 2px 0; }
+.ib-notice-rail .ncard .txt strong { font-weight: 650; }
+.ib-notice-rail .ncard .txt code { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; background: var(--ib-raise, #efeee9); border-radius: 4px; padding: 1px 4px; }
+.ib-notice-rail .ncard .txt a { color: var(--primary, #3b6ef6); }
 .ib-notice-h { display: flex; align-items: baseline; gap: 7px; padding: 12px 14px 8px; flex: none; }
 .ib-notice-h b { font-size: 12px; font-weight: 650; color: var(--foreground); }
 .ib-notice-h .n { font-size: 10.5px; color: var(--primary, #3b6ef6); font-weight: 650; }
@@ -1112,6 +1122,10 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 @media (max-width: 1100px) {
   .ib-notice-rail { width: 100%; max-height: 180px; }
 }
+
+/* 清除已读按钮（区头右侧,有已读卡才现形）。 */
+.ib-notice-h button.clear { margin-left: auto; border: 0; background: var(--ib-raise, #efeee9); color: var(--muted-foreground); border-radius: 999px; padding: 2px 9px; font: 500 10px/1.4 inherit; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+.ib-notice-h button.clear:hover { color: var(--foreground); }
 
 /* ── 图标化（doc/管家台图标化-spec.html；owner 2026-12-06 三定案：线性 Outline 风格族、
    纯 A 呈现「图标为主，文字退为 title/aria」、裁决词保留文字 + 图标前缀）──
