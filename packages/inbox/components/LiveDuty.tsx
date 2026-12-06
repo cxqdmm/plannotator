@@ -10,6 +10,8 @@
 import { useEffect, useState } from 'react';
 import { inboxApi, type InboxButlerGroupItem, type InboxButlerLedgerRow, type InboxButlerQueueItem } from '../api';
 import { requirementStageLabel, type RequirementStage } from '@plannotator/core/requirements-types';
+import { Icon, type IconName } from '../icons';
+import { ButlerGlyph } from './butlerIcons';
 import { ButlerTrace } from './ButlerTrace';
 
 function stageWord(stage: string): string {
@@ -148,7 +150,11 @@ export function GroupsView({ groups, onOpenReq }: { groups: InboxButlerGroupItem
           <div key={group.req} className="ib-butler-grp" data-state={group.state} data-level={group.level}>
             <button type="button" className="ib-butler-grp-hd" onClick={() => onOpenReq(group.req)} title={group.level === 'record' ? '只有背景事实（record 级）：攒着，等下一个需要行动的事件带着一起批处理' : '打开这个需求的台账'}>
               <span className="ib-butler-grp-state" data-kind={group.level === 'record' ? 'banked' : undefined}>{stateWord(group)}</span>
-              {group.level === 'act' && <span className="ib-butler-grp-level" data-level="act">{GROUP_LEVEL_LABEL.act}</span>}
+              {group.level === 'act' && (
+                <span className="ib-butler-grp-level" data-level="act" role="img" aria-label={GROUP_LEVEL_LABEL.act} title={GROUP_LEVEL_LABEL.act}>
+                  <Icon name="bell" size={12} />
+                </span>
+              )}
               <b className="ib-butler-grp-title">{group.title || group.req}</b>
               <span className="ib-butler-grp-meta">
                 {group.count} 条 · {clock(group.firstAt)}–{clock(group.lastAt)}
@@ -423,6 +429,8 @@ function LiveAnswer({ cards }: { cards: BallCardEntry[] }) {
  *  真活球混排——真活球点「去答复」滚到下方作答区。真实接入走 spec 的 queueOf 派生。 ── */
 const Q_KIND_LABEL: Record<InboxButlerQueueItem['kind'], string> = { approve: '待批', nag: '催办', review: '待送审', fail: '启动失败' };
 const Q_KIND_TONE: Record<InboxButlerQueueItem['kind'], string> = { approve: 'blue', nag: 'amber', review: 'blue', fail: 'red' };
+/** kind 徽图标化（spec §3 #14，纯 A）：词在 title/aria；色由 data-tone 既有规则给。 */
+const Q_KIND_GLYPH: Record<InboxButlerQueueItem['kind'], { draw?: 'stamp'; icon?: IconName }> = { approve: { draw: 'stamp' }, nag: { icon: 'forward' }, review: { icon: 'external' }, fail: { icon: 'excl' } };
 
 /** 在办栈（owner 2026-11-30 spec「等管家处理的事一屏动态展示，处理完自动出栈」）：
  *  账本路由派生的真实条目——类型徽 + 需求 + 编排指令 + 停留时长走秒，最久的最上；
@@ -453,7 +461,9 @@ export function QueueView({ items, tick, onOpenReq, onOpenApprovals }: { items: 
             onClick={() => (item.req ? onOpenReq(item.req) : onOpenApprovals())}
           >
             <span className={`ib-qproto-read${item.seen ? '' : ' unread'}`}>{item.seen ? '已读' : '未读'}</span>
-            <span className="ib-qproto-kind" data-tone={Q_KIND_TONE[item.kind]}>{Q_KIND_LABEL[item.kind]}</span>
+            <span className="ib-qproto-kind" data-tone={Q_KIND_TONE[item.kind]} role="img" aria-label={Q_KIND_LABEL[item.kind]} title={Q_KIND_LABEL[item.kind]}>
+              {Q_KIND_GLYPH[item.kind].draw ? <ButlerGlyph draw={Q_KIND_GLYPH[item.kind].draw!} size={12} /> : <Icon name={Q_KIND_GLYPH[item.kind].icon!} size={12} />}
+            </span>
             <span className="ib-qproto-main">
               <b>{item.title}</b>
               <span className="d">→ {item.directive}</span>

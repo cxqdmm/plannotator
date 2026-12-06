@@ -12,6 +12,7 @@ import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { DELIVERABLE_KIND_LABELS, type DeliverableKind } from '@plannotator/core/requirements-types';
 import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel } from '../api';
 import { Icon } from '../icons';
+import { ButlerActionIcon, ButlerVerdictIcon } from './butlerIcons';
 import { reviewDeliverable } from '../requirements/api';
 import { ButlerData } from './ButlerData';
 import { DeliverableMaterial } from './DeliverableMaterial';
@@ -81,9 +82,9 @@ export function ApprovalCard({
   return (
     <article className="ib-butler-ap-card" data-action={approval.action}>
       <header className="ib-butler-ap-cardhead">
-        <span className="ib-butler-ap-kind">
-          <i aria-hidden="true" />
-          {ACTION_LABEL[approval.action]}
+        {/* kind 图标化（spec §3 #12，纯 A）：图标为主，动作词在 title/aria（same 词表 ACTION_LABEL）。 */}
+        <span className="ib-butler-ap-kind" role="img" aria-label={ACTION_LABEL[approval.action]} title={ACTION_LABEL[approval.action]} data-action={approval.action}>
+          <ButlerActionIcon action={approval.action} size={13} />
         </span>
         <span className="ib-butler-ap-time">{timeOf(approval.requested_at)}</span>
       </header>
@@ -157,11 +158,12 @@ export function ApprovalCard({
               <Icon name="doc" size={13} /> 审阅
             </button>
           )}
+          {/* 裁决按钮（owner 2026-12-06 定案③）：文字保留 + 图标前缀——裁决词不依赖 hover。 */}
           <button type="button" className="ib-butler-ap-approve" disabled={busy} onClick={() => onDecide(approval.id, 'approve', always, approval.action === 'create-requirement' ? projectId || null : undefined, approval.action === 'create-requirement' ? agent : undefined, note)}>
-            批准
+            <Icon name="check" size={13} /> 批准
           </button>
           <button type="button" className="ib-butler-ap-deny" disabled={busy} onClick={() => onDecide(approval.id, 'deny', false, undefined, undefined, note)}>
-            拒绝
+            <Icon name="reply" size={13} /> 拒绝
           </button>
           <label className="ib-butler-ap-always">
             <input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} disabled={busy} />
@@ -248,8 +250,10 @@ export function ButlerApprovals({
         <div className="ib-butler-ap-desk">
           <div className="ib-butler-ap-rail" role="tablist">
             {pending.map((a, i) => (
-              <button key={a.id} type="button" role="tab" aria-selected={i === idx} className={`ib-butler-ap-railitem${i === idx ? ' on' : ''}`} onClick={() => setAt(i)}>
-                <span className="k">{ACTION_LABEL[a.action]}</span>
+              <button key={a.id} type="button" role="tab" aria-selected={i === idx} className={`ib-butler-ap-railitem${i === idx ? ' on' : ''}`} onClick={() => setAt(i)} title={`${ACTION_LABEL[a.action]}：${a.title}`}>
+                <span className="k" role="img" aria-label={ACTION_LABEL[a.action]}>
+                  <ButlerActionIcon action={a.action} size={12} />
+                </span>
                 <b>{a.title}</b>
                 <span className="t">{timeOf(a.requested_at)}</span>
               </button>
@@ -274,7 +278,10 @@ export function ButlerApprovals({
           {decided.slice(0, 8).map((approval) => (
             <div key={approval.id} className="ib-butler-ap-hist">
               <span className="ib-butler-ap-hist-title">{approval.title}</span>
-              <span className={`ib-butler-ap-status is-${approval.status}`}>{statusLabel(approval.status)}</span>
+              <span className={`ib-butler-ap-status is-${approval.status}`}>
+                <ButlerVerdictIcon status={approval.status} size={11} />
+                {statusLabel(approval.status)}
+              </span>
               <span className="ib-butler-ap-hist-time">{timeOf(approval.decided_at ?? approval.requested_at)}</span>
               {approval.note && <span className="ib-butler-ap-hist-note">{approval.note}</span>}
             </div>
@@ -314,7 +321,7 @@ export function ButlerAuthSettings({
           { action: 'update-requirement' as const, label: '改需求卡', hint: '按您的调整意见修改已有的卡（改后整卡过目）' },
           { action: 'launch-session' as const, label: '启动执行会话', hint: '从需求卡开一个执行会话（默认直接允许）' },
           { action: 'stop-session' as const, label: '停止会话', hint: '打断正在跑的回合' },
-          { action: 'set-stage' as const, label: '推进阶段', hint: '验收通过后的机械推进（默认直接允许）' },
+          { action: 'set-stage' as const, label: '推进阶段', hint: '管家按自己的判断推进阶段（默认直接允许）' },
           { action: 'annotate-deliverable' as const, label: '登记交付物', hint: '代为补录交付物，随后送审（默认直接允许）' },
           { action: 'register-project' as const, label: '登记项目', hint: '电话簿新户口，对话即登记（默认直接允许）' },
         ]).map(({ action, label, hint }) => {
