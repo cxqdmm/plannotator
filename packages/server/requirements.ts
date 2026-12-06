@@ -785,9 +785,13 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
     if (/^pn-/.test(found.deliverable.ref)) return json({ session: found.deliverable.ref });
     // An agent delivers from its working folder, so its paths can be relative: they resolve against the project
     // root of the requirement's session (projectRootOf, wired by inbox.ts), the absolute ref first.
-    const candidates = /^https?:/.test(found.deliverable.ref) || found.deliverable.ref.startsWith("/")
-      ? [found.deliverable.ref]
-      : [options.projectRootOf?.(id), undefined].filter((root): root is string => typeof root === "string" && root.trim().length > 0).map((root) => join(root, found.deliverable.ref));
+    // 绝对判定认盘符（owner 2026-12-06 owl-brick 案「材料预览什么都没有」）:Windows 的
+    // C:\… 不以 / 开头,旧判定把它当相对路径拼到会话项目根下——文件就"看不见"了。
+    const refText = found.deliverable.ref;
+    const isAbsoluteRef = /^https?:/.test(refText) || refText.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(refText);
+    const candidates = isAbsoluteRef
+      ? [refText]
+      : [options.projectRootOf?.(id), undefined].filter((root): root is string => typeof root === "string" && root.trim().length > 0).map((root) => join(root, refText));
     try {
       let refPath = candidates[0] ?? found.deliverable.ref;
       let bytes = Bun.file(refPath);

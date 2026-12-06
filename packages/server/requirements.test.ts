@@ -514,6 +514,20 @@ describe("需求变更与收敛", () => {
     expect(files.find((f) => f.path === "references")?.dir).toBe(true);
   });
 
+  test("svg 交付物（Windows 盘符绝对 ref）预览按图返回:绝对判定认盘符,不再误拼根（owl-brick 案）", async () => {
+    // 复现生产条件:接上 projectRootOf（返回一个诱饵根——绝对 ref 旧判定会误拼到它下面）
+    module = createBunRequirementRoutes({ dataDir, projectRootOf: () => join(dataDir, "decoy-project-root") });
+    const made = await createOne("工作台材料");
+    // 造一个真实的临时 svg:Windows 下 join(tmpdir,…) 就是盘符绝对路径（触发旧判定漏掉的形状）
+    const svgPath = join(dataDir, "owl-brick-filled.svg");
+    writeFileSync(svgPath, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#3b6ef6"/></svg>');
+    const dlv = await deliverRef(made.id, svgPath);
+    const ok = await call("GET", `/api/requirements/${made.id}/deliverables/${dlv}/content`, undefined, sameOrigin);
+    expect(ok.status).toBe(200);
+    expect(String(ok.data.image)).toMatch(/^data:image\/svg\+xml;base64,/);
+    expect(atob(String(ok.data.image).replace(/^data:image\/svg\+xml;base64,/, ""))).toContain("#3b6ef6");
+  });
+
   test("工作台 /content?file= 只吃目录内子文件：点名可读，.. 与越界路径 403，非目录 400", async () => {
     const made = await createOne("工作台材料");
     const folder = join(dataDir, "docs", "kit");
