@@ -100,6 +100,9 @@ export interface InboxApprovals {
   /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 里提交批准/退回后，
    *  对应的待审 request-review 单自动销账（verdict 即决定，不再重复点批准）。 */
   readonly resolveRequestReview: (deliverableId: string, approved: boolean, note?: string | null) => boolean;
+  /** 需求归档销账（owner 2026-12-06「归档了，但归档需求的审批还在」）：需求被主人亲手
+   *  归档后，它名下所有待批单随之作废——全部销掉（记已拒+作废注记），孤儿单绝根。 */
+  readonly resolveByRequirement: (requirementId: string, note?: string | null) => number;
   readonly auto: (action: string) => boolean;
   readonly setAuto: (action: string, on: boolean) => void;
   readonly list: () => { pending: InboxApproval[]; decided: InboxApproval[]; auto: Record<string, boolean> };
@@ -226,6 +229,32 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
       }
     }
     return true;
+  };
+
+  /** 需求归档销账（owner 2026-12-06）：某需求被主人亲手归档后，名下所有待批单
+   *  （request-review 等）随之作废——记「已拒 + 作废注记」（审批模型没有「作废」态,
+   *  注记说明真相）。返回销掉的张数。 */
+  const resolveByRequirement = (requirementId: string, note?: string | null): number => {
+    const matching = file.approvals.filter(
+      (item) => item.status === "pending" && item.detail?.requirement === requirementId,
+    );
+    if (matching.length === 0) return 0;
+    for (const entry of matching) {
+      entry.status = "denied";
+      entry.note = `需求已归档（主人亲手），本单随之作废${note ? `（${note}）` : ""}`;
+      entry.result = { ok: true, requirement_id: entry.detail?.requirement ?? undefined };
+      entry.decided_at = new Date().toISOString();
+      recordDecision(entry, "butler.action.denied", entry.note);
+    }
+    save();
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+        // 面板刷新失败不影响销账。
+      }
+    }
+    return matching.length;
   };
 
   const refresh = (key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }): boolean => {
@@ -424,6 +453,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     byKey,
     refresh,
     resolveRequestReview,
+    resolveByRequirement,
     auto,
     setAuto,
     list,

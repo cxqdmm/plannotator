@@ -514,6 +514,14 @@ describe("需求变更与收敛", () => {
     expect(files.find((f) => f.path === "references")?.dir).toBe(true);
   });
 
+  test("归档回调 onArchived:归档时带 id+title（审批面板据此销该需求的待批单）", async () => {
+    const calls: { id: string; title: string }[] = [];
+    module = createBunRequirementRoutes({ dataDir, onArchived: (id, title) => calls.push({ id, title }) });
+    const made = await createOne("回调测试单");
+    await call("POST", `/api/requirements/${made.id}/archive`);
+    expect(calls).toEqual([{ id: made.id, title: "回调测试单" }]);
+  });
+
   test("svg 交付物（Windows 盘符绝对 ref）预览按图返回:绝对判定认盘符,不再误拼根（owl-brick 案）", async () => {
     // 复现生产条件:接上 projectRootOf（返回一个诱饵根——绝对 ref 旧判定会误拼到它下面）
     module = createBunRequirementRoutes({ dataDir, projectRootOf: () => join(dataDir, "decoy-project-root") });

@@ -4570,6 +4570,11 @@ data: {}\n\n`)) : () => {};
       const child = Bun.spawn([...selfCommand, "annotate", file, "--gate", "--json"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true, env: { ...process.env, PLANNOTATOR_SKIP_BROWSER_OPEN: "1" } });
       return Promise.all([new Response(child.stdout).text(), child.exited]).then(([stdout, code]) => ({ stdout, code }));
     },
+    // 归档销账（owner 2026-12-06「归档了，但归档需求的审批还在」）:需求被主人归档后，
+    // 它名下的待批单（送审等）随之作废——审批面板据此销账，孤儿单绝根。
+    onArchived: (id, title) => {
+      approvals.resolveByRequirement(id, title ? `《${title}》已归档` : undefined);
+    },
     // 手动代码评审（工坊入口）：项目根 → 常驻评审页。比较对象（未提交/分支/提交…）页面里随时切。
     // 幂等：同一项目已有活着的常驻评审页就直接复用它的地址，重复点击打开同一个链接。
     startCodeReview: options.reviewHtml
@@ -5234,6 +5239,20 @@ data: {}\n\n`)) : () => {};
       : null;
   // An approval marked approved before a crash is run once its executor exists.
   void approvals.resume();
+  // 孤儿单收口（owner 2026-12-06「归档了，但归档需求的审批还在」）:启动时扫一遍——
+  // 需求已归档而它的待批单还挂着的（归档销账接线前留下的、或任何路径的漏网），
+  // 一并作废。新归档走 onArchived 即时销；这条管存量。
+  void (async () => {
+    try {
+      const archived = [
+        ...requirements.store.list(false).requirements,
+        ...requirements.store.list(true).requirements,
+      ].filter((r) => r.archived_at != null);
+      for (const r of archived) approvals.resolveByRequirement(r.id, `《${r.title}》已归档`);
+    } catch {
+      // 清扫失败不挡启动。
+    }
+  })();
 
   const butler = new Butler({
     digests: () => butlerEvents.takeDigest(),

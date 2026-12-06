@@ -75,6 +75,36 @@ function postDecide(api: ReturnType<typeof make>, id: string, body: Record<strin
   );
 }
 
+test("resolveByRequirement:归档后名下待批单全部作废（记已拒+作废注记）,别家不受波及", () => {
+  const api = make();
+  api.request({
+    action: "request-review",
+    title: "送审:独角兽 v4",
+    summary: "等主人裁决",
+    detail: { requirement: "req_a", card: "# 卡" },
+    payload: { requirement: "req_a", deliverable: "dlv_a", idempotency_key: "k-rr-a" },
+    idempotency_key: "k-rr-a",
+    event_id: null,
+  });
+  api.request({
+    action: "request-review",
+    title: "送审:别家的单",
+    summary: "等主人裁决",
+    detail: { requirement: "req_b", card: "# 卡" },
+    payload: { requirement: "req_b", deliverable: "dlv_b", idempotency_key: "k-rr-b" },
+    idempotency_key: "k-rr-b",
+    event_id: null,
+  });
+  const n = api.resolveByRequirement("req_a", "《独角兽》已归档");
+  expect(n).toBe(1);
+  const list = api.list();
+  expect(list.pending).toHaveLength(1);
+  expect(list.pending[0]!.detail?.requirement).toBe("req_b");
+  const settled = list.decided.at(-1)!;
+  expect(settled.status).toBe("denied");
+  expect(settled.note ?? "").toContain("需求已归档（主人亲手）");
+});
+
 describe("the approval records", () => {
   test("a request is pending, deduped by key, and the window's list never carries the payload", async () => {
     const api = make();
