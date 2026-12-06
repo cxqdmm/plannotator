@@ -68,6 +68,21 @@ export function ButlerNoticeRail({
     if (!readIds.includes(id)) onMarkRead(id);
   };
 
+  /** 按需求分组（owner 2026-12-06「相同需求的消息放一个大 group,group 标题就是需求名」）：
+   *  events 已最新在上,组的插入序 = 首卡序 = 新组在上;无归属的落「未归属」组。 */
+  const groups: { name: string; turns: NoticeTurn[] }[] = [];
+  const byKey = new Map<string, { name: string; turns: NoticeTurn[] }>();
+  for (const turn of events) {
+    const key = turn.req ?? '';
+    let group = byKey.get(key);
+    if (!group) {
+      group = { name: turn.reqTitle || turn.req || '未归属', turns: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.turns.push(turn);
+  }
+
   return (
     <div className={`ib-notice-rail${openId ? ' open' : ''}`} aria-label="管家消息">
       <div className="ib-notice-h">
@@ -87,7 +102,15 @@ export function ButlerNoticeRail({
       </div>
       <div className="ib-notice-body">
         {events.length === 0 && <div className="ib-notice-empty">有事我会卡片通知您；想问什么随时在下面说。</div>}
-        {events.map((turn) => {
+        {groups.map((group) => {
+          const groupUnread = group.turns.filter((turn) => !readIds.includes(cardIdOf(turn))).length;
+          return (
+            <div key={group.name} className="ib-notice-grp">
+              <div className="ib-notice-grp-h">
+                <b>{group.name}</b>
+                <span>{group.turns.length} 条{groupUnread > 0 ? ` · ${groupUnread} 未读` : ''}</span>
+              </div>
+              {group.turns.map((turn) => {
           const id = cardIdOf(turn);
           const open = openId === id;
           const isUnread = !readIds.includes(id);
@@ -101,9 +124,6 @@ export function ButlerNoticeRail({
               onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}
             >
               <div className="top">
-                {/* 需求名占头部首位（owner 2026-12-06「头部放需求名称,更显眼」）:粗体墨色,
-                    一眼知道这条消息属于哪单;无归属的卡不占位 */}
-                {(turn.reqTitle || turn.req) && <b className="req-name">{turn.reqTitle || turn.req}</b>}
                 <span className={`k ${CHANNEL_CLASS[turn.channel ?? ''] ?? ''}`}>{CHANNEL_WORD[turn.channel ?? ''] ?? '消息'}</span>
                 <span className="t">{timeOf(turn.at)}</span>
                 {isUnread && <span className="dot" />}
@@ -142,6 +162,9 @@ export function ButlerNoticeRail({
                   </button>
                 </div>
               )}
+            </div>
+          );
+        })}
             </div>
           );
         })}

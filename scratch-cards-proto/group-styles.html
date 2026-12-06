@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>管家消息分组样式 · 三变体（V1 编辑部小签 / V2 需求色点 / V3 粘性组头）</title>
+<!--
+  原型计划（owner 2026-12-06「分组的样式有点丑了」——现行组头 = 主题色左粗线+浅染底,
+  正是 Soft 体系该避讳的老套路）。三变体全部回归 Soft 安静词汇,只换组头语法：
+    V1 编辑部小签 —— 小号灰签 + 通栏发丝线,卡片全宽;最安静
+    V2 需求色点   —— 每需求一枚稳定色点（色相轮轮转）+ 粗体名;扫读最快,颜色编码
+    V3 粘性组头   —— 安静组头滚动时钉在栏顶,长列表随时知道身在哪个需求
+  数据形状 = 真实现状:图标化组 5 张（3 未读）/独角兽 2 张/未归属 1 张。
+-->
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  --card: #ffffff;
+  --raise: #efeee9;
+  --hover: rgba(239, 238, 233, 0.6);
+  --lit: color-mix(in oklch, #3b6ef6 9%, #ffffff);
+  --ink: #33312d;
+  --quiet: #7d7a73;
+  --faint: #a8a49b;
+  --accent: #3b6ef6;
+  --ok: #27a644;
+  --warn-ink: #8a4a10;
+  --line: rgba(51, 49, 45, 0.07);
+  --shadow: 0 0 0 1px rgba(51,49,45,0.055), inset 0 1px 0 rgba(255,255,255,0.9), 0 8px 22px -12px rgba(58,54,44,0.22);
+  --shadow-hover: 0 0 0 1px rgba(51,49,45,0.08), 0 14px 32px -12px rgba(58,54,44,0.26);
+  --mono: ui-monospace, 'SF Mono', Consolas, monospace;
+  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: var(--ink);
+  background: radial-gradient(110% 64% at 50% -10%, rgba(59,110,246,0.05), transparent 62%), #f6f5f2;
+  height: 100vh; overflow: hidden;
+}
+.proto-bar {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 90;
+  display: flex; align-items: center; gap: 10px;
+  background: #1b1b1a; color: #fff; border-radius: 999px; padding: 8px 14px;
+  box-shadow: 0 10px 30px -8px rgba(0,0,0,0.45); font-size: 12px;
+}
+.proto-bar button { width: 26px; height: 26px; border-radius: 999px; border: 0; cursor: pointer; background: rgba(255,255,255,0.14); color: #fff; font-size: 13px; }
+.proto-bar button:hover { background: rgba(255,255,255,0.28); }
+.proto-bar .label b { font-weight: 700; }
+.proto-bar .label span { opacity: 0.72; }
+.proto-bar .keys { opacity: 0.55; font-size: 10.5px; }
+
+.stage { height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.chatcol {
+  width: min(560px, 100%); height: 100%;
+  background: var(--card); border-radius: 16px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; overflow: hidden; position: relative;
+}
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.chat-head b { font-size: 13.5px; font-weight: 650; }
+.chat-head span { font-size: 11px; color: var(--faint); }
+.notice { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 14px; display: flex; flex-direction: column; }
+.notice-h { display: flex; align-items: baseline; gap: 7px; padding: 0 2px 10px; flex: none; }
+.notice-h b { font-size: 12px; font-weight: 650; }
+.notice-h .n { font-size: 10.5px; color: var(--accent); font-weight: 650; }
+.notice-h .clear { margin-left: auto; border: 0; background: var(--raise); color: var(--quiet); border-radius: 999px; padding: 2px 9px; font: 500 10px/1.4 inherit; cursor: pointer; }
+
+/* 卡面（三变体共用） */
+.ncard { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 10px 12px; cursor: pointer; transition: transform 140ms ease, box-shadow 140ms ease; }
+.ncard:hover { transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+.ncard.unread { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--accent) 28%, transparent), var(--shadow); }
+.ncard .top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ncard .k { font-size: 10px; font-weight: 650; color: var(--accent); background: var(--lit); border-radius: 999px; padding: 1px 8px; }
+.ncard .k.group { color: #17703a; background: color-mix(in oklab, #27a644 10%, #fff); }
+.ncard .k.review { color: var(--warn-ink); background: color-mix(in oklab, #b45309 10%, #fff); }
+.ncard .t { margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
+.ncard .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--accent); flex: none; }
+.ncard .txt { font-size: 12px; line-height: 1.6; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ncard.unread .txt { font-weight: 550; }
+
+/* ═══ V1 · 编辑部小签:小灰签 + 通栏发丝线,卡片全宽 ═══ */
+.v1-grp { margin-bottom: 14px; }
+.v1-grp:last-child { margin-bottom: 2px; }
+.v1-h {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 0 2px 6px; margin-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.v1-h b { font-size: 11px; font-weight: 650; color: var(--quiet); letter-spacing: 0.3px; }
+.v1-h .n { font-size: 10px; color: var(--faint); }
+.v1-h .u { font-size: 10px; color: var(--accent); font-weight: 600; }
+.v1-grp .ncard { margin-bottom: 7px; }
+.v1-grp .ncard:last-child { margin-bottom: 0; }
+
+/* ═══ V2 · 需求色点:每需求一枚稳定色点 + 粗体名,无规则 ═══ */
+.v2-grp { margin-bottom: 16px; }
+.v2-h { display: flex; align-items: center; gap: 7px; padding: 0 2px 7px; }
+.v2-h .hue { width: 9px; height: 9px; border-radius: 99px; flex: none; }
+.v2-h b { font-size: 12px; font-weight: 700; color: var(--ink); }
+.v2-h .n { margin-left: auto; font-size: 10px; color: var(--faint); font-family: var(--mono); }
+.v2-grp .ncard { margin-bottom: 7px; }
+.v2-grp .ncard:last-child { margin-bottom: 0; }
+.v2-grp .ncard .top .hue-mini { width: 7px; height: 7px; border-radius: 99px; flex: none; }
+
+/* ═══ V3 · 粘性组头:安静组头滚动时钉在栏顶 ═══ */
+.v3-grp { margin-bottom: 14px; }
+.v3-h {
+  position: sticky; top: -12px; z-index: 2;
+  display: flex; align-items: baseline; gap: 8px;
+  background: linear-gradient(var(--card) 78%, transparent);
+  padding: 10px 2px 6px; margin: 0 -2px 7px;
+}
+.v3-h b { font-size: 11.5px; font-weight: 650; color: var(--quiet); }
+.v3-h .n { margin-left: auto; font-size: 9.5px; color: var(--faint); font-family: var(--mono); }
+.v3-grp .ncard { margin-bottom: 7px; }
+
+[data-v] .v1, [data-v] .v2, [data-v] .v3 { display: none !important; }
+body[data-v="1"] .v1 { display: block !important; }
+body[data-v="2"] .v2 { display: block !important; }
+body[data-v="3"] .v3 { display: block !important; }
+</style>
+</head>
+<body data-v="1">
+
+<div class="stage">
+  <div class="chatcol">
+    <div class="chat-head"><b>管家</b><span>消息卡片栏 · 分组样式对比</span></div>
+    <div class="notice">
+      <div class="notice-h"><b>管家消息</b><span class="n">5 条 · 3 未读</span><button class="clear">清除已读</button></div>
+
+      <!-- ═══ V1 · 编辑部小签 ═══ -->
+      <div class="v1">
+        <div class="v1-grp">
+          <div class="v1-h"><b>管家台界面图标化</b><span class="u">1 未读</span><span class="n">5 条</span></div>
+          <div class="ncard unread">
+            <div class="top"><span class="k">唤醒</span><span class="t">21:04</span><span class="dot"></span></div>
+            <div class="txt">设计文档《独角兽 v4·迪士尼萌化稿（静态 ui/unicorn-v4.svg + 动效 ui/unicorn-v4-anim.svg，预览与新旧对比图在 spec-assets）》已批准</div>
+          </div>
+          <div class="ncard unread">
+            <div class="top"><span class="k group">组处理</span><span class="t">21:04</span><span class="dot"></span></div>
+            <div class="txt">管家: 主人通过了交付物《独角兽 v4》的裁决（合并 2 条）</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">21:03</span></div>
+            <div class="txt">「验收清单到账」已批准；「完成前要两样」转给会话执行</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">20:37</span></div>
+            <div class="txt">验收清单到了——先取交付物 id 挂送审；另有个要紧提醒一并带话</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">18:13</span></div>
+            <div class="txt">验收清单到位——先取交付物 id 挂送审；另有一个重要的事一并守护</div>
+          </div>
+        </div>
+        <div class="v1-grp">
+          <div class="v1-h"><b>把独角兽接入 owl-pet</b><span class="n">2 条</span></div>
+          <div class="ncard">
+            <div class="top"><span class="k">唤醒</span><span class="t">17:56</span></div>
+            <div class="txt">独角兽组消费完：v4 萌化稿登记并送审，改动清单已转达</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">17:41</span></div>
+            <div class="txt">为 owl-pet 设计独角兽形象：会话汇报 v4 萌化稿已出</div>
+          </div>
+        </div>
+        <div class="v1-grp">
+          <div class="v1-h"><b>未归属</b><span class="n">1 条</span></div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">17:26</span></div>
+            <div class="txt">【对主人说】探针收件箱闲置 46 分钟，按约定再等一轮；下轮没动静就停止它</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══ V2 · 需求色点 ═══ -->
+      <div class="v2">
+        <div class="v2-grp">
+          <div class="v2-h"><span class="hue" style="background:#3b6ef6"></span><b>管家台界面图标化</b><span class="n">5 条 · 1 未读</span></div>
+          <div class="ncard unread">
+            <div class="top"><span class="hue-mini" style="background:#3b6ef6"></span><span class="k">唤醒</span><span class="t">21:04</span><span class="dot"></span></div>
+            <div class="txt">设计文档《独角兽 v4·迪士尼萌化稿（静态 + 动效，预览与新旧对比图在 spec-assets）》已批准</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="hue-mini" style="background:#3b6ef6"></span><span class="k group">组处理</span><span class="t">21:04</span></div>
+            <div class="txt">管家: 主人通过了交付物《独角兽 v4》的裁决（合并 2 条）</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="hue-mini" style="background:#3b6ef6"></span><span class="k review">回顾</span><span class="t">21:03</span></div>
+            <div class="txt">「验收清单到账」已批准；「完成前要两样」转给会话执行</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="hue-mini" style="background:#3b6ef6"></span><span class="k group">组处理</span><span class="t">20:37</span></div>
+            <div class="txt">验收清单到了——先取交付物 id 挂送审；另有一个要紧提醒</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="hue-mini" style="background:#3b6ef6"></span><span class="k group">组处理</span><span class="t">18:13</span></div>
+            <div class="txt">验收清单到位——先取交付物 id 挂送审</div>
+          </div>
+        </div>
+        <div class="v2-grp">
+          <div class="v2-h"><span class="hue" style="background:#0e9888"></span><b>把独角兽接入 owl-pet</b><span class="n">2 条</span></div>
+          <div class="ncard">
+            <div class="top"><span class="hue-mini" style="background:#0e9888"></span><span class="k">唤醒</span><span class="t">17:56</span></div>
+            <div class="txt">独角兽组消费完：v4 萌化稿登记并送审，改动清单已转达</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="hue-mini" style="background:#0e9888"></span><span class="k group">组处理</span><span class="t">17:41</span></div>
+            <div class="txt">会话汇报 v4 萌化稿已出（迪士尼萌化方向）</div>
+          </div>
+        </div>
+        <div class="v2-grp">
+          <div class="v2-h"><span class="hue" style="background:#d0a83c"></span><b>未归属</b><span class="n">1 条</span></div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">17:26</span></div>
+            <div class="txt">【对主人说】探针收件箱闲置 46 分钟，再等一轮就停它</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══ V3 · 粘性组头 ═══ -->
+      <div class="v3">
+        <div class="v3-grp">
+          <div class="v3-h"><b>管家台界面图标化</b><span class="n">5 条 · 1 未读</span></div>
+          <div class="ncard unread">
+            <div class="top"><span class="k">唤醒</span><span class="t">21:04</span><span class="dot"></span></div>
+            <div class="txt">设计文档《独角兽 v4·迪士尼萌化稿（静态 + 动效，预览与新旧对比图在 spec-assets）》已批准</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">21:04</span></div>
+            <div class="txt">管家: 主人通过了交付物《独角兽 v4》的裁决（合并 2 条）</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">21:03</span></div>
+            <div class="txt">「验收清单到账」已批准；「完成前要两样」转给会话执行</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">20:37</span></div>
+            <div class="txt">验收清单到了——先取交付物 id 挂送审；另有一个要紧提醒</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">18:13</span></div>
+            <div class="txt">验收清单到位——先取交付物 id 挂送审</div>
+          </div>
+        </div>
+        <div class="v3-grp">
+          <div class="v3-h"><b>把独角兽接入 owl-pet</b><span class="n">2 条</span></div>
+          <div class="ncard">
+            <div class="top"><span class="k">唤醒</span><span class="t">17:56</span></div>
+            <div class="txt">独角兽组消费完：v4 萌化稿登记并送审，改动清单已转达</div>
+          </div>
+          <div class="ncard">
+            <div class="top"><span class="k group">组处理</span><span class="t">17:41</span></div>
+            <div class="txt">会话汇报 v4 萌化稿已出（迪士尼萌化方向）</div>
+          </div>
+        </div>
+        <div class="v3-grp">
+          <div class="v3-h"><b>未归属</b><span class="n">1 条</span></div>
+          <div class="ncard">
+            <div class="top"><span class="k review">回顾</span><span class="t">17:26</span></div>
+            <div class="txt">【对主人说】探针收件箱闲置 46 分钟，再等一轮就停它</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="proto-bar">
+  <button data-prev aria-label="上一变体">‹</button>
+  <span class="label"><b data-vlabel>V1</b> <span data-vname>编辑部小签</span></span>
+  <button data-next aria-label="下一变体">›</button>
+  <span class="keys">← → 或 1/2/3（组内可滚动感受 V3 粘性头）</span>
+</div>
+
+<script>
+  const names = { 1: 'V1 编辑部小签', 2: 'V2 需求色点', 3: 'V3 粘性组头' };
+  const order = ['1', '2', '3'];
+  const setV = (v) => {
+    document.body.dataset.v = v;
+    document.querySelector('[data-vlabel]').textContent = 'V' + v;
+    document.querySelector('[data-vname]').textContent = names[v];
+  };
+  const cur = () => document.body.dataset.v;
+  const cycle = (dir) => setV(order[(order.indexOf(cur()) + dir + order.length) % order.length]);
+  document.querySelector('[data-prev]').onclick = () => cycle(-1);
+  document.querySelector('[data-next]').onclick = () => cycle(1);
+  addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea') || e.isComposing) return;
+    if (e.key === 'ArrowLeft') cycle(-1);
+    if (e.key === 'ArrowRight') cycle(1);
+    if (e.key === '1') setV('1');
+    if (e.key === '2') setV('2');
+    if (e.key === '3') setV('3');
+  });
+</script>
+</body>
+</html>

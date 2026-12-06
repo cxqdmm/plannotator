@@ -21,7 +21,7 @@ const TURNS: RailTurn[] = [
   { at: '2026-12-06T14:32:00.000Z', role: 'butler', text: '独角兽组消费完：v4 萌化稿登记并送审', origin: 'event', channel: 'group', req: 'req_unicorn', reqTitle: '独角兽形象' },
   { at: '2026-12-06T14:40:00.000Z', role: 'you', text: '独角兽那边怎么样？' },
   { at: '2026-12-06T14:41:00.000Z', role: 'butler', text: 'v4 已交付送审，等您过目。', origin: 'asked' },
-  { at: JX.at, role: 'butler', text: JX.text, origin: 'event', channel: 'wake' },
+  { at: JX.at, role: 'butler', text: JX.text, origin: 'event', channel: 'wake', req: 'req_jingxian', reqTitle: '泾县旅游海报' },
 ];
 
 let root: Root | null = null;
@@ -64,10 +64,11 @@ test('分流:event 出卡,asked/you 不进卡片栏', () => {
     expect(texts.join('|')).toContain('泾县海报巨图');
     expect(texts.join('|')).not.toContain('独角兽那边怎么样');
     expect(texts.join('|')).not.toContain('v4 已交付送审，等您过目');
-    // 需求名进卡片头部（owner 2026-12-06「头部放需求名称,更显眼」——旧版灰签在卡底看不出来）
-    const headName = cards.map((c) => c.querySelector('.top .req-name')?.textContent ?? null);
-    expect(headName.filter(Boolean)).toEqual(['独角兽形象']); // 只有带 req 的卡有
-    expect(host!.querySelectorAll('[data-reqtag]')).toHaveLength(0); // 旧卡底灰签退役
+    // 按需求分组（owner 2026-12-06「相同需求的消息放一个大 group,group 标题就是需求名」）:
+    // 组按最新卡排序,无归属的落「未归属」组;卡上不再重复需求名
+    const grpNames = Array.from(host!.querySelectorAll('.ib-notice-grp-h b')).map((b) => b.textContent);
+    expect(grpNames).toEqual(['泾县旅游海报', '独角兽形象', '未归属']);
+    expect(host!.querySelectorAll('.req-name')).toHaveLength(0);
   });
 
   test('未读:readIds 之外的卡带未读点,头部计数正确', () => {
