@@ -969,7 +969,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     return {
       title: `审阅：${deliverable.title || deliverable.id}`,
       summary: `《${record.title}》的${DELIVERABLE_KIND_LABELS[deliverable.kind]}已交付，等主人裁决`,
-      detail: { requirement: requirement.value, deliverable: deliverable.id, kind: deliverable.kind },
+      detail: { requirement: requirement.value, deliverable: deliverable.id, kind: deliverable.kind, ref: deliverable.ref },
       payload,
     };
   };

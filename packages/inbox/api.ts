@@ -2409,6 +2409,9 @@ export interface InboxButlerApproval {
     /** request-review 送审单：材料所在的交付物（requirement 在上文字段已有）。 */
     deliverable?: string;
     kind?: string;
+    /** 交付物 ref（owner 2026-12-05 svg-icons 案）：客户端据此判断评审页吃不吃这份材料
+     *  （单文档才可开评审页;目录/多文件走卡上预览+批准/拒绝）。旧单没有此字段。 */
+    ref?: string;
   };
   requested_at: string;
   decided_at: string | null;

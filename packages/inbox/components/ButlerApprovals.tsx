@@ -102,6 +102,11 @@ export function ApprovalCard({
   const agent = approval.detail.agent ?? null;
   const card = approval.detail.card ?? '';
   const noteId = `butler-ap-note-${approval.id}`;
+  // 审阅按钮的诚实性（owner 2026-12-05 svg-icons 案「点审阅提示 Only documents open
+  // for review」）：评审页只吃单文档（md/markdown/txt/html）——kind 非 design-doc、
+  // 或 ref 明摆着是目录/非文档时不显示按钮,改给指引（材料预览就在卡上,批准/拒绝照走）。
+  // 旧单没有 ref 字段:kind=design-doc 时按可审阅处理（历史上 design-doc 的 ref 都是文档）。
+  const reviewable = approval.detail.kind === 'design-doc' && (!approval.detail.ref || /\.(md|markdown|txt|html?)$/i.test(approval.detail.ref));
   return (
     <article className="ib-butler-ap-card" data-action={approval.action}>
       <header className="ib-butler-ap-cardhead">
@@ -170,7 +175,10 @@ export function ApprovalCard({
           onChange={(event) => setNote(event.target.value)}
         />
         <div className="ib-butler-ap-actions">
-          {approval.action === 'request-review' && (
+          {approval.action === 'request-review' && !reviewable && (
+            <span className="ib-butler-ap-noreview">这份是多文件/清单类交付，评审页只吃单文档——看上方材料预览，直接批准 / 拒绝即可。</span>
+          )}
+          {approval.action === 'request-review' && reviewable && (
             <button
               type="button"
               className="ib-butler-ap-review"

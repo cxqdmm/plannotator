@@ -1016,3 +1016,6 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 .ib-butler-desk * { scrollbar-width: none; }
 .ib-butler-desk::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .ib-butler-desk *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* 不可开评审页的送审单指引（svg-icons 案）：替代审阅按钮的灰字。 */
+.ib-butler-approvals .ib-butler-ap-noreview { font-size: 11.5px; line-height: 1.6; color: var(--s-faint, var(--muted-foreground, #7d7a73)); padding: 2px 0; }
