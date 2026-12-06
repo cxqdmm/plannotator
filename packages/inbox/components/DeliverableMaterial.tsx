@@ -16,6 +16,22 @@ import { deliverableContent, deliverableFiles, type DeliverableContent } from '.
 /** ≤1MB 整篇直读直渲（spec 大文件阈值定案）；更大的走分段懒加载。调参改这一处。 */
 export const INLINE_LIMIT = 1024 * 1024;
 
+/** html 预览的本地素材水合上限（owl-ink 案:相对图片引用逐个内联,超过留原样不再取）。 */
+const HYDRATE_MAX_ASSETS = 24;
+
+/** html 里相对路径的 src/href（非 http/data/blob/#/绝对路径/空）——水合的对象。 */
+function relativeAssetsOf(html: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const match of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi)) {
+    const ref = match[1]!;
+    if (ref === '' || /^(https?:|data:|blob:|#|[a-zA-Z]:[\\/]|\/)/i.test(ref)) continue;
+    if (!seen.has(ref)) { seen.add(ref); out.push(ref); }
+    if (out.length >= HYDRATE_MAX_ASSETS) break;
+  }
+  return out;
+}
+
 /** 按文件名分用途（md 走 markdown 渲染，其余文本等宽；html 由服务端 html 标志定）。 */
 export function fileKindOf(name: string): 'md' | 'text' | 'html' | 'image' | 'binary' {
   const lower = name.toLowerCase();
@@ -47,6 +63,16 @@ function cspSrcdoc(html: string): string {
   return `<!doctype html><html><head>${meta}</head><body>${html}</body></html>`;
 }
 
+/** 水合（owl-ink 案）：把 html 里已取回的相对引用替换为 data URI;没取回的留原样。 */
+function hydrateHtml(html: string, map: Record<string, string>): string {
+  const keys = Object.keys(map);
+  if (keys.length === 0) return html;
+  return html.replace(/\b(?:src|href)\s*=\s*(["'])([^"']+)\1/gi, (whole, quote: string, ref: string) => {
+    const uri = map[ref];
+    return uri ? `${whole.slice(0, whole.indexOf(quote))}${quote}${uri}${quote}` : whole;
+  });
+}
+
 export function DeliverableMaterial({
   requirementId,
   deliverableId,
@@ -69,6 +95,9 @@ export function DeliverableMaterial({
   const [state, setState] = useState<Loaded | null>(null);
   const [view, setView] = useState<'preview' | 'source'>('preview');
   const [loadingMore, setLoadingMore] = useState(false);
+  /** html 预览的本地素材水合（owl-ink 案）:相对图片引用 → data URI 的映射。 */
+  const [hydrated, setHydrated] = useState<Record<string, string>>({});
+  const [hydrating, setHydrating] = useState(false);
   const stateRef = useRef<Loaded | null>(null);
   stateRef.current = state;
   const moreRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +107,7 @@ export function DeliverableMaterial({
     setView('preview');
     setLoadingMore(false);
     setState(null);
+    setHydrated({});
     const desk = size === 'desk';
     // 分段读的条件：台内 + 已知超阈值。第一次就带 from=0 走分段路；其余一把读全。
     const segmented = desk && sizeHint !== undefined && sizeHint > INLINE_LIMIT;
@@ -114,6 +144,34 @@ export function DeliverableMaterial({
     };
     // sizeHint 变化意味着换文件，file/name 同理：整组作依赖。
   }, [requirementId, deliverableId, size, file, name, sizeHint]);
+
+  // html 本地素材水合（owl-ink 案,owner 2026-12-06「审阅主人看不到图片」）：材料是 html
+  // 且引用了相对路径的兄弟文件（<img src="owl-ink-final.svg">）——iframe 的 CSP 只放行
+  // data:/blob:,相对引用必空白。预览前经 /content?file= 逐个取回转 data URI 内联;
+  // CSP 与沙箱语义不动（零脚本零网络照旧）。取失败的引用留原样（预览其余部分照常）。
+  useEffect(() => {
+    if (size !== 'desk' || !state || state.kind !== 'text' || !state.html) return;
+    const html = state.segments.join('');
+    const assets = relativeAssetsOf(html);
+    if (assets.length === 0) { setHydrating(false); return; }
+    let alive = true;
+    setHydrating(true);
+    void (async () => {
+      const map: Record<string, string> = {};
+      for (const ref of assets) {
+        try {
+          const answer = await deliverableContent(requirementId, deliverableId, { file: ref, full: true });
+          if (!alive) return;
+          if (answer.image) { map[ref] = answer.image; continue; }
+          if (typeof answer.text === 'string') {
+            map[ref] = `data:text/plain;charset=utf-8;base64,${btoa(unescape(encodeURIComponent(answer.text)))}`;
+          }
+        } catch { /* 取不到的留原样 */ }
+      }
+      if (alive) { setHydrated(map); setHydrating(false); }
+    })();
+    return () => { alive = false; };
+  }, [size, state, requirementId, deliverableId, file]);
 
   // 懒加载续段（台内分段态）：哨兵进入视口（提前 400px）就取下一段，行边界切段直接 append。
   useEffect(() => {
@@ -203,7 +261,8 @@ export function DeliverableMaterial({
             )}
             {preview ? (
               <>
-                <iframe className="ib-dlvmat-frame" sandbox="" srcDoc={cspSrcdoc(joined)} title="HTML 预览" />
+                <iframe className="ib-dlvmat-frame" sandbox="" srcDoc={cspSrcdoc(hydrateHtml(joined, hydrated))} title="HTML 预览" />
+                {hydrating && <p className="ib-dlvmat-note">正在内联本地图片…</p>}
                 {previewCut && <p className="ib-dlvmat-note">文件过大，预览只含前 {fmt(INLINE_LIMIT)} 字；切「源码」分段读全。</p>}
               </>
             ) : state.md ? (
@@ -223,7 +282,7 @@ export function DeliverableMaterial({
         );
       }
     }
-  }, [state, view, loadingMore]);
+  }, [state, view, loadingMore, hydrated]);
 
   return (
     <div className="ib-butler-ap-material" data-dlvmat={size}>
