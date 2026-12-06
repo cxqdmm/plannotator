@@ -1112,3 +1112,30 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 @media (max-width: 1100px) {
   .ib-notice-rail { width: 100%; max-height: 180px; }
 }
+
+/* ── 图标化（doc/管家台图标化-spec.html；owner 2026-12-06 三定案：线性 Outline 风格族、
+   纯 A 呈现「图标为主，文字退为 title/aria」、裁决词保留文字 + 图标前缀）──
+   描边 DNA 由 .pn-inbox svg.ib-ic 统一给（stroke 1.6 圆头 currentColor），这里只管
+   对齐、语义色与被图标替掉的词位的排版。 */
+.b-stage, .b-icmark { display: inline-flex; align-items: center; }
+.b-stage { color: var(--muted-foreground); }
+.b-stage[data-stage='done'] { color: var(--success, oklch(0.72 0.17 150)); }
+/* 行徽标：图标 + 可选数字；tone 走裁决同款语义色。 */
+.vb-badge { display: inline-flex; align-items: center; gap: 3px; }
+.vb-badge b { font-variant-numeric: tabular-nums; }
+.vb-badge.tone-ok { background: color-mix(in oklab, var(--success, oklch(0.72 0.17 150)) 13%, transparent); color: color-mix(in oklab, var(--success, oklch(0.72 0.17 150)) 80%, var(--foreground)); box-shadow: none; }
+.vb-badge.tone-warn { background: color-mix(in oklab, var(--warning, oklch(0.75 0.15 85)) 16%, transparent); color: color-mix(in oklab, var(--warning, oklch(0.75 0.15 85)) 78%, var(--foreground)); box-shadow: none; }
+/* 计数胶囊与全局待批条：图标与数字/文字的对齐。 */
+.ib-butler-holdchip, .ib-butler-runchip { gap: 4px; }
+.ib-desk-gpending > b { display: flex; align-items: center; gap: 5px; }
+/* 聚焦 facts：终端/无会话图标与数字同行。 */
+.ib-desk-fhead .fact { display: inline-flex; align-items: center; gap: 4px; }
+.ib-desk-fhead .fact b { font-variant-numeric: tabular-nums; }
+/* 审批 kind 徽：浅染胶囊里图标替字（词在 title/aria）。 */
+.ib-butler-approvals .ib-butler-ap-kind { display: inline-flex; align-items: center; }
+.ib-butler-approvals .ib-butler-ap-railitem .k { display: inline-flex; align-items: center; }
+/* 决定状态签与裁决胶囊：图标 + 词（裁决词永留）。 */
+.ib-butler-ap-status { display: inline-flex; align-items: center; gap: 3px; }
+.ib-butler-dlv-verdict { gap: 3px; }
+/* 裁决按钮：文字保留 + 图标前缀（owner 定案③）。 */
+.ib-butler-ap-actions .ib-butler-ap-approve, .ib-butler-ap-actions .ib-butler-ap-deny { display: inline-flex; align-items: center; gap: 5px; }
