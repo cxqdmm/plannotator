@@ -15,20 +15,12 @@
  */
 import { useEffect, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
-import { DELIVERABLE_KIND_LABELS, requirementStageLabel } from '@plannotator/core/requirements-types';
-import type { RequirementStage } from '@plannotator/core/requirements-types';
+import { DELIVERABLE_KIND_LABELS } from '@plannotator/core/requirements-types';
 import { inboxApi, type InboxButlerLedgerRow, type InboxDeliverableRef } from '../api';
 import { annotateDeliverable } from '../requirements/api';
 import { Icon } from '../icons';
+import { ButlerStageIcon, ButlerGlyph, ButlerVerdictIcon } from './butlerIcons';
 import { GROUP_ACTOR_LABEL } from './LiveDuty';
-
-function stageWord(stage: string): string {
-  try {
-    return requirementStageLabel(stage as RequirementStage);
-  } catch {
-    return stage;
-  }
-}
 
 /** 交付物的短时间：今天给钟点，往年月日都给。 */
 function timeWord(iso: string): string {
@@ -233,7 +225,7 @@ export function ButlerLedger({
         {/* 返回箭头与需求标题在抽屉 header 的大标题上（owner 2026-11-28）；这里只放阶段与更新时间。 */}
         {detail && (
           <div className="ib-butler-led-headfull">
-            <span className="ib-butler-stagetext">{stageWord(detail.row.stage)}</span>
+            <span className="ib-butler-stagetext"><ButlerStageIcon stage={detail.row.stage} size={13} /></span>
             <span className="ib-butler-led-spacer" />
             {updated && <span className="ib-butler-led-updated">更新 {timeWord(updated)}</span>}
           </div>
@@ -335,8 +327,9 @@ function DeliverablesBlock({ deliverables, requirement }: { deliverables: InboxD
             <Icon name={kindIcon(entry.kind)} size={13} />
             <span className="ib-butler-dlv-title" title={`${DELIVERABLE_KIND_LABELS[entry.kind]} · ${entry.ref}`}>
               {deliverableTitle(entry)}
-              {entry.verdict === 'approved' && <span className="ib-butler-dlv-verdict ok">已批准</span>}
-              {entry.verdict === 'annotated' && <span className="ib-butler-dlv-verdict back">已退回</span>}
+              {/* 裁决词保留文字（owner 2026-12-06 定案③），图标只作前缀（spec §3 #11）。 */}
+              {entry.verdict === 'approved' && <span className="ib-butler-dlv-verdict ok"><ButlerVerdictIcon status="approved" size={11} />已批准</span>}
+              {entry.verdict === 'annotated' && <span className="ib-butler-dlv-verdict back"><ButlerVerdictIcon status="denied" size={11} />已退回</span>}
             </span>
             <span className="ib-butler-dlv-when">{timeWord(entry.created_at)}</span>
             <span className="ib-butler-dlv-acts">
@@ -366,11 +359,22 @@ function LedgerRow({ row, onOpen }: { row: InboxButlerLedgerRow; onOpen: () => v
     <button type="button" className="ib-butler-led-row" onClick={onOpen} data-archived={row.archived}>
       <div className="ib-butler-led-head">
         <span className="ib-butler-led-title">{row.title}</span>
-        <span className="ib-butler-stagetext">{stageWord(row.stage)}</span>
+        <span className="ib-butler-stagetext"><ButlerStageIcon stage={row.stage} size={13} /></span>
       </div>
+      {/* 图标化（spec §3 #10，纯 A）：需要你=人 + N，在跑=脉搏 + N，词在 title/aria。 */}
       <div className="ib-butler-led-meta">
-        {row.waiting > 0 && <span className="ib-butler-holdchip">需要你 {row.waiting}</span>}
-        {row.running > 0 && <span className="ib-butler-runchip">在跑 {row.running}</span>}
+        {row.waiting > 0 && (
+          <span className="ib-butler-holdchip" role="img" aria-label={`需要你 ${row.waiting}`} title="需要你——有事情等你">
+            <Icon name="user" size={11} />
+            {row.waiting}
+          </span>
+        )}
+        {row.running > 0 && (
+          <span className="ib-butler-runchip" role="img" aria-label={`在跑 ${row.running}`} title="在跑——活着的会话">
+            <ButlerGlyph draw="running" size={11} />
+            {row.running}
+          </span>
+        )}
         {row.next_action && row.next_action.text && <span className="ib-butler-led-next">{row.next_action.text}</span>}
       </div>
     </button>

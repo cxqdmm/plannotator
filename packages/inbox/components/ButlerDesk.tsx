@@ -16,9 +16,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { InboxButlerApproval, InboxButlerApprovalsModel, InboxButlerGroupItem, InboxButlerLedgerRow, InboxButlerQueueItem } from '../api';
 import { inboxApi } from '../api';
 import { reviewDeliverable } from '../requirements/api';
-import { requirementStageLabel, type RequirementStage, type Requirement } from '@plannotator/core/requirements-types';
+import type { Requirement } from '@plannotator/core/requirements-types';
 import { Tip } from '@plannotator/ui/components/inbox-thread/Tip';
-import { Icon } from '../icons';
+import { Icon, type IconName } from '../icons';
+import { ButlerStageIcon, ButlerGlyph, type ButlerDraw } from './butlerIcons';
 import { ButlerApprovals, ACTION_LABEL } from './ButlerApprovals';
 import { RequirementSessions, useArchivedRows } from '../requirements/components/RequirementsPanel';
 import { useRequirements } from '../requirements/useRequirements';
@@ -32,14 +33,6 @@ import { ButlerTrace } from './ButlerTrace';
 
 /** 回顾决定词（与 LiveDuty 同一张词表）。 */
 const REVIEW_DECISION_WORD: Record<string, string> = { nagged_session: '已催会话', escalated_owner: '已上报', awaiting_owner: '等主人', holding: '按约定待命', advanced: '管家推进', noop: '看过无事' };
-
-const stageWord = (stage: string): string => {
-  try {
-    return requirementStageLabel(stage as RequirementStage);
-  } catch {
-    return stage;
-  }
-};
 
 export function ButlerDesk({
   rows,
@@ -154,9 +147,19 @@ export function ButlerDesk({
       <header className="ib-desk-head">
         <h2>管家台</h2>
         <div className="ib-desk-tri" aria-label="全局三数">
-          <span className="chip deep">需要你 <b>{totals.needYou}</b></span>
-          <span className="chip">在跑 <b>{totals.running}</b></span>
-          <span className="chip">待批 <b>{totals.pending}</b></span>
+          {/* 图标化（spec §2，owner 2026-12-06 纯 A）：图标为主，全词在 title/aria。 */}
+          <span className="chip deep" role="img" aria-label={`需要你 ${totals.needYou}`} title="需要你——球在你手里">
+            <Icon name="user" size={13} />
+            <b>{totals.needYou}</b>
+          </span>
+          <span className="chip" role="img" aria-label={`在跑 ${totals.running}`} title="在跑——活着的会话">
+            <ButlerGlyph draw="running" size={13} />
+            <b>{totals.running}</b>
+          </span>
+          <span className="chip" role="img" aria-label={`待批 ${totals.pending}`} title="待批——等你盖章">
+            <ButlerGlyph draw="stamp" size={13} />
+            <b>{totals.pending}</b>
+          </span>
         </div>
         <div className="ib-desk-tools">
           <Tip content="刷新台账与审批">
@@ -189,7 +192,7 @@ export function ButlerDesk({
               onClick={() => setView('approvals')}
               title="打开审批页（批阅台）"
             >
-              <b>全局待批 · {pending.length}</b>
+              <b><ButlerGlyph draw="stamp" size={13} />全局待批 · {pending.length}</b>
               {pending.slice(0, 3).map((approval) => (
                 <span key={approval.id} className="ib-desk-gpending-row">
                   <i>{ACTION_LABEL[approval.action]}</i> {approval.title}
@@ -208,16 +211,18 @@ export function ButlerDesk({
               <Fragment key={key}>
                 <div className="ib-desk-list-h">{label} · {list.length}</div>
                 {list.map((row) => {
-                  const badges: { text: string; hot?: boolean }[] = [];
-                  if (key === 'arch') badges.push({ text: '已归档' });
+                  // 行徽标图标化（spec §2/§3 #4，纯 A）：图标为主，词与数字语义全在 title/aria；
+                  // 自带数字的高频徽（待批/事件）数字留显，词进 hover。
+                  const badges: { draw?: ButlerDraw; icon?: IconName; n?: number; title: string; hot?: boolean; tone?: 'ok' | 'warn' }[] = [];
+                  if (key === 'arch') badges.push({ icon: 'archive', title: '已归档' });
                   else {
                     const pc = pendingCountByReq.get(row.req) ?? 0;
-                    if (pc > 0) badges.push({ text: `待批 ${pc}`, hot: true });
+                    if (pc > 0) badges.push({ draw: 'stamp', n: pc, title: `待批 ${pc} 件——等你盖章`, hot: true });
                     const gc = groupsByReq.get(row.req) ?? 0;
-                    if (gc > 0) badges.push({ text: `事件 ${gc}`, hot: true });
-                    if ((row.changes?.open ?? 0) > 0) badges.push({ text: `R${row.changes!.total}·变更中` });
-                    if ((row.deliverables ?? 0) > 0 && row.deliverable_at && (!delivSeen || row.deliverable_at > delivSeen)) badges.push({ text: '新交付物' });
-                    if (key === 'done') badges.push({ text: '待您归档' });
+                    if (gc > 0) badges.push({ icon: 'bell', n: gc, title: `事件 ${gc} 条——管家还不知道`, hot: true });
+                    if ((row.changes?.open ?? 0) > 0) badges.push({ icon: 'replay', title: `变更 R${row.changes!.total} 未决——会话按本轮 delta 返工中` });
+                    if ((row.deliverables ?? 0) > 0 && row.deliverable_at && (!delivSeen || row.deliverable_at > delivSeen)) badges.push({ icon: 'artifacts', title: '新交付物，未读', tone: 'ok' });
+                    if (key === 'done') badges.push({ icon: 'archive', title: '待您归档——确认后收进档案盒', tone: 'warn' });
                   }
                   return (
                     <button
@@ -228,16 +233,28 @@ export function ButlerDesk({
                     >
                       <span className="t">
                         <b>{row.title}</b>
-                        <span className="stage">{stageWord(row.stage)}</span>
+                        <span className="stage"><ButlerStageIcon stage={row.stage} size={14} /></span>
                       </span>
                       <span className="badges">
                         {key !== 'arch' && (row.live?.working ? (
                           <span className="vb-badge work"><Workie /></span>
                         ) : (row.live?.sessions ?? 0) > 0 ? (
-                          <span className="vb-badge">会话 {row.live!.sessions}</span>
+                          <span className="vb-badge" role="img" aria-label={`会话 ${row.live!.sessions}`} title={`名下 ${row.live!.sessions} 个执行会话`}>
+                            <Icon name="terminal" size={12} />
+                            <b>{row.live!.sessions}</b>
+                          </span>
                         ) : null)}
                         {badges.map((badge) => (
-                          <span key={badge.text} className={`vb-badge${badge.hot ? ' hot' : ''}`}>{badge.text}</span>
+                          <span
+                            key={badge.title}
+                            role="img"
+                            aria-label={badge.title}
+                            title={badge.title}
+                            className={`vb-badge${badge.hot ? ' hot' : ''}${badge.tone ? ` tone-${badge.tone}` : ''}`}
+                          >
+                            {badge.draw ? <ButlerGlyph draw={badge.draw} size={12} /> : <Icon name={badge.icon!} size={12} />}
+                            {badge.n !== undefined && <b>{badge.n}</b>}
+                          </span>
                         ))}
                       </span>
                     </button>
@@ -264,14 +281,21 @@ export function ButlerDesk({
             <>
               <div className="ib-desk-fhead">
                 <h3>{current.title}</h3>
-                <span className="stage">{stageWord(current.stage)}</span>
+                <span className="stage"><ButlerStageIcon stage={current.stage} size={16} /></span>
                 <span className="facts">
+                  {/* 图标化（spec §3 #8，纯 A）：会话=终端+N，无会话=终端加横线；回顾决定词
+                      是管家的判断，保留文字（spec §2「文字保留」）。 */}
                   {live.working ? (
                     <span className="fact-live"><Workie /></span>
                   ) : (live.sessions ?? 0) > 0 ? (
-                    <span className="fact">会话 {live.sessions}</span>
+                    <span className="fact" role="img" aria-label={`会话 ${live.sessions}`} title={`${live.sessions} 个执行会话`}>
+                      <Icon name="terminal" size={13} />
+                      <b>{live.sessions}</b>
+                    </span>
                   ) : (
-                    <span className="fact">无会话</span>
+                    <span className="fact" role="img" aria-label="无会话" title="名下没有活会话">
+                      <ButlerGlyph draw="terminalOff" size={13} />
+                    </span>
                   )}
                   {review && <span className="fact">{REVIEW_DECISION_WORD[review.decision] ?? review.decision}</span>}
                 </span>
