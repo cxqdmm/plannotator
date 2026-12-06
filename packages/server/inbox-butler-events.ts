@@ -40,6 +40,7 @@ import { REVIEW_DECISION, reviewPacketOf, type ReviewDecisionKey, type ReviewPac
 import {
   DELIVERABLE_KIND_LABELS,
   REQUIREMENT_STAGES,
+  convergedRequirement,
   requirementStageLabel,
   type DeliverableKind,
   type Requirement,
@@ -1306,7 +1307,8 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       const stageOf = options.requirements?.store.get(ledger.req)?.requirement?.stage ?? ledger.stage;
       if (stageOf === "done") continue;
       if (!requirementKnown(ledger.req)) continue;
-      const record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
+      const found = options.requirements?.store.get(ledger.req) ?? null;
+      const record = found?.requirement ?? null;
       packets.push(
         reviewPacketOf({
           req: ledger.req,
@@ -1317,6 +1319,9 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
           pendingApprovals: approvals.get(ledger.req) ?? [],
           balls: (balls.get(ledger.req) ?? []).map((ball) => ball.prompt),
           changes: record?.changes ? { total: record.changes.length, open: record.changes.filter((change) => change.open).length } : null,
+          // 提示臂（owner 2026-12-06 第二程 去自动化裁定「管家推」）：收敛是事实计算,
+          // packet 只报「已收敛未标完成」,扳阶段是管家 set-stage 的判断动作。
+          converged: record ? convergedRequirement(record, found?.events ?? []) : false,
           lastReview: ledger.review
             ? { decision: ledger.review.decision as ReviewDecisionKey, ...(ledger.review.why ? { why: ledger.review.why } : {}), ...(ledger.review.checkpoint ? { checkpoint: ledger.review.checkpoint } : {}), at: ledger.review.at }
             : null,
