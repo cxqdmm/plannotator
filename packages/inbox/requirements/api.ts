@@ -76,9 +76,58 @@ export function dismissSuggestion(id: string, suggestionId: string): Promise<Wri
   return write('DELETE', `/api/requirements/${encodeURIComponent(id)}/suggestions/${encodeURIComponent(suggestionId)}`, {});
 }
 
-/** A deliverable's preview: text (markdown/plain) or an image, the person's own window only. */
-export function deliverableContent(id: string, deliverableId: string): Promise<{ text?: string; image?: string; binary?: boolean; annotatable?: boolean } | { error: string }> {
-  return fetch(`/api/requirements/${encodeURIComponent(id)}/deliverables/${encodeURIComponent(deliverableId)}/content`, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then((response) => response.json());
+/** A deliverable's preview: text (markdown/plain) or an image, the person's own window only.
+ *  工作台扩参（doc/审阅工作台-spec.md）：file= 点名目录内子文件；full=1 解 200KB 卡片闸
+ *  （服务端硬顶 2MB，带 total_chars）；full=1&from= 分段懒加载（next_from/eof）。 */
+export interface DeliverableContentParams {
+  /** 目录型交付物里点名的子文件（相对路径；`..` 与越界被服务端 403）。 */
+  file?: string;
+  /** 工作台整篇/分段读（缺省 = 审批卡的 200KB 预览档）。 */
+  full?: boolean;
+  /** 分段读起点（字符偏移）。 */
+  from?: number;
+}
+export interface DeliverableContent {
+  text?: string;
+  image?: string;
+  binary?: boolean;
+  annotatable?: boolean;
+  html?: boolean;
+  session?: string;
+  truncated?: boolean;
+  total_chars?: number;
+  total_bytes?: number;
+  next_from?: number;
+  eof?: boolean;
+  error?: string;
+  /** 错误码（is_directory → 卡上转 /files 列个数）。 */
+  code?: string;
+}
+export function deliverableContent(id: string, deliverableId: string, params: DeliverableContentParams = {}): Promise<DeliverableContent> {
+  const query = new URLSearchParams();
+  if (params.file) query.set('file', params.file);
+  if (params.full) query.set('full', '1');
+  if (params.from !== undefined) query.set('from', String(params.from));
+  const qs = query.toString();
+  return fetch(`/api/requirements/${encodeURIComponent(id)}/deliverables/${encodeURIComponent(deliverableId)}/content${qs ? `?${qs}` : ''}`, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then((response) => response.json());
+}
+
+/** 工作台多文件列表（目录型交付物；单文件给一条，链接/会话引用给 link/session）。 */
+export interface DeliverableFilesEntry {
+  path: string;
+  name: string;
+  size: number;
+  dir: boolean;
+}
+/** 工作台多文件列表（目录型交付物；单文件给一条，链接/会话引用给 link/session）。
+ *  root 说明 ref 本体是文件还是目录：目录型（哪怕只列出一个文件）走 ?file= 点名读。 */
+export type DeliverableFiles =
+  | { root: 'file' | 'dir'; files: DeliverableFilesEntry[]; truncated?: boolean }
+  | { session: string }
+  | { link: string }
+  | { error: string };
+export function deliverableFiles(id: string, deliverableId: string): Promise<DeliverableFiles> {
+  return fetch(`/api/requirements/${encodeURIComponent(id)}/deliverables/${encodeURIComponent(deliverableId)}/files`, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then((response) => response.json());
 }
 
 /** 批注: the deliverable's document opens in a plain annotate session; what comes back lands in the history. */

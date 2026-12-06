@@ -25,6 +25,7 @@ import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { RequirementAgentPicker, RequirementProjectPicker, type RequirementAgentChoice } from './RequirementProjectPicker';
 import { copyTextToClipboard } from '@plannotator/ui/utils/clipboard';
 import { inboxRowArchived } from '@plannotator/core/inbox-types';
+import { ReviewWorkbench } from '../../components/ReviewWorkbench';
 
 const EVENT_WORDS: Readonly<Record<RequirementEvent['kind'], string>> = {
   created: '创建', stage: '阶段', field: '修改', deleted: '删除', say: '动态', deliverable: '产物', suggestion: '建议', context: '上下文',
@@ -733,6 +734,8 @@ function PanelContent({ panel, requirements, rowsByThread, onClose, onOpenThread
 }) {
   const [error, setError] = useState<string | null>(null);
   const [, setAnnotating] = useState<string | null>(null);
+  /** 审阅工作台（doc/审阅工作台-spec.md §4/§6）：交付物行「看材料」打开，与审批卡同台。 */
+  const [bench, setBench] = useState<{ dlvId: string; title: string; refPath: string } | null>(null);
   /** 上下文增删后 +1，重读详情。 */
   const [bump, setBump] = useState(0);
   const [detail, setDetail] = useState<{ requirement: Requirement; events: RequirementEvent[]; card?: string } | null>(null);
@@ -899,6 +902,18 @@ function PanelContent({ panel, requirements, rowsByThread, onClose, onOpenThread
                       }
                       return <button type="button" className="ib-req-hist-review" onClick={() => reqId && onReview(reqId, dlvId)}>去审阅</button>;
                     })()}
+                    {/* 看材料（spec §6 链路 B 素材必带）：任何交付物都进工作台读，与去批注/去审阅并列。 */}
+                    {(() => {
+                      const older = (detail?.requirement.deliverables ?? []).find((d) => (d.title ?? d.ref) === note) ?? null;
+                      const ref = e.field ?? older?.ref ?? '';
+                      const dlvId = e.from ?? older?.id ?? '';
+                      if (!dlvId || !reqId) return null;
+                      return (
+                        <button type="button" className="ib-req-hist-review" title="在审阅工作台里读这份材料（大视图，多文件可翻）" onClick={() => setBench({ dlvId, title: note, refPath: ref })}>
+                          看材料
+                        </button>
+                      );
+                    })()}
                     </div>
                   ) : (
                     <p className="ib-req-hist-note" dir="auto">{note}</p>
@@ -911,6 +926,16 @@ function PanelContent({ panel, requirements, rowsByThread, onClose, onOpenThread
           {events.length > 0 && shown.length === 0 && <p className="ib-req-hist-none">这个会话还没有事件。</p>}
         </ol>
       </div>
+      {bench && reqId && (
+        <ReviewWorkbench
+          requirementId={reqId}
+          deliverableId={bench.dlvId}
+          title={bench.title}
+          refPath={bench.refPath}
+          onClose={() => setBench(null)}
+          onGateReview={() => onReview(reqId, bench.dlvId)}
+        />
+      )}
       {error && <p className="ib-error" role="alert">{error}</p>}
     </>
   );

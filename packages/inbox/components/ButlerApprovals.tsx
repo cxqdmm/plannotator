@@ -9,10 +9,13 @@
  */
 import { useEffect, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
+import { DELIVERABLE_KIND_LABELS, type DeliverableKind } from '@plannotator/core/requirements-types';
 import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel } from '../api';
 import { Icon } from '../icons';
-import { deliverableContent, reviewDeliverable } from '../requirements/api';
+import { reviewDeliverable } from '../requirements/api';
 import { ButlerData } from './ButlerData';
+import { DeliverableMaterial } from './DeliverableMaterial';
+import { ReviewWorkbench } from './ReviewWorkbench';
 
 export const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'create-requirement': '建需求卡',
@@ -39,46 +42,12 @@ function statusLabel(status: InboxButlerApproval['status']): string {
   return '待审批';
 }
 
-/** 送审材料预览（owner 2026-11-30「审批里就能看到要裁决的文件」）：markdown 直渲，
- *  图片（含 SVG）直显，其他二进制提示去工坊看。读失败给出台账的兜底路径。 */
-function RequestReviewPreview({ requirement, deliverable }: { requirement: string; deliverable: string }) {
-  const [text, setText] = useState<string | null>(null);
-  const [image, setImage] = useState<string | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    setText(null);
-    setImage(null);
-    setHint('正在读材料…');
-    deliverableContent(requirement, deliverable)
-      .then((answer) => {
-        if (!alive) return;
-        const a = answer as { text?: string; image?: string; binary?: boolean; error?: string };
-        if (a.error) setHint('材料读不到（文件可能被移动）；请到工坊需求卡查看。');
-        else if (a.image) setImage(a.image);
-        else if (a.text) setText(a.text);
-        else setHint('这份材料无法在审批里预览；请到工坊需求卡查看。');
-      })
-      .catch(() => {
-        if (alive) setHint('材料读不到；请到工坊需求卡查看。');
-      });
-    return () => {
-      alive = false;
-    };
-  }, [requirement, deliverable]);
-
-  return (
-    <div className="ib-butler-ap-material">
-      {image ? (
-        <img className="ib-butler-ap-material-img" src={image} alt="送审材料预览" />
-      ) : text !== null ? (
-        <div className="ib-butler-md ib-butler-ap-material-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(text) }} />
-      ) : (
-        <p className="ib-butler-ap-material-hint">{hint ?? '正在读材料…'}</p>
-      )}
-    </div>
-  );
+/** 送审材料预览（owner 2026-11-30「审批里就能看到要裁决的文件」；doc/审阅工作台-spec.md
+ *  §5 素材必带）：渲染统一走 DeliverableMaterial 紧凑态——md 直渲、图片（含 SVG）直显、
+ *  html 预览/源码双视图、截断带标志、目录给文件数。读失败给出台账的兜底路径。 */
+function RequestReviewPreview({ requirement, deliverable, refPath }: { requirement: string; deliverable: string; refPath?: string }) {
+  const name = refPath ? (refPath.replaceAll('\\', '/').split('/').pop() || undefined) : undefined;
+  return <DeliverableMaterial requirementId={requirement} deliverableId={deliverable} size="card" name={name} />;
 }
 
 export function ApprovalCard({
@@ -96,17 +65,19 @@ export function ApprovalCard({
   const [always, setAlways] = useState(false);
   const [note, setNote] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
+  // 审阅工作台（doc/审阅工作台-spec.md）：点「审阅」进台阅读（大视图/多文件/聚焦），
+  // 不再挑 kind——门控评审页降为台内次级入口，裁决按钮仍在卡上。记开台的审批单 id：
+  // 批阅台换聚焦卡时台随卡关，不把上一份材料串到这一单上。
+  const [benchFor, setBenchFor] = useState<string | null>(null);
+  const bench = benchFor === approval.id;
   // 项目由管家按电话簿定了（Q10 撤选择器）：批准时原样随行，不在这里改。
   const projectId = approval.detail.project_id ?? null;
   // 卡上自带的引擎（管家按主人原话填的才有的话）：批准时原样随行；引擎全局配置在设置页。
   const agent = approval.detail.agent ?? null;
   const card = approval.detail.card ?? '';
   const noteId = `butler-ap-note-${approval.id}`;
-  // 审阅按钮的诚实性（owner 2026-12-05 svg-icons 案「点审阅提示 Only documents open
-  // for review」）：评审页只吃单文档（md/markdown/txt/html）——kind 非 design-doc、
-  // 或 ref 明摆着是目录/非文档时不显示按钮,改给指引（材料预览就在卡上,批准/拒绝照走）。
-  // 旧单没有 ref 字段:kind=design-doc 时按可审阅处理（历史上 design-doc 的 ref 都是文档）。
-  const reviewable = approval.detail.kind === 'design-doc' && (!approval.detail.ref || /\.(md|markdown|txt|html?)$/i.test(approval.detail.ref));
+  const reqId = approval.detail.requirement ?? '';
+  const dlvId = approval.detail.deliverable ?? '';
   return (
     <article className="ib-butler-ap-card" data-action={approval.action}>
       <header className="ib-butler-ap-cardhead">
@@ -148,7 +119,7 @@ export function ApprovalCard({
         <p className="ib-butler-ap-warn">{approval.detail.warnings.join('；')}</p>
       )}
       {approval.action === 'request-review' && (
-        <RequestReviewPreview requirement={approval.detail.requirement ?? ''} deliverable={approval.detail.deliverable ?? ''} />
+        <RequestReviewPreview requirement={reqId} deliverable={dlvId} refPath={approval.detail.ref} />
       )}
       {card && (
         <details className="ib-butler-ap-doc" open={open}>
@@ -175,33 +146,13 @@ export function ApprovalCard({
           onChange={(event) => setNote(event.target.value)}
         />
         <div className="ib-butler-ap-actions">
-          {approval.action === 'request-review' && !reviewable && (
-            <span className="ib-butler-ap-noreview">这份是多文件/清单类交付，评审页只吃单文档——看上方材料预览，直接批准 / 拒绝即可。</span>
-          )}
-          {approval.action === 'request-review' && reviewable && (
+          {approval.action === 'request-review' && (
             <button
               type="button"
               className="ib-butler-ap-review"
               disabled={busy}
-              title="打开门控评审页（annotator）：逐条批注后在页面里提交批准/退回，这张审批单会自动销账"
-              onClick={() => {
-                void reviewDeliverable(approval.detail.requirement ?? '', approval.detail.deliverable ?? '')
-                  .then((result) => {
-                    // WriteOutcome 判别联合：ok=true 时 answer={ok,doc,url}；ok=false 时 error 说明原因。
-                    if (result.ok) {
-                      const url = result.answer?.url;
-                      if (url) {
-                        window.open(url, '_blank');
-                        setReviewError(null);
-                      } else {
-                        setReviewError('评审页没有返回地址；请到工坊需求卡的交付物区再试。');
-                      }
-                    } else {
-                      setReviewError(result.error);
-                    }
-                  })
-                  .catch(() => setReviewError('评审页没能打开；请到工坊需求卡的交付物区再试。'));
-              }}
+              title="打开审阅工作台：大视图读材料，多文件逐个翻；门控评审页在台内"
+              onClick={() => setBenchFor(approval.id)}
             >
               <Icon name="doc" size={13} /> 审阅
             </button>
@@ -218,6 +169,36 @@ export function ApprovalCard({
           </label>
         </div>
       </div>
+      {/* 审阅工作台（spec §4）：全屏浮层，Esc/scrim/× 关；门控评审页是台内次级入口，
+          走原 reviewDeliverable 路由（幂等/锁在服务端），裁决按钮仍在本卡上。 */}
+      {bench && approval.action === 'request-review' && reqId && dlvId && (
+        <ReviewWorkbench
+          requirementId={reqId}
+          deliverableId={dlvId}
+          title={approval.title.replace(/^审阅：/, '') || approval.title}
+          kindLabel={DELIVERABLE_KIND_LABELS[(approval.detail.kind ?? '') as DeliverableKind] ?? '材料'}
+          refPath={approval.detail.ref ?? ''}
+          onClose={() => setBenchFor(null)}
+          onGateReview={() => {
+            void reviewDeliverable(reqId, dlvId)
+              .then((result) => {
+                // WriteOutcome 判别联合：ok=true 时 answer={ok,doc,url}；ok=false 时 error 说明原因。
+                if (result.ok) {
+                  const url = result.answer?.url;
+                  if (url) {
+                    window.open(url, '_blank');
+                    setReviewError(null);
+                  } else {
+                    setReviewError('评审页没有返回地址；请到工坊需求卡的交付物区再试。');
+                  }
+                } else {
+                  setReviewError(result.error);
+                }
+              })
+              .catch(() => setReviewError('评审页没能打开；请到工坊需求卡的交付物区再试。'));
+          }}
+        />
+      )}
     </article>
   );
 }
