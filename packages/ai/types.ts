@@ -99,6 +99,20 @@ export interface AIUnknownMessage {
   raw: Record<string, unknown>;
 }
 
+/**
+ * One step's token usage (管家 Token 用量列表的数据源，owner 2026-12-07「列表列出每次
+ * 调用的输入输出 token，还有一个总的」）。A multi-step turn emits one per step; the
+ * consumer sums them across the turn.
+ */
+export interface AIUsageMessage {
+  type: "usage";
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
 export type AIMessage =
   | AITextMessage
   | AITextDeltaMessage
@@ -109,6 +123,7 @@ export type AIMessage =
   | AIResultMessage
   | AIPermissionRequestMessage
   | AIStatusMessage
+  | AIUsageMessage
   | AIUnknownMessage;
 
 /** Per-question options. Providers that do not understand a field ignore it. */

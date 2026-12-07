@@ -616,3 +616,25 @@ describe("OpenCode 2.3 execution end events name failure vs interruption with th
 		expect(message.error).toContain("failed");
 	});
 });
+
+// Token 用量（owner 2026-12-07）：usage 事件透传成 usage 消息，多步由消费侧求和。
+describe("OpenCode 2.3 usage events surface per-step tokens", () => {
+	test("session.usage.updated maps to a usage message with the token fields", () => {
+		const mapped = consumeOpenCodeEvent(
+			{
+				type: "session.usage.updated",
+				data: { sessionID: "s1", cost: 0, tokens: { input: 8318, output: 1, reasoning: 2, cache: { read: 300, write: 0 } } },
+			},
+			"s1",
+			createOpenCodeQueryState(),
+		);
+		expect(mapped.done).toBe(false);
+		expect(mapped.messages).toEqual([{ type: "usage", input: 8318, output: 1, reasoning: 2, cacheRead: 300, cacheWrite: 0 }]);
+	});
+
+	test("a usage event without tokens is ignored", () => {
+		const mapped = consumeOpenCodeEvent({ type: "session.usage.updated", data: { sessionID: "s1" } }, "s1", createOpenCodeQueryState());
+		expect(mapped.messages).toEqual([]);
+		expect(mapped.done).toBe(false);
+	});
+});

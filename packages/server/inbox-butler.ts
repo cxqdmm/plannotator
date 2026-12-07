@@ -119,6 +119,18 @@ export function ensureButlerDir(cardsDir?: string): string {
   return dir;
 }
 
+/** 一轮的 token 消耗（多步求和后）。 */
+interface ButlerTurnUsage {
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** 用量记账口径：chat=主人对话，wake=事件唤醒（管家自己开口的轮次）。 */
+type ButlerUsageOrigin = "chat" | "wake";
+
 interface ButlerTurn {
   at: string;
   role: "you" | "butler";
@@ -512,7 +524,7 @@ export class Butler {
     const full = [pendingText, text].filter(Boolean).join('\n');
     this.running += 1;
     try {
-      const reply = await this.askButlerStream(full, () => {}, [], false, cause);
+      const reply = await this.askButlerStream(full, () => {}, [], false, cause, undefined, "wake");
       const reqEvent = events.find((event) => event.req);
       this.appendHistory({
         at: new Date().toISOString(),
@@ -619,13 +631,16 @@ export class Butler {
     }
   }
 
-  /** 流式一问：增量经 onDelta 出去，返回全文（历史照记）。`cause`：由哪笔事件引发（行为 trace 用）。 */  private async askButlerStream(message: string, onDelta: (delta: string) => void, files: ButlerStoredFile[] = [], withDigest = true, cause?: string, onEvent?: (event: ButlerStreamEvent) => void): Promise<string> {
+  /** 流式一问：增量经 onDelta 出去，返回全文（历史照记）。`cause`：由哪笔事件引发（行为 trace 用）。
+   *  `origin`：token 用量的记账口径（chat=主人对话 / wake=事件唤醒）。 */
+  private async askButlerStream(message: string, onDelta: (delta: string) => void, files: ButlerStoredFile[] = [], withDigest = true, cause?: string, onEvent?: (event: ButlerStreamEvent) => void, origin: ButlerUsageOrigin = "chat"): Promise<string> {
     // The digest is the event plane's "since you last looked", never the owner's own words.
     const digest = withDigest ? this.takeDigest() : "";
     const prompt = `${digest ? `${digest}\n\n` : ""}${message}${filesNoteOf(files)}`;
     this.running += 1;
     try {
-      const reply = await this.askButlerRun(prompt, onDelta, files, onEvent);
+      const { reply, usage } = await this.askButlerRun(prompt, onDelta, files, onEvent);
+      this.recordUsage(origin, usage);
       // 行为 trace：开口只记一句摘要（正文在 history.jsonl，这里是索引，不存两份）。
       butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "turn", summary: traceBrief(reply || message, 400), cause, outcome: "spoken" });
       return reply;
@@ -639,10 +654,44 @@ export class Butler {
     }
   }
 
-  private async askButlerRun(prompt: string, onDelta: (delta: string) => void, files: ButlerStoredFile[], onEvent?: (event: ButlerStreamEvent) => void): Promise<string> {
-    const run = async (): Promise<string> => {
+  /** 一轮的 token 消耗（多步求和；usage 事件每步一条，恰在 execution.succeeded 前）。 */
+  recordUsage(origin: ButlerUsageOrigin, usage: ButlerTurnUsage): void {
+    try {
+      appendFileSync(join(this.dir, "tokens.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), origin, ...usage })}\n`, { mode: 0o600 });
+    } catch {
+      // 用量记账失败不阻断对话（管家照常回）。
+    }
+  }
+
+  /** Token 用量（owner 2026-12-07「列表列出每次调用的输入输出 token，还有一个总的」）：
+   *  全量行 + 合计；窗口自己算最近 N 条，避免传输无限增长的历史。 */
+  tokenUsage(limit = 200): { count: number; total: ButlerTurnUsage; turns: (ButlerTurnUsage & { at: string; origin: ButlerUsageOrigin })[] } {
+    const rows: (ButlerTurnUsage & { at: string; origin: ButlerUsageOrigin })[] = [];
+    try {
+      for (const line of readFileSync(join(this.dir, "tokens.jsonl"), "utf8").split("\n")) {
+        if (!line.trim()) continue;
+        try {
+          const row = JSON.parse(line) as ButlerTurnUsage & { at: string; origin: ButlerUsageOrigin };
+          if (typeof row.input === "number" && typeof row.at === "string") rows.push(row);
+        } catch {
+          // 坏行跳过。
+        }
+      }
+    } catch {
+      // 还没有记账文件：空表。
+    }
+    const total = rows.reduce(
+      (sum, row) => ({ input: sum.input + row.input, output: sum.output + row.output, reasoning: sum.reasoning + row.reasoning, cacheRead: sum.cacheRead + row.cacheRead, cacheWrite: sum.cacheWrite + row.cacheWrite }),
+      { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+    );
+    return { count: rows.length, total, turns: rows.slice(-limit).reverse() };
+  }
+
+  private async askButlerRun(prompt: string, onDelta: (delta: string) => void, files: ButlerStoredFile[], onEvent?: (event: ButlerStreamEvent) => void): Promise<{ reply: string; usage: ButlerTurnUsage }> {
+    const run = async (): Promise<{ reply: string; usage: ButlerTurnUsage }> => {
       const session = await this.brain();
       let reply = "";
+      let usage: ButlerTurnUsage = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
       // 循环保险（现场 2026-11-27：模型退化，连发 127 次 `shell: echo .` 不停）。
       // 连续同一个工具+同一份输入 4 次，或一轮超过 60 次工具调用，就中止这一轮并说明。
       let lastSig = "";
@@ -675,6 +724,8 @@ export class Butler {
           onEvent?.({ type: "tool", id: msg.toolUseId, name: msg.toolName, input: msg.toolInput ?? {} });
         } else if (msg.type === "tool_result") {
           onEvent?.({ type: "tool_result", id: msg.toolUseId ?? null, text: msg.result });
+        } else if (msg.type === "usage") {
+          usage = { input: usage.input + msg.input, output: usage.output + msg.output, reasoning: usage.reasoning + msg.reasoning, cacheRead: usage.cacheRead + msg.cacheRead, cacheWrite: usage.cacheWrite + msg.cacheWrite };
         } else if (msg.type === "error") {
           throw new Error(msg.error ?? "管家这会儿没法回答。");
         }
@@ -683,7 +734,7 @@ export class Butler {
       if (!trimmed) throw new Error("the butler gave no answer");
       this.turnFailures = 0;
       this.sessionEverWorked = true;
-      return trimmed;
+      return { reply: trimmed, usage };
     };
     const heal = (why: string, summary: string): void => {
       butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "fuse", summary, detail: why.slice(0, 200), outcome: "ok" });
@@ -764,6 +815,11 @@ export class Butler {
       const rawLimit = Number.parseInt(new URL(req.url).searchParams.get("limit") ?? "", 10);
       const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(10, rawLimit)) : undefined;
       return Response.json({ entries: butlerTraceOf(this.dir).read({ ...(limit ? { limit } : {}) }) });
+    }
+    // Token 用量（owner 2026-12-07「列表列出每次调用的输入输出 token，还有一个总的」）：
+    // 全量合计 + 最近 200 轮（新的在前）。窗口定时轮它做用量表。
+    if (url.pathname === "/api/inbox/butler/tokens" && req.method === "GET") {
+      return Response.json(this.tokenUsage());
     }
     // 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6「在配置页统一切换」）：全局统一
     // 配置，主人不再逐次选 agent。切换立即生效（launch 每次现读偏好）并落行为轨迹。

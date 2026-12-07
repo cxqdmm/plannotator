@@ -13067,3 +13067,9 @@ svg.ib-bc.ib-bc-sleep .ib-bc-brow-r { animation: none; }
 /* 审批卡：审阅按钮（request-review 卡，打开门控评审页 annotator）。 */
 .ib-butler-ap-review { font: inherit; font-size: 12.5px; height: 32px; padding: 0 14px; border-radius: 9px; cursor: pointer; border: 1px solid color-mix(in oklab, var(--primary) 45%, var(--border)); background: color-mix(in oklab, var(--primary) 8%, transparent); color: var(--primary); font-weight: 600; display: inline-flex; align-items: center; gap: 5px; transition: background 150ms ease, border-color 150ms ease, filter 150ms ease; }
 .ib-butler-ap-review:hover:not(:disabled) { filter: brightness(1.06); background: color-mix(in oklab, var(--primary) 14%, transparent); }
+
+/* 管家 Token 用量（owner 2026-12-07）：合计 + 最近轮次小表。 */
+.ib-tok-total { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.ib-tok-table { width: 100%; border-collapse: collapse; margin: 8px 0 0; font-size: 10.5px; }
+.ib-tok-table th { text-align: left; color: var(--muted-foreground); font-weight: 500; padding: 3px 8px 3px 0; }
+.ib-tok-table td { padding: 3px 8px 3px 0; font-variant-numeric: tabular-nums; color: var(--foreground); border-top: 1px solid var(--border); }

@@ -801,6 +801,18 @@ export function mapOpenCodeV2Event(
 			const error = props.error && typeof props.error === "object" ? (props.error as { message?: unknown }).message : null;
 			return { messages: [{ type: "tool_result", ...(id ? { toolUseId: id } : {}), result: typeof error === "string" && error ? error : "工具调用失败。" }], done: false };
 		}
+		// 会话用量（管家 Token 用量列表的数据源，owner 2026-12-07）：多步回合每步各来一条，
+		// 消费侧跨步求和。恰在 execution.succeeded 前到达。
+		case "session.usage.updated": {
+			const tokens = props.tokens as Record<string, unknown> | undefined;
+			if (!tokens || typeof tokens !== "object") return { messages: [], done: false };
+			const cache = (tokens.cache as Record<string, unknown> | undefined) ?? {};
+			const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+			return {
+				messages: [{ type: "usage", input: num(tokens.input), output: num(tokens.output), reasoning: num(tokens.reasoning), cacheRead: num(cache.read), cacheWrite: num(cache.write) }],
+				done: false,
+			};
+		}
 		case "session.execution.succeeded":
 			return { messages: [{ type: "result", sessionId, success: true }], done: true };
 		case "session.execution.failed":

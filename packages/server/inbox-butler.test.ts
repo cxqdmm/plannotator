@@ -65,6 +65,8 @@ function fakeSession(id: string, stale = false) {
       // 会话级失败（撑爆/上游 400）：句柄好的，每轮 prompt 都被拒，错误带上游真实原因。
       const failText = failAll ?? poisoned.get(id);
       if (failText) throw new Error(failText);
+      // 用量记账（owner 2026-12-07）：每个正常回合模拟一步的 usage 事件（恰在 succeeded 前）。
+      yield { type: 'usage', input: 1000, output: 20, reasoning: 5, cacheRead: 300, cacheWrite: 0 };
       const inline = (options?.files ?? []).map((file) => `[file ${file.name}]`).join(",");
       yield { type: "text", text: `回复：${prompt}${inline ? ` | 内联:${inline}` : ""}` };
     },
@@ -548,6 +550,32 @@ describe("the butler streaming chat", () => {
     butler.init();
     const { status } = await chat(butler, "");
     expect(status).toBe(422);
+  });
+});
+
+// Token 用量（owner 2026-12-07「列表列出每次调用的输入输出 token，还有一个总的」）：
+// 每轮记账一行，对话/唤醒口径分开，合计可查。
+describe("the butler token usage (owner 2026-12-07)", () => {
+  test("every turn logs its usage; the route returns the total and the per-turn list", async () => {
+    const butler = await loadButler(fakeBin);
+    await chat(butler, "早安，管家");
+    await butler.wake("【动态】\n- 需求「登录页改版」：设计稿已交付");
+    const path = join(home, "plannotator-butler", "tokens.jsonl");
+    const rows = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { at: string; origin: string; input: number; output: number });
+    // 两轮各一行，口径分开：对话一行、唤醒一行，数字来自假会话的 usage。
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ origin: "chat", input: 1000, output: 20 });
+    expect(rows[1]).toMatchObject({ origin: "wake", input: 1000, output: 20 });
+    // 路由：合计两轮相加，列表新的在前。
+    butler.init();
+    const response = await butler.route(
+      new Request("http://127.0.0.1:53998/api/inbox/butler/tokens", { headers: { "sec-fetch-site": "same-origin" } }),
+      new URL("http://127.0.0.1:53998/api/inbox/butler/tokens"),
+    );
+    const body = (await response!.json()) as { count: number; total: { input: number; output: number }; turns: { origin: string }[] };
+    expect(body.count).toBe(2);
+    expect(body.total).toMatchObject({ input: 2000, output: 40 });
+    expect(body.turns.map((turn) => turn.origin)).toEqual(["wake", "chat"]);
   });
 });
 

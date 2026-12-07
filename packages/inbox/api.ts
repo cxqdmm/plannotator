@@ -2380,6 +2380,9 @@ export const inboxApi = {
   /** 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局统一配置，主人不再逐次选 agent。 */
   butlerEngine: () => get<{ engine: 'claude-code' | 'opencode' }>(inboxUrl('/butler/engine')),
   butlerEngineSave: (engine: 'claude-code' | 'opencode') => post<{ ok: boolean; engine: 'claude-code' | 'opencode' }>(inboxUrl('/butler/engine'), { engine }),
+  /** Token 用量（owner 2026-12-07）：全量合计 + 最近若干轮（新的在前），每轮带对话/唤醒口径。 */
+  butlerTokens: () =>
+    get<{ count: number; total: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }; turns: { at: string; origin: 'chat' | 'wake'; input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }[] }>(inboxUrl('/butler/tokens')),
 };
 
 /** One 管家审批 as the window sees it (`packages/server/inbox-approvals.ts`); `payload` never leaves the server. */

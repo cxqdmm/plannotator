@@ -15,6 +15,7 @@ import { Icon } from '../icons';
 import { ButlerActionIcon, ButlerVerdictIcon } from './butlerIcons';
 import { reviewDeliverable } from '../requirements/api';
 import { ButlerData } from './ButlerData';
+import { ButlerTokens } from './ButlerTokens';
 import { DeliverableMaterial } from './DeliverableMaterial';
 import { ReviewWorkbench } from './ReviewWorkbench';
 
@@ -310,6 +311,7 @@ export function ButlerAuthSettings({
     model?.auto[action] === true ? 'auto' : 'ask';
   return (
     <div className="ib-butler-config">
+      <ButlerTokens />
       <EngineSettings />
       <section className="ib-butler-switch" aria-label="授权开关">
         <div className="ib-butler-switch-head">
