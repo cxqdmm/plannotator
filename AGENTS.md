@@ -20,6 +20,7 @@ This repo is an independent fork (`chinese-fork`): only the Claude Code and Open
   - Test agent-facing instructions (tool text, skills, `--help`) clean room: a fresh agent with only that text, in a scratch folder outside this repo, given a real task.
 - **Agent-facing text is never translated.** Tool descriptions, skill files, CLI `--help`, and the export formats agents parse (`'Plan Feedback'`, `Feedback on:`, `'## Page:'`, `'Answers to your questions'`, `Recommended:`/`Stakes:`/`Holds up:` markers) stay exactly as they are; only browser UI strings are translated.
 - **No new Inbox keyboard shortcuts without the owner's approval.**
+- **New butler/inbox features live in their own module.** `packages/server/inbox.ts` is wiring only: each feature gets its own module with a small public surface (engine-style `start()`/`stop()` when it owns a timer), and inbox.ts gets one line to construct + start it and one line to stop it. Tests target the module, never the big file. (Owner, 2026-12-06: 「新功能一律独立模块，inbox.ts 只允许一行接线；引擎带起停、测试不打大文件」.)
 - **Git:** never rebase or force-push a shared branch; merge main instead.
 - **Releases:** follow [`.agents/skills/release/SKILL.md`](.agents/skills/release/SKILL.md).
 

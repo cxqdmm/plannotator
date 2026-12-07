@@ -267,7 +267,8 @@ import { createInboxStreamRoute, streamSourceOf } from "./inbox-stream";
 import { Butler, butlerDir } from "./inbox-butler";
 import { createPhonebook, syncPhonebookSessions } from "./butler-phonebook";
 import { createButlerEventGroups } from "./inbox-butler-groups";
-import { REVIEW_EVERY_MS, reviewPacketLine } from "./inbox-butler-review";
+import { reviewPacketLine } from "./inbox-butler-review";
+import { createReviewEngine } from "./inbox-butler-review-engine";
 import { createButlerConvergence } from "./inbox-butler-convergence";
 import { createButlerEvents } from "./inbox-butler-events";
 import { butlerEngine } from "./inbox-butler-preferences";
@@ -5305,17 +5306,13 @@ data: {}\n\n`)) : () => {};
   butlerGroups.start();
   // 收敛看护随需求面起停。
   butlerConvergence?.start();
-  // 定期回顾引擎（owner 2026-12-05 spec 管家回顾机制）：expecting 退役后的巡检——
-  // 整板 15 分钟一包 packet，管家空闲时一个静默回合按 butler-review 技能判断「球在谁
-  // 手里」。决定落台账（record-review），温提走【对主人说】协议。
-  const butlerReviewTimer = setInterval(() => {
-    const butler = butlerRef;
-    if (!butler?.canProcessGroup) return;
-    const packets = butlerEvents.reviewBoard();
-    if (packets.length === 0) return;
-    void butler.reviewBoard(packets.map(reviewPacketLine));
-  }, REVIEW_EVERY_MS);
-  butlerReviewTimer.unref?.();
+  // 回顾定时器引擎（owner 2026-12-05 spec 回顾机制;owner 2026-12-06「引擎带起停,
+  // inbox.ts 只剩一行接线」）：整板 15 分钟一包 packet，节奏/让路/空板在引擎模块里。
+  const butlerReviewEngine = createReviewEngine({
+    butler: butlerRef,
+    packets: () => butlerEvents.reviewBoard().map(reviewPacketLine),
+  });
+  butlerReviewEngine.start();
   // 数据管理（owner 2026-12-04「删除管家需求 / 删除管家自身记忆的入口」）：设置区的危险区。
   const butlerData = createButlerDataRoutes({ butler, approvals, requirements: requirements.store, events: butlerEvents, groups: butlerGroups, cardsDir: join(dataDir, "requirements", "cards") });
   // Ask AI: the conversation a thread keeps with its agent (packages/server/inbox-ask.ts).
@@ -8251,7 +8248,7 @@ data: {}\n\n`)) : () => {};
     butlerEvents.stop();
     butlerGroups.stop();
     butlerConvergence?.stop();
-    clearInterval(butlerReviewTimer);
+    butlerReviewEngine.stop();
     butlerActions.stop();
     launch.stop();
     unsubscribeLaunchTip();
