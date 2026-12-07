@@ -40,6 +40,7 @@
  */
 
 import { INBOX_LINKED_MARKS, INBOX_PROMPT_HOSTS, inboxMachineTags, inboxRowsBy, inboxTagColoursOf, isInboxCombineRun, type InboxRowsBy } from "@plannotator/core/inbox-types";
+import { convergedRequirement } from "@plannotator/core/requirements-types";
 import { inboxDiffOptionsOf, inboxDiffOptionsSaved, parseInboxDiffOptionsChange } from "./inbox-diff-options";
 import { listIntroAtStart, listIntroDue, listIntroLookPicked } from "./inbox-list-intro";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -5938,6 +5939,25 @@ data: {}\n\n`)) : () => {};
       // 管家（approval "butler" 一期）：数字总管的对话路由（窗口专属 same-origin）。
       // 先问事件面：简报与台账（doc 管家-事件机制设计 §6.4、§9.1），其余归管家对话路由。
       if (path.startsWith("/api/inbox/butler/") && butler) {
+        // 实时局面看板（owner 2026-12-06 管家反馈②「看局面靠台账文件,可能已是旧闻」）:
+        // 待批清单 + 各卡阶段/收敛/变更 + 会话活性,全部来自内存活源——管家落决定前
+        // 先查这里,不再信 22 秒前的台账快照。只读,无窗口守卫（管家在本机）。
+        if (url.pathname === "/api/inbox/butler/board" && req.method === "GET") {
+          const pending = approvals.list().pending.map((a) => ({ id: a.id, action: a.action, title: a.title, since: a.requested_at, requirement: a.detail.requirement ?? null }));
+          const cards = requirements.store.list(false).requirements.map((r) => ({
+            id: r.id,
+            title: r.title,
+            stage: r.stage,
+            changesOpen: (r.changes ?? []).filter((c) => c.open).length,
+            converged: convergedRequirement(r, (requirements.store.get(r.id)?.events ?? []) as never),
+          }));
+          const ledgers = butlerEvents.ledgers().map((l) => {
+            // live 在运行时由 syncLedger 算出(类型未收编):按实际形状读
+            const live = (l as { live?: { sessions?: number; working?: boolean; idleMs?: number | null } }).live;
+            return { req: l.req, title: l.title, sessions: live?.sessions ?? 0, working: live?.working ?? false, idleMs: live?.idleMs ?? null };
+          });
+          return json({ pending, requirements: cards, ledgers });
+        }
         // 审批 first: the list, the switch and the owner's decision (the butler page's tab).
         const approvalAnswer = await approvals.route(req, url);
         if (approvalAnswer) return approvalAnswer;
