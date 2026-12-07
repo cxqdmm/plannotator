@@ -134,6 +134,10 @@ export interface ButlerActionDeps {
   recordEvent: (event: ButlerEvent) => void;
   launch(input: ButlerActionLaunchInput): Promise<ButlerActionOutcome>;
   tell(input: ButlerActionTellInput): Promise<ButlerActionOutcome>;
+  /** 投递看门狗（owner 2026-12-06「投递≠开工,我睁眼瞎几分钟到几小时」）:转达成功后
+   *  由调用方挂 N 分钟核验——无 working 事件就给管家递「投递未开工」卡,立刻能分辨
+   *  「该重开会话」还是「继续等」。 */
+  onTold?: (info: { thread?: string; requirement?: string }) => void;
   stop(input: ButlerActionStopInput): Promise<ButlerActionOutcome>;
   /** The approval tab (absent in a bare test): create-requirement asks it when its switch is off. */
   approvals?: ButlerApprovalGate | null;
@@ -1054,6 +1058,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       if (entry.sessionId && entry.engine === engine) {
         const told = await deps.tell({ session: entry.sessionId, host: entry.engine, ...(requirement.value ? { requirement: requirement.value } : {}), words: words.value, idempotency_key: key });
         if (requirement.value) audit(requirement.value, `转达：${short(words.value, 80)}`, entry.path, eventId);
+        const tid = "thread_id" in told && typeof told.thread_id === "string" ? told.thread_id : undefined;
+        deps.onTold?.({ thread: tid, requirement: requirement.value ?? undefined });
         return told;
       }
       // 无号（或主人换了引擎）：开工+传话一体——话随开工带上，开完新号记回电话簿（由 session.started 落账后同步）。
@@ -1077,6 +1083,9 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     const woke = outcome.wake ? "（会话没在线，已让它重新醒来）" : "";
     if (requirement.value) audit(requirement.value, `转达${woke}：${short(words.value, 80)}`, where || null, eventId);
     else recordAction({ summary: `管家转达${woke}：${short(words.value, 80)}`, subject: { ...(where ? { thread: where } : {}), ...(outcome.session ? { session: outcome.session } : {}) }, dedupe: `butler:tell:${key}` });
+    // 投递看门狗挂点（owner 2026-12-06「投递≠开工,我睁眼瞎几分钟到几小时」）:转达成功
+    // 不等于开工——调用方据此挂 N 分钟核验。
+    deps.onTold?.({ thread: where ?? undefined, requirement: requirement.value ?? undefined });
     return outcome;
   };
 

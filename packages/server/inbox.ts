@@ -5188,6 +5188,35 @@ data: {}\n\n`)) : () => {};
     },
     recordEvent: (event) => butlerEvents.record(event),
   });
+  // 投递看门狗（owner 2026-12-06 管家反馈①「投递≠开工,我睁眼瞎几分钟到几小时」）:
+  // 转达成功后挂 5 分钟核验——到点该需求名下没有 working 会话 → 给事件面递一张
+  // 「投递未开工」卡（进组处理,管家立刻能分辨「该重开会话」还是「继续等」）。
+  const DELIVERY_WATCH_MS = 5 * 60_000;
+  const deliveryWatches = new Map<string, ReturnType<typeof setTimeout>>();
+  const watchDelivery = (thread: string, requirement: string | undefined): void => {
+    const prev = deliveryWatches.get(thread);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      deliveryWatches.delete(thread);
+      const ledger = requirement ? butlerEvents.ledger(requirement) : null;
+      // live 由 syncLedger 运行时算出(类型未收编):按实际形状读
+      const live = (ledger as { live?: { working?: boolean } } | null)?.live;
+      if (live?.working) return; // 到点在出活:投递成功,不吵
+      butlerEvents.record({
+        id: `evt_delwatch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        at: new Date().toISOString(),
+        domain: "requirement",
+        kind: "delivery.unstarted",
+        level: "notify",
+        actor: "system",
+        summary: `投递 5 分钟未开工：会话没接住转达——考虑重开会话（thread ${thread.slice(0, 12)}…）`,
+        subject: { ...(requirement ? { requirement } : {}), thread },
+        dedupe: `delivery-watch:${thread}:${Date.now()}`,
+      } as never);
+    }, DELIVERY_WATCH_MS);
+    deliveryWatches.set(thread, timer);
+  };
+
   const butlerActions = createButlerActions({
     dir: butlerDir(),
     requirementsOn: requirementsSwitchOn(),
@@ -5198,7 +5227,10 @@ data: {}\n\n`)) : () => {};
     recordEvent: (event) => butlerEvents.record(event),
     launch: butlerLaunch,
     tell: butlerTell,
+    // 投递看门狗挂点（owner 2026-12-06 管家反馈①）
+    onTold: ({ thread, requirement }) => { if (thread) watchDelivery(thread, requirement); },
     stop: butlerStop,
+
     // 回顾决定落账（owner 2026-12-05 spec 管家回顾机制）：接事件面的台账。
     recordReview: (req, input) => butlerEvents.recordReview(req, input as never),
     approvals: {
