@@ -1142,6 +1142,10 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     }
     let ledger: ButlerLedger | null = null;
     if (req) {
+      // 已删除需求免投（owner 2026-12-06 冒烟卡案「三张冒烟测试卡 23 条终态事件占了
+      // 三轮组批处理,全部零动作」）：需求已从工坊删除（store 查无）→ 事件帧回放时
+      // 不再入账入组——轮次留给真事。删除事件本身豁免（墓碑记录照走）。
+      if (event.kind !== "requirement.deleted" && options.requirements?.store && options.requirements.store.get(req) == null) return;
       ledger = ledgers.get(req) ?? ledgerOf(req, options.requirements?.store.get(req)?.requirement ?? null);
       if (ledger.handled.includes(event.dedupe)) return;
       ledger.handled.push(event.dedupe);
