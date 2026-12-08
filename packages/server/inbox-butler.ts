@@ -62,19 +62,39 @@ export function butlerDir(): string {
  *  全局目录等）一概 deny，只放行 `butler-*`——被拒的技能连模型的可见清单都不进
  *  （owner 2026-11-25「管家要有技能白名单」；实测 scratch 目录：deny 后只报 butler-*）。
  *  与 AGENTS.md 同款幂等覆写：每次守护进程启动重写，手改会被重置。 */
-function butlerProjectConfig(): string {
+/** 自动压缩触发点（owner 2026-12-08「触发压缩控制在 128k」）：opencode 的公式是
+ *  「用量 ≥ limit.context − compaction.buffer」；自定义模型没写 limit 时窗口视为 0，
+ *  自动压缩整个停摆（现场 2026-12-01 的诊断结论——管家的会话才会涨到爆）。这里把账
+ *  算死：窗口 148000（实测 GLM coding-plan ≥171k，148k 是保守值）− 缓冲 20000 =
+ *  128000 tokens 触发。模型换了（全局默认改了）limits 跟着新模型走。 */
+const BUTLER_COMPACTION_TRIGGER = 128_000;
+const BUTLER_COMPACTION_BUFFER = 20_000;
+
+function butlerProjectConfig(model?: string | null): string {
   const rules = [{ action: "skill", resource: "*", effect: "deny" }, { action: "skill", resource: "butler-*", effect: "allow" }];
   // 管家的提问写在回复里（页面能看见、主人能直接回），不用 opencode 的交互式提问工具：
   // 那个工具在本页面没有作答入口，会把整轮挂住（现场 2026-11-27「Asked 1 question」）。
   const policies = [{ action: "tool.use", resource: "question", effect: "deny" }];
-  return `${JSON.stringify({ $schema: "https://opencode.ai/config.json", permissions: rules, policies }, null, 2)}\n`;
+  const config: Record<string, unknown> = {
+    $schema: "https://opencode.ai/config.json",
+    compaction: { buffer: BUTLER_COMPACTION_BUFFER },
+    permissions: rules,
+    policies,
+  };
+  // 模型的窗口声明（压缩触发公式的一半）：跟随全局默认模型，写在项目配置里只影响管家会话。
+  if (model && model.includes("/")) {
+    const providerID = model.slice(0, model.indexOf("/"));
+    const modelID = model.slice(model.indexOf("/") + 1);
+    config.provider = { [providerID]: { models: { [modelID]: { name: modelID, limit: { context: BUTLER_COMPACTION_TRIGGER + BUTLER_COMPACTION_BUFFER, output: 20000 } } } } };
+  }
+  return `${JSON.stringify(config, null, 2)}\n`;
 }
 
 /** 守护进程初始化时调用：管家文件夹不存在则创建，写好人设（AGENTS.md）、技能白名单
  *  （opencode.json）与独有技能（.opencode/skills/butler-*，幂等）。
  *  人设写进 AGENTS.md——opencode 会话（cwd = 这里）自动读取，CLI 引导的会话与
  *  页面续接的会话因此一致地以管家身份说话。 */
-export function ensureButlerDir(cardsDir?: string): string {
+export function ensureButlerDir(cardsDir?: string, model?: string | null): string {
   const dir = butlerDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o755 });
   try {
@@ -89,7 +109,7 @@ export function ensureButlerDir(cardsDir?: string): string {
     // 人设写失败不阻断：会话照常能开，只是少了口吻设定。
   }
   try {
-    writeFileSync(join(dir, "opencode.json"), butlerProjectConfig(), { mode: 0o600 });
+    writeFileSync(join(dir, "opencode.json"), butlerProjectConfig(model), { mode: 0o600 });
     // 技能部署（owner 2026-11-27「skill 就该写一个真正的 skill」）：仓库里的
     // butler-skills/<id>/SKILL.md 原样拷贝到管家文件夹——技能是可独立编辑的
     // markdown 文件，不是代码拼装（此前正文硬编码在 TS 数组里，改一次踩一次转义坑）。
@@ -272,7 +292,7 @@ export class Butler {
 
   /** 初始化（守护进程启动时调用）：管家文件夹就绪。 */
   init(): void {
-    ensureButlerDir(this.cardsDir ?? undefined);
+    ensureButlerDir(this.cardsDir ?? undefined, this.model);
   }
 
   /** 历史（窗口管家界面的初始渲染，最旧在前）。旧卡（落账时还没有 req 字段）读回时
@@ -385,7 +405,7 @@ export class Butler {
    *  会话不存在（首次/被清理）时用 CLI bootstrap 一次（CLI 能建会话，serve 不能）。 */
   private async brain(): Promise<import("@plannotator/ai").AISession> {
     // 唤醒可能先于主人打开管家页（审批结果直接叫醒）：文件夹和人设先就绪，spawn 的 cwd 才在。
-    ensureButlerDir(this.cardsDir ?? undefined);
+    ensureButlerDir(this.cardsDir ?? undefined, this.model);
     if (this.brainSession) return this.brainSession;
     // A test's provider stands in for the real one; otherwise the provider factory is registered
     // by the module import's side effect (ai-runtime 同款): import first, then create.

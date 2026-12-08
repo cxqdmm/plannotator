@@ -605,6 +605,26 @@ describe("the butler engine switch (owner 2026-12-04 spec 管家电话簿 US 6)"
   });
 });
 
+// 压缩触发点（owner 2026-12-08「触发压缩控制在 128k」）：窗口 148000 − 缓冲 20000 = 128000。
+describe("the butler compaction trigger (owner 2026-12-08)", () => {
+  test("project config pins the window and buffer so compaction fires at 128k tokens", () => {
+    const dir = butlerModule.ensureButlerDir(undefined, "glm/glm-5.3-flash");
+    const config = JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8")) as {
+      compaction?: { buffer?: number };
+      provider?: Record<string, { models?: Record<string, { limit?: { context?: number; output?: number } }> }>;
+    };
+    expect(config.compaction).toEqual({ buffer: 20000 });
+    expect(config.provider?.glm?.models?.["glm-5.3-flash"]?.limit).toEqual({ context: 148000, output: 20000 });
+  });
+
+  test("without a known model the config carries the buffer but no provider block", () => {
+    const dir = butlerModule.ensureButlerDir();
+    const config = JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8")) as { compaction?: { buffer?: number }; provider?: unknown };
+    expect(config.compaction).toEqual({ buffer: 20000 });
+    expect(config.provider).toBeUndefined();
+  });
+});
+
 describe("the butler's skill whitelist (owner 2026-11-25「管家要有技能白名单」)", () => {
   test("init writes the deny-all/allow-butler-* config and only butler-* skills of its own", () => {
     const dir = butlerModule.ensureButlerDir();
