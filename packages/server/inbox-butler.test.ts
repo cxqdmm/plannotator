@@ -21,6 +21,9 @@ const poisoned = new Map<string, string>();
 let failAll: string | null = null;
 /** 慢回合挂点：query 先流一段再挂住，等 abort() 放行（测主人的停止按钮）。 */
 const slowTurn: { armed: boolean; running: boolean; release: (() => void) | null } = { armed: false, running: false, release: null };
+/** usage 快照递增器（owner 2026-12-08 差分口径）：模拟 opencode 的「会话累计计数器」，
+ *  每次事件整体上抬，消费侧入账 = 相邻差分。beforeEach 归零。 */
+let usageTick = 0;
 
 /** 注入的大脑提供者（不再 mock 整个 @plannotator/ai：进程级 mock 会漏进同一次运行里的其它测试文件）。 */
 const fakeProvider = {
@@ -65,8 +68,10 @@ function fakeSession(id: string, stale = false) {
       // 会话级失败（撑爆/上游 400）：句柄好的，每轮 prompt 都被拒，错误带上游真实原因。
       const failText = failAll ?? poisoned.get(id);
       if (failText) throw new Error(failText);
-      // 用量记账（owner 2026-12-07）：每个正常回合模拟一步的 usage 事件（恰在 succeeded 前）。
-      yield { type: 'usage', input: 1000, output: 20, reasoning: 5, cacheRead: 300, cacheWrite: 0 };
+      // 用量记账（owner 2026-12-07；2026-12-08 差分口径）：每个正常回合模拟一步的 usage
+      // 事件（恰在 succeeded 前）——值整体递增，模拟会话累计快照。
+      usageTick += 1;
+      yield { type: 'usage', input: 1000 + usageTick * 100, output: 20 + usageTick, reasoning: 5, cacheRead: 300 + usageTick * 50, cacheWrite: 0 };
       const inline = (options?.files ?? []).map((file) => `[file ${file.name}]`).join(",");
       yield { type: "text", text: `回复：${prompt}${inline ? ` | 内联:${inline}` : ""}` };
     },
@@ -82,6 +87,7 @@ beforeEach(async () => {
   staleIds.clear();
   poisoned.clear();
   failAll = null;
+  usageTick = 0;
   slowTurn.armed = false;
   slowTurn.running = false;
   slowTurn.release = null;
@@ -553,28 +559,33 @@ describe("the butler streaming chat", () => {
   });
 });
 
-// Token 用量（owner 2026-12-07「列表列出每次调用的输入输出 token，还有一个总的」）：
-// 每轮记账一行，对话/唤醒口径分开，合计可查。
-describe("the butler token usage (owner 2026-12-07)", () => {
-  test("every turn logs its usage; the route returns the total and the per-turn list", async () => {
+// Token 用量（owner 2026-12-07「列表列出每次调用的输入输出 token」；2026-12-08
+// 「我需要记录的是每一轮的输入输出，不需要总的」）：usage 事件是会话累计快照，
+// 每轮入账 = 相邻差分（首个快照无基线记 0，不编造）；路由只回每轮列表，不聚合。
+describe("the butler token usage (owner 2026-12-07/08)", () => {
+  test("every turn logs its usage as a snapshot delta; the route returns per-turn rows only", async () => {
+    // 预种管家会话 id：大脑走 resume（假 provider 回声），绕开 Windows 上起不来的 bootstrap CLI。
+    mkdirSync(join(home, "plannotator-butler"), { recursive: true });
+    writeFileSync(join(home, "plannotator-butler", "state.json"), `${JSON.stringify({ sessionId: "ses_seedusage" })}\n`);
     const butler = await loadButler(fakeBin);
     await chat(butler, "早安，管家");
     await butler.wake("【动态】\n- 需求「登录页改版」：设计稿已交付");
     const path = join(home, "plannotator-butler", "tokens.jsonl");
-    const rows = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { at: string; origin: string; input: number; output: number });
-    // 两轮各一行，口径分开：对话一行、唤醒一行，数字来自假会话的 usage。
+    const rows = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { at: string; origin: string; input: number; output: number; cacheRead: number });
+    // 两轮各一行，口径分开。快照：首轮 {1100,21,350}、次轮 {1200,22,400}。
+    // 首轮没有基线 → 全 0（不编造）；次轮入账 = 差分 {100,1,50}。
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ origin: "chat", input: 1000, output: 20 });
-    expect(rows[1]).toMatchObject({ origin: "wake", input: 1000, output: 20 });
-    // 路由：合计两轮相加，列表新的在前。
+    expect(rows[0]).toMatchObject({ origin: "chat", input: 0, output: 0, cacheRead: 0 });
+    expect(rows[1]).toMatchObject({ origin: "wake", input: 100, output: 1, cacheRead: 50 });
+    // 路由：只有每轮列表（新的在前），没有 total 聚合。
     butler.init();
     const response = await butler.route(
       new Request("http://127.0.0.1:53998/api/inbox/butler/tokens", { headers: { "sec-fetch-site": "same-origin" } }),
       new URL("http://127.0.0.1:53998/api/inbox/butler/tokens"),
     );
-    const body = (await response!.json()) as { count: number; total: { input: number; output: number }; turns: { origin: string }[] };
+    const body = (await response!.json()) as { count: number; total?: unknown; turns: { origin: string }[] };
     expect(body.count).toBe(2);
-    expect(body.total).toMatchObject({ input: 2000, output: 40 });
+    expect("total" in body).toBe(false);
     expect(body.turns.map((turn) => turn.origin)).toEqual(["wake", "chat"]);
   });
 });

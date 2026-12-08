@@ -275,6 +275,10 @@ export class Butler {
   private sessionEverWorked = false;
   /** 连续失败的回合数（成功清零）：活过的会话连败两次且错误详情不足以判断时，也自愈重建。 */
   private turnFailures = 0;
+  /** opencode 的 usage 事件是「会话生命周期累计快照」而非本轮增量（现场 2026-12-08：连续
+   *  四轮单步闲聊的账面输入精确到千分位几乎相同——累计计数器的指纹）。这里是上一条快照，
+   *  本轮入账 = 相邻差分；换会话/压缩重置会让快照回落，差分记 0 并就地换基线。 */
+  private usagePrev: ButlerTurnUsage | null = null;
   /** Tests inject the brain provider instead of mocking `@plannotator/ai` process-wide (the mock
    *  leaked into every other test file in the same run). Absent: the real opencode-sdk provider. */
   private readonly provider: ButlerBrainProvider | null;
@@ -674,7 +678,7 @@ export class Butler {
     }
   }
 
-  /** 一轮的 token 消耗（多步求和；usage 事件每步一条，恰在 execution.succeeded 前）。 */
+  /** 一轮的 token 消耗（差分入账；usage 事件每步一条、是会话累计快照，恰在 execution.succeeded 前）。 */
   recordUsage(origin: ButlerUsageOrigin, usage: ButlerTurnUsage): void {
     try {
       appendFileSync(join(this.dir, "tokens.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), origin, ...usage })}\n`, { mode: 0o600 });
@@ -683,9 +687,10 @@ export class Butler {
     }
   }
 
-  /** Token 用量（owner 2026-12-07「列表列出每次调用的输入输出 token，还有一个总的」）：
-   *  全量行 + 合计；窗口自己算最近 N 条，避免传输无限增长的历史。 */
-  tokenUsage(limit = 200): { count: number; total: ButlerTurnUsage; turns: (ButlerTurnUsage & { at: string; origin: ButlerUsageOrigin })[] } {
+  /** Token 用量（owner 2026-12-07「列表列出每次调用的输入输出 token」；2026-12-08
+   *  「我需要记录的是每一轮的输入输出，不需要总的」——只有每轮列表，不聚合）：
+   *  全量行；窗口自己算最近 N 条，避免传输无限增长的历史。 */
+  tokenUsage(limit = 200): { count: number; turns: (ButlerTurnUsage & { at: string; origin: ButlerUsageOrigin })[] } {
     const rows: (ButlerTurnUsage & { at: string; origin: ButlerUsageOrigin })[] = [];
     try {
       for (const line of readFileSync(join(this.dir, "tokens.jsonl"), "utf8").split("\n")) {
@@ -700,11 +705,7 @@ export class Butler {
     } catch {
       // 还没有记账文件：空表。
     }
-    const total = rows.reduce(
-      (sum, row) => ({ input: sum.input + row.input, output: sum.output + row.output, reasoning: sum.reasoning + row.reasoning, cacheRead: sum.cacheRead + row.cacheRead, cacheWrite: sum.cacheWrite + row.cacheWrite }),
-      { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
-    );
-    return { count: rows.length, total, turns: rows.slice(-limit).reverse() };
+    return { count: rows.length, turns: rows.slice(-limit).reverse() };
   }
 
   private async askButlerRun(prompt: string, onDelta: (delta: string) => void, files: ButlerStoredFile[], onEvent?: (event: ButlerStreamEvent) => void): Promise<{ reply: string; usage: ButlerTurnUsage }> {
@@ -745,7 +746,21 @@ export class Butler {
         } else if (msg.type === "tool_result") {
           onEvent?.({ type: "tool_result", id: msg.toolUseId ?? null, text: msg.result });
         } else if (msg.type === "usage") {
-          usage = { input: usage.input + msg.input, output: usage.output + msg.output, reasoning: usage.reasoning + msg.reasoning, cacheRead: usage.cacheRead + msg.cacheRead, cacheWrite: usage.cacheWrite + msg.cacheWrite };
+          // 差分入账（owner 2026-12-08「我需要记录的是每一轮的输入输出，不需要总的」）：
+          // 快照求和曾把账虚高到亿级（把会话累计当本轮）。首个快照没有基线记 0——不编造；
+          // 快照回落（换会话/压缩重置计数器）同样记 0，基线就地更新。
+          const snap: ButlerTurnUsage = { input: msg.input, output: msg.output, reasoning: msg.reasoning, cacheRead: msg.cacheRead, cacheWrite: msg.cacheWrite };
+          const prev = this.usagePrev;
+          this.usagePrev = snap;
+          if (prev) {
+            usage = {
+              input: usage.input + Math.max(0, snap.input - prev.input),
+              output: usage.output + Math.max(0, snap.output - prev.output),
+              reasoning: usage.reasoning + Math.max(0, snap.reasoning - prev.reasoning),
+              cacheRead: usage.cacheRead + Math.max(0, snap.cacheRead - prev.cacheRead),
+              cacheWrite: usage.cacheWrite + Math.max(0, snap.cacheWrite - prev.cacheWrite),
+            };
+          }
         } else if (msg.type === "error") {
           throw new Error(msg.error ?? "管家这会儿没法回答。");
         }

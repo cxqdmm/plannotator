@@ -1,7 +1,8 @@
 /**
  * Token 用量（owner 2026-12-07「没法了解到管家消耗的 token…列表列出每次调用的输入输出
- * token，然后有一个总的」）：设置区只读一段——合计一行大数 + 最近轮次列表（新的在前），
- * 每轮带口径（对话/唤醒）。数据源 tokens.jsonl（服务端 /butler/tokens），每轮一条。
+ * token」；2026-12-08「我需要记录的是每一轮的输入输出，不需要总的」——只列每轮，不聚合。
+ * 服务端差分入账：usage 事件是会话累计快照，本轮 = 相邻差分；重启后首轮无基线记 0）。
+ * 设置区只读一段——最近轮次列表（新的在前），每轮带口径（对话/唤醒）。
  */
 import { useEffect, useState } from 'react';
 import { inboxApi } from '../api';
@@ -24,7 +25,6 @@ const timeOf = (iso: string): string => {
 
 export function ButlerTokens() {
   const [rows, setRows] = useState<UsageRow[] | null>(null);
-  const [total, setTotal] = useState<UsageRow | null>(null);
   const [count, setCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +34,6 @@ export function ButlerTokens() {
         .butlerTokens()
         .then((answer) => {
           setRows(answer.turns);
-          setTotal({ at: '', origin: 'chat', ...answer.total });
           setCount(answer.count);
           setError(null);
         })
@@ -45,26 +44,17 @@ export function ButlerTokens() {
     return () => clearInterval(timer);
   }, []);
 
-  const fmt = (row: UsageRow | null) => (row ? `${k(row.input)} / ${k(row.output)}` : '—');
-
   return (
     <section className="ib-butler-switch" aria-label="Token 用量">
       <div className="ib-butler-switch-head">
         <b>Token 用量</b>
-        <span>每轮调用的输入/输出；合计是全部轮次的总账</span>
+        <span>{rows ? `每轮的输入/输出 · 共 ${count} 轮` : '每轮的输入/输出'}</span>
       </div>
       {error && (
         <p className="ib-butler-ap-error" role="alert">
           {error}
         </p>
       )}
-      <div className="ib-butler-switch-row">
-        <span className="ib-butler-switch-name">
-          合计（输入 / 输出）
-          <small>{rows ? `共 ${count} 轮 · 推理 ${total ? k(total.reasoning) : '—'} · 缓存读 ${total ? k(total.cacheRead) : '—'}` : '…'}</small>
-        </span>
-        <span className="ib-butler-switch-name ib-tok-total">{fmt(total)}</span>
-      </div>
       {rows && rows.length > 0 && (
         <table className="ib-tok-table">
           <thead>
