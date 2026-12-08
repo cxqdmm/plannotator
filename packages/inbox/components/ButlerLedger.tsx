@@ -93,13 +93,17 @@ function SectionView({ title, body, timelineTail }: { title: string; body: strin
   const lines = sectionLines(body);
   if (lines.length === 0) return null;
   if (title === '进展') {
+    // 最新在最前（owner 2026-12-08「进展时序从早到晚,希望最新的在最前面」）：行序倒排,
+    // timeline 尾窗同步倒序——正序时按索引一一对齐,两列一起倒,对齐关系不变。
+    const ordered = [...lines].reverse();
+    const tail = timelineTail ? [...timelineTail].reverse() : undefined;
     let itemIndex = 0;
     return (
       <div className="ib-butler-led-sec">
         <div className="ib-butler-led-sec-list is-timeline">
-          {lines.map((line, index) => {
+          {ordered.map((line, index) => {
             const { at, text } = timelineSplit(line.text);
-            const entry = line.kind === 'item' ? timelineTail?.[itemIndex++] : undefined;
+            const entry = line.kind === 'item' ? tail?.[itemIndex++] : undefined;
             return (
               <div key={index} className="ib-butler-led-tl" title={entry?.kind ? `事件类型：${entry.kind}` : undefined}>
                 <span className="ib-butler-led-tl-dot" aria-hidden="true" />
