@@ -431,18 +431,11 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
       {open && (
         <div className="ib-butler-pane" role="dialog" aria-label="管家">
           {/* 左列：主人 ↔ 管家 对话（owner 2026-12-05 融合布局拍板「左侧菜单消失,
-              左=对话,右=融合面板」）。消息卡片栏（同日 spec）挂在对话流左侧——
-              事件驱动的开口出卡片,主人主动问的保持内联。 */}
+              左=对话,右=融合面板」;2026-12-08 改上下布局——对话在上、消息卡片栏在下,
+              左列定宽 500px,管家台吃剩余宽度）。事件驱动的开口出卡片,
+              主人主动问的保持内联。 */}
           <div className="ib-butler-chatcol">
             <div className="ib-butler-chatzone">
-              <ButlerNoticeRail
-                turns={turns}
-                readIds={noticeRead}
-                onMarkRead={markNoticeRead}
-                onQuickSend={(quote, words) => { void sendText(words, [], quote); }}
-                dismissedIds={noticeDismissed}
-                onDismissRead={dismissNoticeRead}
-              />
             <div className="ib-butler-chat" data-empty={turns.length === 0 && !pending ? '' : undefined}>
               {/* 猫头鹰悬浮在对话区顶部中间（owner 2026-11-28「ib-butler-top 太占地方，去掉，
                   avatar 悬浮在顶部中间就够了，关闭按钮也去掉」）：不占布局高度，内容从它身下
@@ -613,6 +606,14 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
                 </div>
               </div>
             </div>
+              <ButlerNoticeRail
+                turns={turns}
+                readIds={noticeRead}
+                onMarkRead={markNoticeRead}
+                onQuickSend={(quote, words) => { void sendText(words, [], quote); }}
+                dismissedIds={noticeDismissed}
+                onDismissRead={dismissNoticeRead}
+              />
             </div>{/* /ib-butler-chatzone */}
           {/* 右列：管家台（融合面板）——pane 的第二个子,与对话列并排（不是叠在对话下面!）。
               配置是 ⚙ 浮层;工坊入口按拍板暂撤。 */}

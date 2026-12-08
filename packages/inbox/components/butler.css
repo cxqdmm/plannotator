@@ -846,8 +846,9 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
    .ib-butler-approvals 两个既有岛在聚焦容器上继续供着。
    ═══════════════════════════════════════════════════════════════ */
 .ib-butler-pane { flex-direction: row; }
-/* 左列对话:固定占比,窄屏下限。 */
-.ib-butler-chatcol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding: 10px 0 10px 10px; }
+/* 左列对话+消息卡（owner 2026-12-08「上下布局,整体宽度控制在 700px」）:
+   定宽 700px（窄窗可压缩）,管家台吃剩余全部宽度。 */
+.ib-butler-chatcol { flex: 0 1 700px; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding: 10px 0 10px 10px; }
 .ib-butler-chatcol .ib-butler-chat { flex: 1; min-height: 0; }
 
 /* ── 管家台外壳 ── */
@@ -941,7 +942,7 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 /* 窄屏:对话上、管家台下（保留全部能力,只是叠放）。 */
 @media (max-width: 900px) {
   .ib-butler-pane { flex-direction: column; overflow-y: auto; }
-  .ib-butler-chatcol { flex: none; min-height: 46vh; min-width: 0; padding: 10px 10px 0; }
+  .ib-butler-chatcol { flex: none; width: auto; min-height: 46vh; min-width: 0; padding: 10px 10px 0; }
   .ib-butler-desk { flex: none; min-height: 52vh; margin: 10px; }
   .ib-desk-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .ib-desk-list { border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent); max-height: 200px; }
@@ -992,23 +993,40 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 /* 审批页嵌进管家台:批阅台组件原样,只补容器留白。 */
 .ib-desk-focus .ib-butler-approvals { padding: 2px 2px 6px; }
 
-/* 会话面板收进会话卡片自己的右侧（owner 2026-12-05「放在 ib-desk-zone 中的右侧」）：
-   区卡片内部分左右——左会话行,右会话面板,不出区块。 */
-.ib-desk-zone-sess { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2.1fr); gap: 10px; align-items: stretch; }
-.ib-desk-zone-sess-rows { min-width: 0; }
-.ib-desk-zone-sess-pane {
-  min-width: 0;
-  height: clamp(420px, 56vh, 620px);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--card, #ffffff);
-  box-shadow: var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground) 6%, transparent), 0 8px 24px -12px rgba(58, 54, 44, 0.22));
-}
-.ib-desk-zone-sess-pane .ib-pane { height: 100%; }
+/* ── 管家台双列（owner 2026-12-08「左=行动区 台账 行为轨迹,右=会话」）：左列三区纵排,
+   右列只放会话行列表;会话面板不再内嵌,改弹出层（ib-desk-sesspop）。 */
+.ib-desk-cols { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 36%, 460px); gap: 12px; align-items: start; }
+.ib-desk-col-l { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ib-desk-col-r .ib-desk-zone-scroll { max-height: 480px; }
 @media (max-width: 1100px) {
-  .ib-desk-zone-sess { grid-template-columns: minmax(0, 1fr); }
-  .ib-desk-zone-sess-pane { height: clamp(360px, 50vh, 560px); }
+  .ib-desk-cols { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 会话放大层（owner 2026-12-08「点击后从原有的位置变大,其余地方玻璃磨砂,点击磨砂
+   区域又缩回去」）：铺满窗口的磨砂底（backdrop-filter）,面板居中大卡——FLIP 的
+   transform/opacity 由组件写内联（起=行矩形,终=原位）,点磨砂/Esc 缩回。 */
+.ib-desk-sesspop {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in oklch, oklch(0.22 0.02 260) 24%, transparent);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  animation: ib-sesspop-bg 200ms ease;
+  cursor: zoom-out;
+}
+.ib-desk-sesspop.is-closing { opacity: 0; transition: opacity 220ms ease; }
+@keyframes ib-sesspop-bg { from { opacity: 0; } to { opacity: 1; } }
+.ib-desk-sesspop-pane {
+  width: min(760px, 92vw);
+  height: min(640px, 84vh);
+  display: flex; flex-direction: column;
+  border-radius: 16px; overflow: hidden;
+  background: var(--card, #ffffff);
+  box-shadow: 0 24px 70px -18px rgba(30, 28, 24, 0.45), var(--ib-pane-shadow-soft, 0 0 0 1px color-mix(in oklch, var(--foreground) 6%, transparent));
+  transition: transform 240ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 220ms ease;
+  cursor: default;
+}
+.ib-desk-sesspop-pane .ib-pane { height: 100%; }
 
 /* 管家台不显滚动条（owner 2026-12-05「管家台的右侧不能出现滚动条了」）：
    滚动能力保留（滚轮/触摸板/键盘照滚）,滚动条本身一律不渲染——右侧整列、
@@ -1086,13 +1104,13 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
   .ib-workbench-rail { width: 168px; }
 }
 
-/* ── 管家消息卡片栏（owner 2026-12-05 spec doc/管家消息卡片-spec.md,变体 A 左竖栏）:
-   对话列内左侧 224px 竖栏,事件驱动的开口出卡片（未读点/来源签/点卡展开+快捷回复）,
-   asked 走内联。样式沿用 Soft 词汇。 */
-.ib-butler-chatzone { flex: 1; min-width: 0; min-height: 0; display: flex; }
-/* 宽度编排改 flex 比例（owner 2026-12-06 定案「管家消息 flex1 · 对话 flex1 · 管家台 flex2」）:
-   对话列整体吃 2 份（内部 消息栏/对话流 再对半）,管家台吃 2 份,自适应无定宽。 */
-.ib-butler-chatzone > .ib-butler-chat { flex: 1 1 0; min-width: 0; }
+/* ── 管家消息卡片栏（owner 2026-12-05 spec doc/管家消息卡片-spec.md）:
+   事件驱动的开口出卡片（未读点/来源签/点卡展开+快捷回复）,asked 走内联。
+   样式沿用 Soft 词汇。 */
+/* 上下编排（owner 2026-12-08「上面是对话,下面是管家消息」）:
+   chatzone 纵排,对话在上消息卡在下,各吃一半高度,各自内滚。 */
+.ib-butler-chatzone { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ib-butler-chatzone > .ib-butler-chat { flex: 1 1 0; min-width: 0; min-height: 0; }
 .ib-notice-rail { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 /* markdown 正文（chatMarkdownHtml 产物）的卡内排版 */
 .ib-notice-rail .ncard .txt p { margin: 0 0 6px; }
@@ -1143,7 +1161,7 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 .ib-notice-rail .ncard .quick-reply button { border: 0; background: var(--primary, #3b6ef6); color: var(--primary-foreground, #fff); border-radius: 8px; padding: 5px 10px; font: 600 11px/1 inherit; cursor: pointer; }
 .ib-notice-rail .ncard .quick-reply button:disabled { opacity: 0.5; cursor: default; }
 .ib-notice-rail .ncard .quick-reply button.q { background: var(--ib-raise, #efeee9); color: var(--foreground); }
-/* 窄屏:竖栏折叠成对话列顶部横带（spec 窄屏思路） */
+/* 窄屏:消息卡带压矮,高度让给对话（上下布局下对话优先） */
 @media (max-width: 1100px) {
   .ib-notice-rail { max-height: 180px; }
 }

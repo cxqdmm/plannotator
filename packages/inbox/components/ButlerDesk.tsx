@@ -12,6 +12,7 @@
  * 审批/台账/事件组/未闭环/轨迹/配置全在;工坊入口按拍板暂撤;配置收进 ⚙。
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InboxButlerApproval, InboxButlerApprovalsModel, InboxButlerGroupItem, InboxButlerLedgerRow, InboxButlerQueueItem } from '../api';
 import { inboxApi } from '../api';
@@ -132,6 +133,62 @@ export function ButlerDesk({
   const current = pickRow ?? inProgress[0] ?? null;
   const currentRequirement: Requirement | null = current ? (requirements ?? []).find((r) => r.id === current.req) ?? null : null;
   const sessionRequirement = sessionThread ? (requirements ?? []).find((r) => r.threads.includes(sessionThread)) ?? null : null;
+
+  // 会话放大层（owner 2026-12-08「点击后从原有的位置变大,除会话区域其余地方玻璃磨砂,
+  // 点击磨砂区域又缩回去」）：点会话行,面板从行的矩形 FLIP 放大成居中大卡,其余区域
+  // 磨砂;点磨砂处/Esc 缩回原位后卸载。popOrigin 是起点矩形,popClosing 让缩回动画播完
+  // 再卸载。右列 capture 点击拿到行矩形（RequirementSessions 的 onSession 不带事件）。
+  const [popOrigin, setPopOrigin] = useState<DOMRect | null>(null);
+  const [popClosing, setPopClosing] = useState(false);
+  const popPaneRef = useRef<HTMLDivElement | null>(null);
+  const sessionRowRect = useRef<DOMRect | null>(null);
+
+  const popTransformTo = (pane: HTMLElement, origin: DOMRect): void => {
+    const final = pane.getBoundingClientRect();
+    const sx = Math.max(0.06, Math.min(1, origin.width / Math.max(1, final.width)));
+    const sy = Math.max(0.06, Math.min(1, origin.height / Math.max(1, final.height)));
+    const dx = origin.left + origin.width / 2 - (final.left + final.width / 2);
+    const dy = origin.top + origin.height / 2 - (final.top + final.height / 2);
+    pane.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+    pane.style.opacity = '0.35';
+  };
+  const openSession = (tid: string): void => {
+    setPopClosing(false);
+    setPopOrigin(sessionRowRect.current);
+    setSessionThread(tid);
+  };
+  const collapseSession = (): void => {
+    const pane = popPaneRef.current;
+    if (pane && popOrigin) popTransformTo(pane, popOrigin);
+    setPopClosing(true);
+    window.setTimeout(() => {
+      setSessionThread(null);
+      setPopClosing(false);
+      setPopOrigin(null);
+    }, 240);
+  };
+  // 展开：先无过渡落帧到行的位置,下一拍再过渡回原位（FLIP）。
+  useLayoutEffect(() => {
+    const pane = popPaneRef.current;
+    if (!sessionThread || popClosing || !pane || !popOrigin) return;
+    pane.style.transition = 'none';
+    popTransformTo(pane, popOrigin);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        pane.style.transition = '';
+        pane.style.transform = '';
+        pane.style.opacity = '';
+      }),
+    );
+  }, [sessionThread, popClosing, popOrigin]);
+  useEffect(() => {
+    if (!sessionThread || popClosing) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') collapseSession();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sessionThread, popClosing]);
 
   /** 归档当前需求（工坊同一条实现:POST /archive,释放会话;台账刷新后卡片落已归档组）。 */
   const archiveCurrent = async (): Promise<void> => {
@@ -326,48 +383,58 @@ export function ButlerDesk({
                 )}
               </div>
 
-              {/* 区一 · 行动区:未闭环 + 事件组（owner 同日「审批不该塞进需求卡」——审批
-                  只在审批页批）。QueueView/GroupsView 自带区头（标题+动态说明）,这里不再
-                  包一层重复小标（owner「行动区展示冗余」：标题和说明原来各出现两遍）。 */}
-              <div className="ib-desk-zone">
-                <div className="ib-desk-zone-h"><b>行动区</b><span>这一单还欠什么、管家还不知道什么</span></div>
-                {currentQueue.length > 0 && <QueueView items={currentQueue} tick={tick} onOpenReq={() => {}} onOpenApprovals={() => {}} />}
-                {currentGroups.length > 0 && <GroupsView groups={currentGroups} onOpenReq={() => {}} />}
-                {currentQueue.length === 0 && currentGroups.length === 0 && (
-                  <p className="ib-desk-zone-empty">这一单现在没有要行动的事。</p>
-                )}
-              </div>
+              {/* 双列（owner 2026-12-08「左=行动区 台账 行为轨迹,右=会话;会话区只有
+                  左侧的模块」）：左列三区纵排,右列只放会话行列表;会话面板改弹出层。 */}
+              <div className="ib-desk-cols">
+                <div className="ib-desk-col-l">
+                  {/* 区一 · 行动区:未闭环 + 事件组（owner 同日「审批不该塞进需求卡」——审批
+                      只在审批页批）。QueueView/GroupsView 自带区头（标题+动态说明）,这里不再
+                      包一层重复小标（owner「行动区展示冗余」：标题和说明原来各出现两遍）。 */}
+                  <div className="ib-desk-zone">
+                    <div className="ib-desk-zone-h"><b>行动区</b><span>这一单还欠什么、管家还不知道什么</span></div>
+                    {currentQueue.length > 0 && <QueueView items={currentQueue} tick={tick} onOpenReq={() => {}} onOpenApprovals={() => {}} />}
+                    {currentGroups.length > 0 && <GroupsView groups={currentGroups} onOpenReq={() => {}} />}
+                    {currentQueue.length === 0 && currentGroups.length === 0 && (
+                      <p className="ib-desk-zone-empty">这一单现在没有要行动的事。</p>
+                    )}
+                  </div>
 
-              {/* 区二/区三 · 台账 | 行为轨迹,双栏各滚各的。 */}
-              <div className="ib-desk-zones-grid">
-                <div className="ib-desk-zone">
-                  <div className="ib-desk-zone-h"><b>台账</b><span>这一单的完整历史</span></div>
-                  <div className="ib-desk-zone-scroll">
-                    <ButlerLedger open pick={current.req} onPick={() => {}} reload={ledgerReload} onOpenDetail={() => onMarkDelivSeen('')} />
+                  {/* 区二 · 台账（owner 2026-12-08 纠偏「行动区台账行为轨迹在一列中」：三区
+                      纵排,各占左列整行,不再与轨迹并排）。 */}
+                  <div className="ib-desk-zone">
+                    <div className="ib-desk-zone-h"><b>台账</b><span>这一单的完整历史</span></div>
+                    <div className="ib-desk-zone-scroll">
+                      <ButlerLedger open pick={current.req} onPick={() => {}} reload={ledgerReload} onOpenDetail={() => onMarkDelivSeen('')} />
+                    </div>
+                  </div>
+
+                  {/* 区三 · 行为轨迹。 */}
+                  <div className="ib-desk-zone">
+                    <div className="ib-desk-zone-h"><b>行为轨迹</b><span>管家 + 本需求 · 最近 50 条</span></div>
+                    <div className="ib-desk-zone-scroll">
+                      <ButlerTrace open rows={rows} limit={50} only={current.req} />
+                    </div>
                   </div>
                 </div>
-                <div className="ib-desk-zone">
-                  <div className="ib-desk-zone-h"><b>行为轨迹</b><span>管家 + 本需求 · 最近 50 条</span></div>
-                  <div className="ib-desk-zone-scroll">
-                    <ButlerTrace open rows={rows} limit={50} only={current.req} />
-                  </div>
-                </div>
-              </div>
 
-              {/* 区四 · 会话（owner 2026-12-05 工坊会话迁入；同日纠偏「会话面板放在
-                  ib-desk-zone 中的右侧」）：区卡片内部分左右——左会话行列表（工坊同一份
-                  RequirementSessions）,右会话面板（工坊同一份 EmbeddedThread）,不出区块。 */}
-              <div className={`ib-desk-zone${sessionThread ? ' ib-desk-zone-open' : ''}`}>
-                <div className="ib-desk-zone-h"><b>会话</b><span>{currentRequirement ? `${currentRequirement.threads.length} 个 · 点行在本区右侧打开（工坊同款）` : '这一单的会话'}</span></div>
-                {currentRequirement ? (
-                  <div className="ib-desk-zone-sess">
-                    <div className="ib-desk-zone-sess-rows">
+                {/* 右列 · 会话（工坊同一份 RequirementSessions）：只有行列表。capture 点击
+                    先记下行的矩形——放大层从它 FLIP。 */}
+                <div className="ib-desk-zone ib-desk-col-r">
+                  <div className="ib-desk-zone-h"><b>会话</b><span>{currentRequirement ? `${currentRequirement.threads.length} 个 · 点行放大阅读` : '这一单的会话'}</span></div>
+                  {currentRequirement ? (
+                    <div
+                      className="ib-desk-zone-scroll"
+                      onClickCapture={(e) => {
+                        const row = (e.target as HTMLElement | null)?.closest?.('button');
+                        sessionRowRect.current = row ? row.getBoundingClientRect() : e.currentTarget.getBoundingClientRect();
+                      }}
+                    >
                       <RequirementSessions
                         requirement={currentRequirement}
                         rowsByThread={rowsForCards}
                         hideArchivedSessions={hideArchivedSessions}
                         selectedThreadId={sessionThread}
-                        onSession={(tid) => setSessionThread((cur) => (cur === tid ? null : tid))}
+                        onSession={(tid) => openSession(tid)}
                         onReview={(reqId, dlvId) => {
                           // 与工坊同一条评审路径：守护进程自起门控会话,登记簿拿地址,窗口打开。
                           onToast({ icon: 'clock', lead: '正在打开评审页…' });
@@ -380,22 +447,28 @@ export function ButlerDesk({
                         portal={portal}
                       />
                     </div>
-                    {sessionThread && (
-                      <div className="ib-desk-zone-sess-pane">
-                        <EmbeddedThread
-                          threadId={sessionThread}
-                          requirement={sessionRequirement}
-                          onToast={onToast}
-                          onClose={() => setSessionThread(null)}
-                          onChanged={() => { void inboxApi.thread(sessionThread).then((read) => putThread(queryClient, sessionThread, read)); }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="ib-desk-zone-empty">需求读取中…</p>
-                )}
+                  ) : (
+                    <p className="ib-desk-zone-empty">需求读取中…</p>
+                  )}
+                </div>
               </div>
+
+              {/* 会话放大层（owner 2026-12-08）：工坊 EmbeddedThread 原样,弹到 .pn-inbox。
+                  铺满窗口的磨砂底,点磨砂/Esc 缩回;面板 FLIP 由上面的 effect 写内联 transform。 */}
+              {sessionThread && sessionRequirement && createPortal(
+                <div className={`ib-desk-sesspop${popClosing ? ' is-closing' : ''}`} onClick={() => collapseSession()}>
+                  <div className="ib-desk-sesspop-pane" ref={popPaneRef} onClick={(e) => e.stopPropagation()}>
+                    <EmbeddedThread
+                      threadId={sessionThread}
+                      requirement={sessionRequirement}
+                      onToast={onToast}
+                      onClose={() => collapseSession()}
+                      onChanged={() => { void inboxApi.thread(sessionThread).then((read) => putThread(queryClient, sessionThread, read)); }}
+                    />
+                  </div>
+                </div>,
+                portal ?? document.body,
+              )}
             </>
           ) : (
             <div className="ib-butler-ap-empty" style={{ padding: '40px 18px' }}>还没有需求。和管家说想做什么,卡立起来这里就是您的工作台。</div>
