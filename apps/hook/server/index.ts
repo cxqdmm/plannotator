@@ -298,6 +298,9 @@ import planHtmlPath from "../dist/index.html" with { type: "file" };
 import reviewHtmlPath from "../dist/review.html" with { type: "file" };
 // @ts-ignore - Bun import attribute for file
 import inboxHtmlPath from "../dist/inbox.html" with { type: "file" };
+// 数字化工厂页（owner 2026-12-09「全新页面模块」）：/factory 答它,懒读不占启动。
+// @ts-ignore - Bun import attribute for file
+import factoryHtmlPath from "../dist/factory.html" with { type: "file" };
 // The Shape page is embedded gzipped (about 3 MB instead of 13 MB; scripts/gzip-page.ts at build): the Shapes
 // server sends these bytes as they are to a browser that takes gzip, and unzips them once for one that does not.
 // @ts-ignore - Bun import attribute for file
@@ -310,6 +313,7 @@ function embeddedPage(path: unknown): () => string {
 const planHtmlContent = embeddedPage(planHtmlPath);
 const reviewHtmlContent = embeddedPage(reviewHtmlPath);
 const inboxHtmlContent = embeddedPage(inboxHtmlPath);
+const factoryHtmlContent = embeddedPage(factoryHtmlPath);
 let shapeHtmlGz: Buffer | undefined;
 const shapeHtmlGzip = () => (shapeHtmlGz ??= readFileSync(shapeHtmlGzPath as unknown as string));
 
@@ -1105,7 +1109,7 @@ if (args[0] === "install-runtime") {
 // (inbox/inbox.json). Dispatched before the session registry and the
 // auto-update trigger below, which belong to review sessions.
 if (args[0] === "inbox") {
-  await runInboxCommand(args.slice(1), { htmlContent: inboxHtmlContent, reviewHtml: reviewHtmlContent, json: jsonFlag });
+  await runInboxCommand(args.slice(1), { htmlContent: inboxHtmlContent, reviewHtml: reviewHtmlContent, factoryHtml: factoryHtmlContent, json: jsonFlag });
 }
 
 if (isInteractiveNoArgInvocation(args, process.stdin.isTTY)) {
