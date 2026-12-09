@@ -23,7 +23,12 @@ export interface NoticeTurn {
 }
 
 /** 卡片稳定 id：时间 + 正文前 40 字（同刻同文几乎不可能撞）。 */
-const cardIdOf = (turn: NoticeTurn): string => `${turn.at}|${turn.text.slice(0, 40)}`;
+export const cardIdOf = (turn: NoticeTurn): string => `${turn.at}|${turn.text.slice(0, 40)}`;
+
+/** 未读数（owner 2026-12-09 管家台菜单的徽标口径）：事件开口、没被清掉、还没读的卡。 */
+export function noticeUnreadCount(turns: NoticeTurn[], readIds: string[], dismissedIds: string[] = []): number {
+  return turns.filter((turn) => turn.role === 'butler' && turn.origin === 'event' && !dismissedIds.includes(cardIdOf(turn)) && !readIds.includes(cardIdOf(turn))).length;
+}
 
 /** 来源签：唤醒 / 组处理 / 回顾——卡片上的小签词。 */
 const CHANNEL_WORD: Record<string, string> = { wake: '唤醒', group: '组处理', review: '回顾' };

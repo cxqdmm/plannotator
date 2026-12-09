@@ -31,11 +31,19 @@ import { putThread } from '../data/queries/thread';
 import { GroupsView, QueueView, Workie } from './LiveDuty';
 import { ButlerLedger } from './ButlerLedger';
 import { ButlerTrace } from './ButlerTrace';
+import { ButlerNoticeRail, type NoticeTurn } from './ButlerNoticeRail';
 
 /** 回顾决定词（与 LiveDuty 同一张词表）。 */
 const REVIEW_DECISION_WORD: Record<string, string> = { nagged_session: '已催会话', escalated_owner: '已上报', awaiting_owner: '等主人', holding: '按约定待命', advanced: '管家推进', noop: '看过无事' };
 
 export function ButlerDesk({
+  noticeTurns,
+  noticeRead,
+  onMarkNoticeRead,
+  onNoticeQuickSend,
+  noticeDismissed,
+  onDismissNoticeRead,
+  noticeUnread,
   rows,
   queue,
   groups,
@@ -54,6 +62,15 @@ export function ButlerDesk({
   onCopySession,
   onToast = () => {},
 }: {
+  /** 管家消息（owner 2026-12-09「整个管家消息的功能迁移过来,包括分组,回复」）：数据与
+   *  已读/清除状态由 Butler.tsx 持有（对话列同一份记忆），本组件只渲染与转发。 */
+  noticeTurns: NoticeTurn[];
+  noticeRead: string[];
+  onMarkNoticeRead: (id: string) => void;
+  onNoticeQuickSend: (quote: string, words: string) => void;
+  noticeDismissed: string[];
+  onDismissNoticeRead: (ids: string[]) => void;
+  noticeUnread: number;
   rows: InboxButlerLedgerRow[];
   queue: InboxButlerQueueItem[];
   groups: InboxButlerGroupItem[];
@@ -114,6 +131,12 @@ export function ButlerDesk({
   const groupsByReq = new Map<string, number>();
   for (const group of groups) groupsByReq.set(group.req, (groupsByReq.get(group.req) ?? 0) + group.count);
 
+  // 管家消息（owner 2026-12-09）：未读徽直接用主人侧同一份口径（事件开口-清除-已读）。
+  const openMessages = (): void => {
+    setSessionThread(null);
+    setView('messages');
+  };
+
   // 需求列表三块（owner 2026-12-05「分成 进行中 已完成 已归档」）——与工坊的三视图同一套分类。
   const inProgress = rows.filter((row) => !row.archived && row.stage !== 'done');
   const doneRows = rows.filter((row) => !row.archived && row.stage === 'done');
@@ -121,9 +144,11 @@ export function ButlerDesk({
   // 聚焦游标：默认第一条进行中;数据刷新后夹回合法区间（三块都能点进去看）。
   const [pick, setPick] = useState<string | null>(null);
   // 右侧两态（owner 2026-12-05「全局待批可点,点开右侧就是审批页」）：需求聚焦 / 审批。
+  // 管家消息是第三态（owner 2026-12-09「管家消息放管家台里作菜单,全局待批下面,点开
+  // 右侧是消息,菜单显示未读数」）。
   // 会话不走两态——工坊同款语义（owner 纠偏「点击会话后出现在会话模块旁,不是替换整个右侧」）：
   // 点会话行,面板在本区右侧补位。
-  const [view, setView] = useState<'focus' | 'approvals'>('focus');
+  const [view, setView] = useState<'focus' | 'approvals' | 'messages'>('focus');
   const [sessionThread, setSessionThread] = useState<string | null>(null);
   /** 归档进行中（owner 2026-12-06「管家台每个需求支持点击归档,按钮放详情面板顶部右侧」）:
    *  走工坊同一条归档实现（POST /archive）——主人亲手点,合规路径。 */
@@ -272,6 +297,32 @@ export function ButlerDesk({
               ))}
             </button>
           )}
+          {/* 管家消息（owner 2026-12-09「整个管家消息的功能迁移过来,包括分组,回复」）：
+              未读徽 = 同一份口径；预览最新两张卡的摘要。 */}
+          <button
+            type="button"
+            className={`ib-desk-gmsg${view === 'messages' ? ' on' : ''}`}
+            onClick={openMessages}
+            title="管家主动发来的消息（唤醒/组处理/回顾）"
+          >
+            <b>
+              <Icon name="inbox" size={13} /> 管家消息
+              {noticeUnread > 0 && (
+                <span className="ib-bmsg-badge" role="img" aria-label={`${noticeUnread} 条未读消息`}>
+                  <Icon name="bell" size={11} />
+                  <b>{noticeUnread}</b>
+                </span>
+              )}
+            </b>
+            {noticeTurns.filter((turn) => turn.role === 'butler' && turn.origin === 'event' && !noticeDismissed.includes(`${turn.at}|${turn.text.slice(0, 40)}`)).slice(-2).reverse().map((turn) => (
+              <span key={`${turn.at}-${turn.text.slice(0, 12)}`} className="ib-desk-gpending-row">
+                <i>{turn.reqTitle || '消息'}</i> {turn.text}
+              </span>
+            ))}
+            {noticeUnread === 0 && noticeTurns.filter((turn) => turn.role === 'butler' && turn.origin === 'event').length === 0 && (
+              <span className="ib-desk-gpending-row">还没有——管家开口时会出现在这里</span>
+            )}
+          </button>
           {/* 三块（owner 2026-12-05「分成 进行中 已完成 已归档」）——与工坊三视图同一套分类。
               进行中带活徽（待批/事件/R号/新交付物/干活小工）;已完成标「待您归档」;已归档沉底。 */}
           {([
@@ -340,8 +391,17 @@ export function ButlerDesk({
         {/* 右侧两态（owner 2026-12-05）：审批页 = 改造前的批阅台原样;需求聚焦 = 四区块
             （行动区不塞审批）。会话面板不在这里——它是第三列（工坊同款「列表收窄,
             面板补位」）。双类名继承两个 Soft 岛的令牌与样式。 */}
-        <section className="ib-desk-focus ib-butler-live ib-butler-approvals" aria-label={view === 'approvals' ? '审批' : '需求聚焦'}>
-          {view === 'approvals' ? (
+        <section className="ib-desk-focus ib-butler-live ib-butler-approvals" aria-label={view === 'approvals' ? '审批' : view === 'messages' ? '管家消息' : '需求聚焦'}>
+          {view === 'messages' ? (
+            <ButlerNoticeRail
+              turns={noticeTurns}
+              readIds={noticeRead}
+              onMarkRead={onMarkNoticeRead}
+              onQuickSend={onNoticeQuickSend}
+              dismissedIds={noticeDismissed}
+              onDismissRead={onDismissNoticeRead}
+            />
+          ) : view === 'approvals' ? (
             <ButlerApprovals
               model={approvalsModel}
               error={approvalsError}

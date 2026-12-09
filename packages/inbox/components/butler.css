@@ -1196,3 +1196,18 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 .ib-butler-dlv-verdict { gap: 3px; }
 /* 裁决按钮：文字保留 + 图标前缀（owner 定案③）。 */
 .ib-butler-ap-actions .ib-butler-ap-approve, .ib-butler-ap-actions .ib-butler-ap-deny { display: inline-flex; align-items: center; gap: 5px; }
+
+/* 管家消息（owner 2026-12-09）：全局待批下的菜单钮 + 右侧消息列表。 */
+.ib-desk-gmsg { background: color-mix(in oklch, var(--primary, #3b6ef6) 5%, var(--card, #ffffff)); border-radius: 12px; padding: 9px 11px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; border: 0; text-align: left; font-family: inherit; transition: background 140ms ease; }
+.ib-desk-gmsg:hover { background: color-mix(in oklch, var(--primary, #3b6ef6) 9%, var(--card, #ffffff)); }
+.ib-desk-gmsg.on { background: color-mix(in oklch, var(--primary, #3b6ef6) 14%, var(--card, #ffffff)); }
+.ib-desk-gmsg > b { font-size: 11px; font-weight: 650; color: var(--s-ink); display: inline-flex; align-items: center; gap: 5px; }
+.ib-bmsg-badge { display: inline-flex; align-items: center; gap: 2px; background: var(--s-accent, #e05d3d); color: #fff; border-radius: 999px; padding: 1px 6px; font-size: 10px; line-height: 1.4; margin-left: auto; }
+.ib-bmsg-list { display: flex; flex-direction: column; gap: 8px; }
+.ib-bmsg { background: color-mix(in oklch, var(--primary, #3b6ef6) 4%, var(--card, #ffffff)); border: 1px solid var(--border, #e5e3dd); border-radius: 10px; padding: 8px 11px; }
+.ib-bmsg.unread { border-color: color-mix(in oklch, var(--primary, #3b6ef6) 35%, var(--border, #e5e3dd)); }
+.ib-bmsg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ib-bmsg-ch { font-size: 10px; font-weight: 650; color: var(--s-accent); }
+.ib-bmsg-head time { font-size: 10px; color: var(--s-quiet); font-variant-numeric: tabular-nums; }
+.ib-bmsg-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--s-accent, #e05d3d); margin-left: auto; }
+.ib-bmsg p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--foreground); white-space: pre-wrap; word-break: break-word; }

@@ -14,7 +14,7 @@ import { inboxApi, type InboxButlerApprovalsModel, type InboxButlerGroupItem, ty
 
 import { ButlerAuthSettings } from './ButlerApprovals';
 import { ButlerDesk } from './ButlerDesk';
-import { ButlerNoticeRail } from './ButlerNoticeRail';
+import { noticeUnreadCount } from './ButlerNoticeRail';
 import { ButlerCharacter, type ButlerMood } from './ButlerCharacter';
 import { ButlerRichText } from './ButlerCards';
 import { cardReplyOf } from './butler-card-protocol';
@@ -89,6 +89,8 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
       return next;
     });
   };
+  // 管家消息未读（管家台菜单徽标）：事件开口、没被清掉、还没读的卡。
+  const noticeUnread = noticeUnreadCount(turns, noticeRead, noticeDismissed);
   const [draft, setDraft] = useState('');
   // 输入框的基础功能（owner 2026-11-25「关键的输入框的基础功能…图片文件等等」）：
   // 附件挑选/粘贴即读成 data URL 待发，超限当场拒绝；发送与文字一起走 chat 路由。
@@ -606,18 +608,17 @@ export function Butler({ open: openProp, onOpenChange, onToast }: { open?: boole
                 </div>
               </div>
             </div>
-              <ButlerNoticeRail
-                turns={turns}
-                readIds={noticeRead}
-                onMarkRead={markNoticeRead}
-                onQuickSend={(quote, words) => { void sendText(words, [], quote); }}
-                dismissedIds={noticeDismissed}
-                onDismissRead={dismissNoticeRead}
-              />
             </div>{/* /ib-butler-chatzone */}
           {/* 右列：管家台（融合面板）——pane 的第二个子,与对话列并排（不是叠在对话下面!）。
               配置是 ⚙ 浮层;工坊入口按拍板暂撤。 */}
           <ButlerDesk
+                noticeTurns={turns}
+                noticeRead={noticeRead}
+                onMarkNoticeRead={markNoticeRead}
+                onNoticeQuickSend={(quote, words) => { void sendText(words, [], quote); }}
+                noticeDismissed={noticeDismissed}
+                onDismissNoticeRead={dismissNoticeRead}
+                noticeUnread={noticeUnread}
                 rows={ledgerRows}
                 queue={butlerQueue}
                 groups={butlerGroups}
