@@ -7,7 +7,6 @@
  */
 import type { InboxButlerGroupItem, InboxButlerQueueItem } from '../api';
 import { GroupsView, QueueView } from '../components/LiveDuty';
-import { timeWord } from './FactoryPanels';
 import type { CrateView, FactoryView, StationId } from './model';
 import type { PanelKey } from './panels';
 import type { Progress } from './progress';
@@ -53,7 +52,6 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
   const pct = progress.need > 0 ? Math.min(100, Math.round((progress.into / progress.need) * 100)) : 100;
   const actionCount = (action?.queue.length ?? 0) + (action?.groups.length ?? 0);
   const status = !view ? '读数据…' : view.activeCount === 0 ? '线上没有工单' : view.running > 0 ? `运转中 ${view.load}%` : '待命中';
-  const butlerWords = !view ? '' : view.foremanBusy ? '正在说话…' : view.foremanText || '点这里和我聊聊。';
 
   return (
     <>
@@ -74,7 +72,6 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
         <div className="fct-menu">
           <button type="button" className="fct-round" onClick={() => onOpen('orders')} title="线上工单" aria-label="线上工单">📋{active.length > 0 && <em>{active.length}</em>}</button>
           <button type="button" className="fct-round" onClick={() => onOpen('progress')} title="成就" aria-label="成就">🏆<em>{progress.unlocked}/{progress.achievements.length}</em></button>
-          <button type="button" className="fct-round" onClick={() => onOpen('trace')} title="事件电报" aria-label="事件电报">📜</button>
           <button type="button" className="fct-round" onClick={() => onOpen('board')} title="全厂看板" aria-label="全厂看板">📊</button>
           <button type="button" className="fct-round" onClick={() => onOpen('config')} title="配电箱" aria-label="配电箱">⚙</button>
           <button type="button" className="fct-round" onClick={onToggleMute} title={muted ? '打开声音' : '静音'} aria-label={muted ? '打开声音' : '静音'}>{muted ? '🔇' : '🔊'}</button>
@@ -82,9 +79,20 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
         </div>
       </div>
 
-      {view && view.pending > 0 && (
-        <button type="button" className="fct-call" onClick={() => onOpen('review')}>✍ 厂长呼叫 · {view.pending} 件等签字</button>
-      )}
+      {/* 顶部双呼叫（owner 2026-12-11「留言签要和厂长呼叫一样在页面顶部出现」）:
+          留言签常驻,有未读时琥珀跳动;厂长呼叫只在有待批时现形。 */}
+      <div className="fct-callrow">
+        <button
+          type="button"
+          className={`fct-call notices${view && view.foremanUnread > 0 ? ' hot' : ''}`}
+          onClick={() => onOpen('notices')}
+        >
+          ✉ 工头留言{view && view.foremanUnread > 0 ? ` · ${view.foremanUnread} 条未读` : ' · 无未读'}
+        </button>
+        {view && view.pending > 0 && (
+          <button type="button" className="fct-call" onClick={() => onOpen('review')}>✍ 厂长呼叫 · {view.pending} 件等签字</button>
+        )}
+      </div>
 
       {banners.length > 0 && (
         <div className="fct-banners">
@@ -93,20 +101,6 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
           ))}
         </div>
       )}
-
-      <div className="fct-skin fct-butler" role="button" tabIndex={0} onClick={() => onOpen('foreman')} onKeyDown={(e) => { if (e.key === 'Enter') onOpen('foreman'); }}>
-        <span className="face" aria-hidden="true">🦉</span>
-        <p><b>工头：</b>{butlerWords}</p>
-        {view && view.foremanUnread > 0 && <em>{view.foremanUnread}</em>}
-      </div>
-
-      <div className="fct-skin fct-ticker" role="button" tabIndex={0} onClick={() => onOpen('trace')} onKeyDown={(e) => { if (e.key === 'Enter') onOpen('trace'); }}>
-        {view && view.telegram.length > 0
-          ? view.telegram.slice(0, 3).map((entry) => (
-            <p key={entry.id} className={entry.hot ? 'hot' : ''}><span>{timeWord(entry.at)}</span>{entry.text}</p>
-          ))
-          : <p><span>电报</span>还没有动静。</p>}
-      </div>
 
       {selected ? (
         <div className="fct-skin fct-card">

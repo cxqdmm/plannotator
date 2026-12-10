@@ -108,14 +108,19 @@
 .fct-menu { display: flex; gap: 8px; }
 
 /* ── 厂长呼叫 ── */
+.fct-callrow {
+  position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 20;
+  display: flex; align-items: center; gap: 12px;
+}
+.fct-call.notices { background: var(--fct-paper); animation: none; }
+.fct-call.notices.hot { background: var(--fct-amber); }
 .fct-call {
-  position: absolute; top: 68px; left: 50%; z-index: 20; transform: translateX(-50%);
   padding: 9px 20px; border-radius: 999px; background: var(--fct-amber); border: 2.5px solid var(--fct-ink);
   box-shadow: 0 4px 0 var(--fct-ink), 0 12px 26px rgba(31, 41, 51, 0.2);
   color: var(--fct-ink); font-size: 14px; font-weight: 800; white-space: nowrap; cursor: pointer;
-  animation: fct-bob 1.2s ease-in-out infinite;
 }
-@keyframes fct-bob { 50% { transform: translateX(-50%) translateY(-3px); } }
+/* owner 2026-12-11「不要晃来晃去」:呼叫行整体静置,琥珀底色本身就是信号 */
+
 
 /* ── 升级 / 成就横幅 ── */
 .fct-banners {
@@ -130,29 +135,14 @@
 .fct-banner.levelup { background: linear-gradient(90deg, #ffe08a, #ffc24d); }
 .fct-banner.trophy { background: linear-gradient(90deg, #dcf6cc, #a8e08a); }
 
-/* ── 工头气泡（左下）── */
-.fct-butler {
-  position: absolute; left: 12px; bottom: 12px; z-index: 20; width: min(360px, 34vw);
-  display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 18px; cursor: pointer;
-}
-.fct-butler .face {
-  width: 40px; height: 40px; flex: none; display: flex; align-items: center; justify-content: center;
-  border-radius: 50%; background: #ffe9b8; border: 2.5px solid var(--fct-ink); font-size: 22px;
-}
-.fct-butler p {
-  margin: 0; font-size: 12.5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.fct-butler em {
-  position: absolute; top: -9px; right: -7px; min-width: 22px; height: 20px; padding: 0 6px;
+/* 未读徽标（顶栏留言签/呼叫共用） */
+.fct-call .badge {
+  display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px;
   border-radius: 10px; background: var(--fct-red); border: 2px solid var(--fct-ink); color: #fff;
   font-size: 11px; font-style: normal; font-weight: 800; line-height: 16px; text-align: center;
 }
 
 /* ── 电报跑马灯（右下）── */
-.fct-ticker { position: absolute; right: 12px; bottom: 12px; z-index: 20; width: min(380px, 34vw); padding: 8px 14px; cursor: pointer; }
-.fct-ticker p { margin: 0; font-size: 11.5px; line-height: 1.75; color: #4a5563; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fct-ticker p span { margin-right: 8px; color: var(--fct-dim); font-variant-numeric: tabular-nums; }
-.fct-ticker p.hot { color: #c2410c; font-weight: 700; }
 
 /* ── 选中工单卡（下中）── */
 .fct-card {
@@ -209,6 +199,34 @@
 }
 /* 签字台（批阅台原件）要宽台面 */
 .fct-popcard.wide { width: min(1000px, 66vw); }
+/* 厂长热线 = 贴纸聊天窗（owner 2026-12-11「没游戏化/太窄/底部空白」）:
+   70% 屏宽 + 定高,flex 列让日志吃满,输入条钉底。 */
+.fct-popcard.chat {
+  width: min(860px, 70vw);
+  height: min(700px, 86vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--fct-paper);
+  border-color: var(--fct-ink);
+  box-shadow: 0 5px 0 var(--fct-ink), 0 30px 80px rgba(0, 0, 0, 0.35);
+}
+.fct-popcard.chat .fct-pophead { background: var(--fct-paper); border-bottom: 2px dashed var(--fct-line); }
+.fct-popcard.chat .fct-pophead h2 { color: var(--fct-ink); }
+.fct-popcard.chat .fct-popsub { color: var(--fct-dim); }
+.fct-popcard.chat .fct-popclose { border-color: var(--fct-ink); color: var(--fct-ink); }
+.fct-popcard.chat .fct-popbody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fct-popcard.chat .fct-chatlog {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  margin-bottom: 0;
+  padding-right: 2px;
+}
 .fct-pophead {
   position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 16px;
   background: var(--card); border-bottom: 2px dashed color-mix(in srgb, var(--border) 90%, transparent);
@@ -225,10 +243,15 @@
 
 .fct-threadcard {
   width: min(920px, 94vw); height: min(720px, 88vh); overflow: hidden;
+  display: flex; flex-direction: column;
   background: var(--card); border: 2.5px solid color-mix(in srgb, var(--foreground) 80%, transparent); border-radius: 18px;
   box-shadow: 0 5px 0 color-mix(in srgb, var(--foreground) 80%, transparent), 0 30px 80px rgba(0, 0, 0, 0.35);
 }
-.fct-threadcard .pn-inbox { height: 100%; }
+/* ThreadPane 的内滚区靠 flex 宿主拿约束高度（owner 2026-12-11「工人弹框不能滚动」:
+   与管家台 sesspop-pane 同款结构——flex 列 + min-height:0,内滚才有边界）。 */
+.fct-threadcard .pn-inbox { flex: 1; min-height: 0; height: 100%; }
+/* 根面板不自由生长（实测自由高 2319px 撑爆卡片被裁）：钉回 100%,内滚才成立。 */
+.fct-threadcard .ib-pane { height: 100%; }
 
 .fct-toast {
   position: fixed; left: 50%; bottom: 150px; z-index: 130; transform: translateX(-50%);
@@ -297,17 +320,44 @@
 
 /* 厂长热线 */
 .fct-chatlog { display: flex; flex-direction: column; gap: 8px; max-height: 48vh; margin-bottom: 10px; overflow-y: auto; scrollbar-width: thin; }
-.fct-bubble { max-width: 82%; padding: 8px 12px; border-radius: 14px; font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
-.fct-bubble.butler { align-self: flex-start; background: var(--muted); border-bottom-left-radius: 4px; }
+.fct-bubble {
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 2px solid var(--fct-ink);
+  box-shadow: 0 2px 0 var(--fct-ink);
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.fct-bubble.butler {
+  align-self: flex-start;
+  background: #ffffff;
+  border-bottom-left-radius: 4px;
+}
+.fct-bubble.butler .ib-butler-md { color: var(--fct-ink); }
+.fct-bubble.butler .ib-butler-md > :first-child { margin-top: 0; }
+.fct-bubble.butler .ib-butler-md > :last-child { margin-bottom: 0; }
+.fct-bubble.butler:has(.ib-butler-md) { white-space: normal; }
 .fct-bubble.owner {
-  align-self: flex-end; background: color-mix(in srgb, var(--primary) 16%, var(--card));
-  border: 1.5px solid color-mix(in srgb, var(--primary) 35%, transparent); border-bottom-right-radius: 4px;
+  align-self: flex-end;
+  background: #ffe9b8;
+  border-bottom-right-radius: 4px;
 }
 .fct-typing { color: var(--muted-foreground); animation: fct-pulse 1.2s ease-in-out infinite; }
 .fct-earlier {
   align-self: center; margin-bottom: 4px; padding: 3px 12px; border-radius: 999px; border: 1.5px dashed var(--border);
   background: transparent; color: var(--muted-foreground); font-size: 10.5px; cursor: pointer;
 }
+.fct-chatinput {
+  border-color: var(--fct-ink);
+  background: #ffffff;
+  border-radius: 14px;
+  color: var(--fct-ink);
+  margin-top: 10px;
+}
+.fct-chatinput input { color: var(--fct-ink); }
 .fct-chatinput {
   display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 8px 10px; border-radius: 12px;
   border: 2px solid var(--border); font-size: 12px;
@@ -389,7 +439,6 @@
 @media (max-width: 1180px) {
   .fct-title small,
   .fct-level .xp,
-  .fct-ticker,
   .fct-hint { display: none; }
   .fct-level .bar { width: 80px; }
 }
@@ -403,7 +452,6 @@
   .fct-level .tt { display: none; }
   .fct-menu { gap: 5px; }
   .fct-round { width: 34px; height: 34px; font-size: 14px; }
-  .fct-butler { width: 46vw; }
   .fct-card { width: 92vw; bottom: 78px; }
   .fct-achs { grid-template-columns: 1fr; }
   .fct-meters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -413,3 +461,275 @@
   .fct-status i.on,
   .fct-typing { animation: none; }
 }
+
+/* ═══ 质检台 · 游戏化签字台（owner 2026-12-10「签字台弹框要有游戏 UI 感」）═══ */
+.fct-qc {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.fct-qcrail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 62vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.fct-qcrail-h { font-size: 12px; font-weight: 800; color: var(--muted-foreground); }
+.fct-qcslot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 2px 8px;
+  align-items: center;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  cursor: pointer;
+}
+.fct-qcslot .ic { grid-row: 1 / 3; font-size: 17px; }
+.fct-qcslot .nm { font-size: 12px; font-weight: 700; color: var(--foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fct-qcslot .tm { font-size: 10px; color: var(--muted-foreground); }
+.fct-qcslot:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.fct-qcslot.on {
+  border-color: color-mix(in srgb, var(--fct-amber) 75%, var(--border));
+  background: color-mix(in srgb, var(--fct-amber) 14%, var(--card));
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--foreground) 70%, transparent);
+}
+.fct-qcrefresh {
+  align-self: flex-start;
+  padding: 4px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.fct-qcrefresh:hover { color: var(--foreground); border-color: color-mix(in srgb, var(--foreground) 55%, transparent); }
+.fct-qccard { padding: 14px 16px 16px; }
+.fct-qccard .qc-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted-foreground); }
+.fct-qccard .qc-kind { font-size: 19px; }
+.fct-qccard .qc-action { font-weight: 800; color: var(--primary); letter-spacing: 0.04em; }
+.fct-qccard .qc-time { margin-left: auto; }
+.fct-qccard h3 { margin: 8px 0 4px; font-size: 17px; font-weight: 800; line-height: 1.35; }
+.fct-qccard .qc-sum { margin: 0 0 10px; font-size: 12.5px; color: var(--muted-foreground); line-height: 1.7; }
+.fct-qccard .qc-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 40%, transparent);
+}
+.fct-qccard .qc-facts > div { display: flex; gap: 8px; min-width: 0; font-size: 11.5px; }
+.fct-qccard .qc-facts dt { color: var(--muted-foreground); flex: none; }
+.fct-qccard .qc-facts dd { margin: 0; font-weight: 700; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fct-qccard .qc-chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.fct-qccard .qc-chip {
+  font-size: 10.5px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.fct-qccard .qc-warn {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fct-red) 12%, transparent);
+  color: var(--fct-red);
+  font-size: 12px;
+  font-weight: 700;
+}
+.fct-qccard .qc-material { margin: 0 0 10px; border: 2px dashed var(--border); border-radius: 12px; padding: 8px; }
+.fct-qccard .qc-doc { border: 2px dashed var(--border); border-radius: 12px; margin-bottom: 12px; }
+.fct-qccard .qc-doc > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 9px 13px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fct-qccard .qc-doc > summary .caret { margin-left: auto; }
+.fct-qccard .qc-doc[open] > summary { border-bottom: 2px dashed var(--border); color: var(--foreground); }
+.fct-qccard .qc-doc .ib-butler-md { padding: 12px 15px; font-size: 12.5px; line-height: 1.75; max-height: 420px; overflow-y: auto; }
+.fct-qccard .qc-note {
+  width: 100%;
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+  resize: vertical;
+}
+.fct-qccard .qc-note:focus { outline: 2px solid color-mix(in srgb, var(--primary) 40%, transparent); }
+.fct-qccard .qc-btns { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.fct-qccard .qc-btn {
+  border-radius: 14px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  border: 2.5px solid var(--fct-ink);
+  box-shadow: 0 3px 0 var(--fct-ink);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.fct-qccard .qc-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--fct-ink); }
+.fct-qccard .qc-btn.ok { background: #7bd88f; color: #12321c; }
+.fct-qccard .qc-btn.no { background: var(--fct-red); color: #fff; }
+.fct-qccard .qc-btn.bench { background: color-mix(in srgb, var(--primary) 14%, var(--card)); color: var(--primary); box-shadow: 0 3px 0 color-mix(in srgb, var(--foreground) 60%, transparent); }
+.fct-qccard .qc-btn:disabled { opacity: 0.5; cursor: default; }
+.fct-qccard .qc-always { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted-foreground); }
+.fct-qcdecided { display: flex; flex-wrap: wrap; gap: 6px; }
+.fct-qcdec {
+  font-size: 10.5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.fct-qcdec.approved { color: #1c7c46; border-color: color-mix(in srgb, #27a644 55%, var(--border)); background: color-mix(in srgb, #27a644 10%, transparent); }
+.fct-qcdec.denied { color: #b3455e; border-color: color-mix(in srgb, #e05d75 55%, var(--border)); background: color-mix(in srgb, #e05d75 10%, transparent); }
+.fct-qcdec.failed { color: var(--fct-amber); }
+@media (max-width: 900px) {
+  .fct-qc { grid-template-columns: 1fr; }
+}
+
+/* ═══ 质检台内的审阅工作台:层级在签字台之上 + 贴纸化外壳 ═══
+   （owner 2026-12-10「审阅台被签字台遮住」:scim 80 < pop 120,拨到 300;
+   「审阅台风格也要游戏化」:外壳按贴纸皮换装,布局不动。） */
+body.fct-bench-open {
+  /* 台内主题钉成亮色纸面（外壳是纸,内文配墨,亮暗主题都一致） */
+  --card: #fffdf5;
+  --foreground: #2b3440;
+  --muted: #f1f0ec;
+  --muted-foreground: #6b7684;
+  --border: rgba(43, 52, 64, 0.16);
+  --primary: #3b6ef6;
+  --primary-foreground: #ffffff;
+  --fct-ink: #2b3440;
+  --fct-paper: #fffdf5;
+  --fct-amber: #ffb020;
+  --fct-red: #e05d75;
+  --fct-dim: #6b7684;
+  --fct-line: rgba(43, 52, 64, 0.16);
+}
+body.fct-bench-open .ib-workbench-scrim {
+  z-index: 300;
+  background: rgba(43, 52, 64, 0.5);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+body.fct-bench-open .ib-workbench {
+  background: var(--fct-paper);
+  color: var(--fct-ink);
+  border: 2.5px solid var(--fct-ink);
+  border-radius: 18px;
+  box-shadow: 0 5px 0 var(--fct-ink), 0 30px 80px rgba(0, 0, 0, 0.35);
+}
+body.fct-bench-open .ib-workbench-head {
+  padding: 12px 16px;
+  border-bottom: 2px dashed var(--fct-line);
+  background: transparent;
+}
+body.fct-bench-open .ib-workbench-title { font-weight: 800; color: var(--fct-ink); }
+body.fct-bench-open .ib-workbench-kind {
+  background: color-mix(in srgb, var(--fct-amber) 18%, var(--fct-paper));
+  border: 1.5px solid var(--fct-ink);
+  border-radius: 999px;
+  font-weight: 700;
+  color: var(--fct-ink);
+}
+body.fct-bench-open .ib-workbench-ref { color: var(--fct-dim); }
+body.fct-bench-open .ib-workbench-tools .ib-iconbtn,
+body.fct-bench-open .ib-workbench-gate {
+  border: 2px solid var(--fct-ink);
+  border-radius: 10px;
+  background: var(--fct-paper);
+  color: var(--fct-ink);
+  font-weight: 700;
+}
+body.fct-bench-open .ib-workbench-gate {
+  box-shadow: 0 2px 0 var(--fct-ink);
+  background: color-mix(in srgb, var(--primary) 16%, var(--fct-paper));
+}
+body.fct-bench-open .ib-workbench-tools .ib-iconbtn:active,
+body.fct-bench-open .ib-workbench-gate:active { transform: translateY(1px); box-shadow: none; }
+body.fct-bench-open .ib-workbench-rail { border-right: 2px dashed var(--fct-line); }
+
+/* ── 热线过程块（owner 2026-12-11「思考过程/工具调用都要展示」）：思考可折叠,
+   回答出现后自动收起;每个工具调用一行——名字/输入摘要/状态,结果点开看。 ── */
+.fct-turn { display: flex; flex-direction: column; }
+.fct-turn.owner { align-items: flex-end; }
+.fct-proc { display: flex; flex-direction: column; gap: 5px; width: 100%; max-width: 82%; margin-bottom: 5px; }
+.fct-think,
+.fct-tool {
+  border: 1.5px dashed var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+  font-size: 11px;
+}
+.fct-think > summary,
+.fct-tool > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted-foreground);
+}
+.fct-think > summary::-webkit-details-marker,
+.fct-tool > summary::-webkit-details-marker { display: none; }
+.fct-think .k,
+.fct-tool .k { font-weight: 800; color: var(--foreground); flex: none; }
+.fct-think .n,
+.fct-tool .s { margin-left: auto; color: var(--muted-foreground); font-size: 10px; flex: none; }
+.fct-tool .a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--fct-mono, ui-monospace, monospace);
+  font-size: 10px;
+}
+.fct-think .b {
+  padding: 6px 10px 8px;
+  border-top: 1.5px dashed var(--border);
+  color: var(--muted-foreground);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.fct-tool .o {
+  margin: 0;
+  padding: 6px 10px 8px;
+  border-top: 1.5px dashed var(--border);
+  font-family: var(--fct-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 200px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.fct-tool[data-done='true'] .s { color: #2fd576; font-weight: 700; }

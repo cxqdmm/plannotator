@@ -18,14 +18,13 @@ import { useRequirements } from '../requirements/useRequirements';
 import { subscribeRequirementFrames } from '../requirements/frames';
 import { EmbeddedThread } from '../requirements/EmbeddedThread';
 import { noticeUnreadCount, type NoticeTurn } from '../components/ButlerNoticeRail';
-import { ButlerApprovals } from '../components/ButlerApprovals';
 import { FactoryScene } from './FactoryScene';
 import { ActionModal, FactoryHud, OrdersPanel, ProgressPanel, type ActionBucket, type Banner } from './FactoryHud';
 import { buildView, diffViews, type FactoryView, type FxEvent } from './model';
 import { PANEL_META, type PanelKey } from './panels';
 import { computeProgress, type Progress } from './progress';
 import { useFactoryData } from './useFactoryData';
-import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, NoticesPanel, PowerPanel, ShipPanel, StationPanel, TracePanel, WatchdogPanel, timeWord, type DlvEntry, type ModeAction } from './FactoryPanels';
+import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, NoticesPanel, PowerPanel, ReviewPanel, ShipPanel, StationPanel, TracePanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
 import type { FactoryWorld } from './scene/world';
 import './factory.css';
 
@@ -83,15 +82,25 @@ function FactoryPage() {
   const { data, reloadCore } = useFactoryData();
   const worldRef = useRef<FactoryWorld | null>(null);
 
-  /* ── 厂长热线：对话引擎（面板开关之间保持状态；turns 兼作留言签数据源）── */
-  const [chatTurns, setChatTurns] = useState<NoticeTurn[]>([]);
+  /* ── 厂长热线：对话引擎（owner 2026-12-11「要有流式对话效果,思考/工具调用都要展示」——
+      与管家工作台同款:live 累积思考与工具帧,回答落地后过程收起挂到轮次上）── */
+  const [noticeTurns, setNoticeTurns] = useState<NoticeTurn[]>([]);
+  const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
+  const [chatLive, setChatLive] = useState<FctProcess>({ reasoning: '', tools: [] });
+  // 流式回调闭包里取「当前 live」用 ref（state 闭包会吃到旧值）。
+  const chatLiveRef = useRef<FctProcess>({ reasoning: '', tools: [] });
+  useEffect(() => {
+    chatLiveRef.current = chatLive;
+  }, [chatLive]);
   const chatLoaded = useRef(false);
   const loadChat = useCallback(() => {
     if (chatLoaded.current) return;
     chatLoaded.current = true;
     void inboxApi.butlerHistory().then((answer) => {
-      setChatTurns((answer?.history ?? []).slice(-60) as NoticeTurn[]);
+      const history = (answer?.history ?? []).slice(-60);
+      setNoticeTurns(history);
+      setChatTurns(history.map((h) => ({ role: h.role, text: h.text })));
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -101,9 +110,17 @@ function FactoryPage() {
     const message = text.trim();
     if (!message || chatBusy) return;
     loadChat();
-    const stamp = new Date().toISOString();
-    setChatTurns((turns) => [...turns, { at: stamp, role: 'you', text: message }, { at: stamp, role: 'butler', text: '' }]);
+    setChatTurns((turns) => [...turns, { role: 'you', text: message }, { role: 'butler', text: '' }]);
+    setChatLive({ reasoning: '', tools: [] });
     setChatBusy(true);
+    const finish = (reply: string | null, why?: string) =>
+      setChatTurns((turns) => {
+        const next = [...turns];
+        const last = next[next.length - 1];
+        const text = why ? (last.text ? `${last.text}\n` : '') + `（这轮没成：${why}）` : reply || last.text;
+        next[next.length - 1] = { ...last, text, process: { ...chatLiveRef.current } };
+        return next;
+      });
     inboxApi.butlerChatStream(message, {
       onDelta: (delta) =>
         setChatTurns((turns) => {
@@ -112,24 +129,20 @@ function FactoryPage() {
           next[next.length - 1] = { ...last, text: last.text + delta };
           return next;
         }),
+      onReasoning: (delta) => setChatLive((cur) => ({ ...cur, reasoning: cur.reasoning + delta })),
+      onTool: (tool) =>
+        setChatLive((cur) => ({
+          ...cur,
+          tools: [...cur.tools.filter((each) => each.id !== tool.id), { id: tool.id, name: tool.name, input: tool.input }],
+        })),
+      onToolResult: (result) =>
+        setChatLive((cur) => ({
+          ...cur,
+          tools: cur.tools.map((each) => (result.id !== null && each.id !== result.id ? each : { ...each, result: result.text })),
+        })),
     }, files, quote)
-      .then((reply) =>
-        setChatTurns((turns) => {
-          const next = [...turns];
-          const last = next[next.length - 1];
-          next[next.length - 1] = { ...last, text: reply || last.text };
-          return next;
-        }),
-      )
-      .catch((cause: unknown) =>
-        setChatTurns((turns) => {
-          const next = [...turns];
-          const last = next[next.length - 1];
-          const why = cause instanceof Error ? cause.message : String(cause);
-          next[next.length - 1] = { ...last, text: (last.text ? `${last.text}\n` : '') + `（这轮没成：${why}）` };
-          return next;
-        }),
-      )
+      .then((reply) => finish(reply))
+      .catch((cause: unknown) => finish(null, cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setChatBusy(false));
   };
   const chatStop = () => {
@@ -152,7 +165,7 @@ function FactoryPage() {
     setNoticeRead([]);
     writeJson('ib-butler-cards-read', []);
   };
-  const noticeUnread = noticeUnreadCount(chatTurns, noticeRead, noticeDismissed);
+  const noticeUnread = noticeUnreadCount(noticeTurns, noticeRead, noticeDismissed);
 
   /* ── 视图：原始数据 → 场景画什么；两次视图的差 → 演出 ── */
   const foremanText = useMemo(() => chatTurns.filter((turn) => turn.role === 'butler').at(-1)?.text.trim() ?? '', [chatTurns]);
@@ -413,21 +426,18 @@ function FactoryPage() {
       {/* 功能面板弹层 */}
       {panel && createPortal(
         <div className="fct-pop" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
-          <div className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}`}>
+          <div className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
             <div className="fct-pophead">
               <h2>{PANEL_META[panel].t}</h2>
               <span className="fct-popsub">{PANEL_META[panel].s}</span>
-              {panel === 'foreman' && (
-                <button type="button" className="fct-popclose alt" onClick={() => setPanel('notices')}>留言签{noticeUnread > 0 ? ` · ${noticeUnread} 未读` : ''}</button>
-              )}
               {panel === 'notices' && <button type="button" className="fct-popclose alt" onClick={() => setPanel('foreman')}>← 回热线</button>}
               <button type="button" className="fct-popclose" onClick={() => setPanel(null)}>收起 ESC</button>
             </div>
             <div className="fct-popbody">
-              {panel === 'foreman' && <ChatPanel turns={chatTurns} busy={chatBusy} onSend={chatSend} onStop={chatStop} />}
+              {panel === 'foreman' && <ChatPanel turns={chatTurns} live={chatLive} busy={chatBusy} onSend={chatSend} onStop={chatStop} />}
               {panel === 'notices' && (
                 <NoticesPanel
-                  turns={chatTurns}
+                  turns={noticeTurns}
                   readIds={noticeRead}
                   onMarkRead={markNoticeRead}
                   onQuickSend={(quote, words) => {
@@ -450,7 +460,7 @@ function FactoryPage() {
               {panel === 'station-design' && <StationPanel station="设计工位" threads={stationThreads('design')} threadLabel={threadLabel} onOpenThread={setSessionThread} />}
               {panel === 'station-build' && <StationPanel station="实现工位" threads={stationThreads('build')} threadLabel={threadLabel} onOpenThread={setSessionThread} />}
               {panel === 'review' && (
-                <ButlerApprovals
+                <ReviewPanel
                   model={data.approvals}
                   error={data.approvalsError}
                   busy={approvalBusy}

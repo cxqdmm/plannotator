@@ -7,11 +7,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { ButlerNoticeRail, type NoticeTurn } from '../components/ButlerNoticeRail';
-import { inboxApi, type InboxButlerTraceEntry, type InboxDeliverableRef } from '../api';
+import { ACTION_LABEL } from '../components/ButlerApprovals';
+import { DeliverableMaterial } from '../components/DeliverableMaterial';
+import { ReviewWorkbench } from '../components/ReviewWorkbench';
+import { ButlerActionIcon, ButlerVerdictIcon } from '../components/butlerIcons';
+import { Icon } from '../icons';
+import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerTraceEntry, type InboxDeliverableRef } from '../api';
 import type { Usage } from './model';
 import { annotateDeliverable, archiveRequirement, reviewDeliverable } from '../requirements/api';
 import { RequirementSessions } from '../requirements/components/RequirementsPanel';
-import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type Requirement } from '@plannotator/core/requirements-types';
+import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type DeliverableKind, type Requirement } from '@plannotator/core/requirements-types';
 
 /** 今天的短时间：今天给钟点，往年月日都给。 */
 export function timeWord(iso: string): string {
@@ -62,12 +67,75 @@ function timelineSplit(text: string): { at: string; text: string } {
   return { at: timeWord(text.slice(0, sep)), text: text.slice(sep + 1) };
 }
 
-/* ═══ 厂长热线（对话主线）═══ */
+/* ═══ 厂长热线（对话主线）═══
+   流式过程全展示（owner 2026-12-11「没有流式对话效果…思考过程/工具调用都要展示」）:
+   与管家工作台同款——但一轮里「思考」可折叠（回答出现后自动收起）,每个工具调用
+   一行（名字+输入摘要+状态,结果可展开）;贴纸皮适配。 */
+
+export interface FctTool {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+  result?: string;
+}
+export interface FctProcess {
+  reasoning: string;
+  tools: FctTool[];
+}
+export interface ChatTurn {
+  role: 'you' | 'butler';
+  text: string;
+  process?: FctProcess;
+}
+
+/** 工具输入的一行摘要（管家台同款规则）：常见字段优先,否则 JSON 截断。 */
+function qcToolArg(input: Record<string, unknown>): string {
+  for (const key of ['command', 'path', 'filePath', 'file_path', 'pattern', 'query', 'url', 'description']) {
+    const value = input[key];
+    if (typeof value === 'string' && value.trim()) return value.length > 90 ? `${value.slice(0, 90)}…` : value;
+  }
+  const json = JSON.stringify(input);
+  return json.length > 90 ? `${json.slice(0, 90)}…` : json;
+}
+
+/** 一轮的过程块：思考（回答出现后自动收起）+ 工具调用行。 */
+function FctProc({ process, streaming, answered }: { process: FctProcess; streaming: boolean; answered: boolean }) {
+  if (process.reasoning === '' && process.tools.length === 0) return null;
+  return (
+    <div className="fct-proc">
+      {process.reasoning !== '' && (
+        <details className="fct-think" open={!answered}>
+          <summary>
+            <span className="k">💭 思考</span>
+            <span className="n">{streaming && !answered ? '正在想…' : `${process.reasoning.length} 字`}</span>
+          </summary>
+          <div className="b">{process.reasoning}</div>
+        </details>
+      )}
+      {process.tools.length > 0 && (
+        <div className="fct-toolrow">
+          {process.tools.map((tool) => (
+            <details key={tool.id} className="fct-tool" data-done={tool.result !== undefined}>
+              <summary>
+                <span className="k">🔧 {tool.name}</span>
+                <span className="a">{qcToolArg(tool.input)}</span>
+                <span className="s">{tool.result === undefined ? (streaming ? '运行中' : '已结束') : '完成'}</span>
+              </summary>
+              {tool.result !== undefined && <pre className="o">{tool.result.slice(0, 2000)}</pre>}
+            </details>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ChatPanel({
-  turns, busy, onSend, onStop,
+  turns, live, busy, onSend, onStop,
 }: {
-  turns: { role: 'you' | 'butler'; text: string }[];
+  turns: ChatTurn[];
+  /** 最后一轮正在流式时的过程（思考/工具帧实时落进来）。 */
+  live: FctProcess;
   busy: boolean;
   onSend: (text: string, files: { name: string; mime: string; data: string }[]) => void;
   onStop: () => void;
@@ -83,7 +151,7 @@ export function ChatPanel({
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [turns, expanded, busy]);
+  }, [turns, live, expanded, busy]);
   const send = () => {
     if (!draft.trim() || busy) return;
     onSend(draft, files);
@@ -99,11 +167,26 @@ export function ChatPanel({
         {expanded && earlier > 0 && (
           <button type="button" className="fct-earlier" onClick={() => setExpanded(false)}>收起，只看最近 10 条</button>
         )}
-        {visible.map((turn, index) => (
-          <div key={index} className={`fct-bubble ${turn.role === 'you' ? 'owner' : 'butler'}`}>
-            {turn.text || (busy && index === visible.length - 1 ? <span className="fct-typing">工头正在说话…</span> : '')}
-          </div>
-        ))}
+        {visible.map((turn, index) => {
+          const isLast = index === visible.length - 1;
+          const streaming = busy && isLast && turn.role === 'butler';
+          const process = streaming ? live : turn.process ?? { reasoning: '', tools: [] };
+          const procShown = process.reasoning !== '' || process.tools.length > 0;
+          return (
+            <div key={index} className={`fct-turn ${turn.role === 'you' ? 'owner' : 'butler'}`}>
+              {turn.role === 'butler' && procShown && (
+                <FctProc process={process} streaming={streaming} answered={turn.text !== ''} />
+              )}
+              <div className={`fct-bubble ${turn.role === 'you' ? 'owner' : 'butler'}`}>
+                {turn.role === 'butler' && turn.text !== '' ? (
+                  <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(turn.text) }} />
+                ) : (
+                  turn.text || (streaming && !procShown ? <span className="fct-typing">工头正在想…</span> : '')
+                )}
+              </div>
+            </div>
+          );
+        })}
         {turns.length === 0 && <p className="fct-fnnote">和工头说话：查线、催单、立卡、让它动手——它管整间厂。</p>}
       </div>
       {files.length > 0 && (
@@ -256,7 +339,211 @@ export function StationPanel({
   );
 }
 
-/* ═══ 质检站 = ButlerApprovals 原件（在 FactoryApp 直接挂载）═══ */
+/* ═══ 质检台 · 游戏化签字台（owner 2026-12-10「签字台弹框要有游戏 UI 感」）:
+   左轨待签队列（类型徽+标题+时间）,右侧聚焦「质检单」贴纸卡——材料预览/完整需求卡/
+   补充话术/此后一律/盖章批准与退回;审阅工作台（ReviewWorkbench 原件）从卡上开。
+   数据与签法和管家台批阅台完全同源,只是换了张皮。 ═══ */
+
+function qcTimeOf(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval; busy: boolean; onDecide: ReviewPanelProps['onDecide'] }) {
+  const [always, setAlways] = useState(false);
+  const [note, setNote] = useState('');
+  const [bench, setBench] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  // 审阅工作台 portal 直挂 body（不在 .fct-pop 里,作用域选择器够不到）:
+  // 开台时给 body 挂标志类,贴纸化样式按 body.fct-bench-open 作用域,管家页不受影响。
+  useEffect(() => {
+    if (!bench) return;
+    document.body.classList.add('fct-bench-open');
+    return () => document.body.classList.remove('fct-bench-open');
+  }, [bench]);
+  // 项目由管家按电话簿定了（批的是卡的内容）:批准时原样随行;卡上自带引擎同理。
+  const projectId = approval.detail.project_id ?? null;
+  const agent = approval.detail.agent ?? null;
+  const card = approval.detail.card ?? '';
+  const reqId = approval.detail.requirement ?? '';
+  const dlvId = approval.detail.deliverable ?? '';
+  const facts: [string, string][] = [];
+  if (approval.detail.agent) facts.push(['工人', approval.detail.agent]);
+  if (approval.detail.projects?.length) facts.push(['项目', approval.detail.projects.map((entry) => entry.name).join('、')]);
+  else if (approval.detail.project_name || approval.detail.project_id) facts.push(['项目', approval.detail.project_name ?? approval.detail.project_id!]);
+  if (approval.detail.folder) facts.push(['文件夹', approval.detail.folder]);
+  if (approval.detail.session) facts.push(['会话', approval.detail.session]);
+  if (approval.detail.thread) facts.push(['线程', approval.detail.thread]);
+  if (approval.detail.words) facts.push(['要说的话', approval.detail.words]);
+  if (approval.detail.released !== undefined) facts.push(['释放会话', String(approval.detail.released)]);
+  return (
+    <div className="fct-skin fct-qccard">
+      <div className="qc-head">
+        <span className="qc-kind"><ButlerActionIcon action={approval.action} size={20} /></span>
+        <span className="qc-action">{ACTION_LABEL[approval.action] ?? approval.action}</span>
+        <span className="qc-time">{qcTimeOf(approval.requested_at)}</span>
+      </div>
+      <h3>{approval.title}</h3>
+      {approval.summary && <p className="qc-sum">{approval.summary}</p>}
+      {facts.length > 0 && (
+        <dl className="qc-facts">
+          {facts.map(([key, value]) => (
+            <div key={key}><dt>{key}</dt><dd title={value}>{value}</dd></div>
+          ))}
+        </dl>
+      )}
+      {approval.detail.contexts && approval.detail.contexts.length > 0 && (
+        <div className="qc-chiprow">
+          {approval.detail.contexts.map((context, index) => (
+            <span key={`${context.kind}-${context.name}-${index}`} className="qc-chip">{context.kind === 'link' ? '🔗' : '📄'} {context.name}</span>
+          ))}
+        </div>
+      )}
+      {approval.detail.warnings && approval.detail.warnings.length > 0 && (
+        <p className="qc-warn">⚠️ {approval.detail.warnings.join('；')}</p>
+      )}
+      {approval.action === 'request-review' && reqId && dlvId && (
+        <div className="qc-material">
+          <DeliverableMaterial
+            requirementId={reqId}
+            deliverableId={dlvId}
+            size="card"
+            name={approval.detail.ref ? (approval.detail.ref.replaceAll('\\', '/').split('/').pop() || undefined) : undefined}
+          />
+        </div>
+      )}
+      {card && (
+        <details className="qc-doc" open>
+          <summary>查看完整需求卡 <span className="caret">›</span></summary>
+          <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(card) }} />
+        </details>
+      )}
+      <div className="qc-decide">
+        {reviewError && <p className="qc-warn" role="alert">{reviewError}</p>}
+        <textarea
+          className="qc-note"
+          rows={2}
+          placeholder="补充话术（可选）：说清理由、边界，或让管家下一步注意什么"
+          value={note}
+          disabled={busy}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <div className="qc-btns">
+          {approval.action === 'request-review' && reqId && dlvId && (
+            <button type="button" className="qc-btn bench" disabled={busy} title="打开审阅工作台：大视图读材料，多文件逐个翻"
+              onClick={() => setBench(true)}>
+              <Icon name="doc" size={14} /> 审阅台
+            </button>
+          )}
+          <button
+            type="button"
+            className="qc-btn ok"
+            disabled={busy}
+            onClick={() => onDecide(approval.id, 'approve', always, approval.action === 'create-requirement' ? projectId || null : undefined, approval.action === 'create-requirement' ? agent : undefined, note)}
+          >
+            <Icon name="check" size={14} /> 盖章批准
+          </button>
+          <button
+            type="button"
+            className="qc-btn no"
+            disabled={busy}
+            onClick={() => onDecide(approval.id, 'deny', false, undefined, undefined, note)}
+          >
+            <Icon name="reply" size={14} /> 退回
+          </button>
+          <label className="qc-always">
+            <input type="checkbox" checked={always} disabled={busy} onChange={(event) => setAlways(event.target.checked)} />
+            以后直接允许
+          </label>
+        </div>
+      </div>
+      {bench && approval.action === 'request-review' && reqId && dlvId && (
+        <ReviewWorkbench
+          requirementId={reqId}
+          deliverableId={dlvId}
+          title={approval.title.replace(/^审阅：/, '') || approval.title}
+          kindLabel={DELIVERABLE_KIND_LABELS[(approval.detail.kind ?? '') as DeliverableKind] ?? '材料'}
+          refPath={approval.detail.ref ?? ''}
+          onClose={() => setBench(false)}
+          onGateReview={() => {
+            void reviewDeliverable(reqId, dlvId)
+              .then((result) => {
+                if (result.ok) {
+                  const url = result.answer?.url;
+                  if (url) {
+                    window.open(url, '_blank');
+                    setReviewError(null);
+                  } else {
+                    setReviewError('评审页没有返回地址；请到工坊需求卡的交付物区再试。');
+                  }
+                } else {
+                  setReviewError(result.error);
+                }
+              })
+              .catch(() => setReviewError('评审页没能打开；请到工坊需求卡的交付物区再试。'));
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export interface ReviewPanelProps {
+  model: InboxButlerApprovalsModel | null;
+  error: string | null;
+  busy: string | null;
+  onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
+  onRefresh: () => void;
+}
+
+export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewPanelProps) {
+  const [at, setAt] = useState(0);
+  const pending = model?.approvals.pending ?? [];
+  const decided = model?.approvals.decided ?? [];
+  const focus = pending.length > 0 ? pending[Math.min(at, pending.length - 1)] : null;
+  return (
+    <div className="fct-qc">
+      <div className="fct-qcrail">
+        <div className="fct-qcrail-h">待签 · {pending.length} 件</div>
+        {pending.map((approval, index) => (
+          <button key={approval.id} type="button" className={`fct-qcslot${index === at ? ' on' : ''}`} onClick={() => setAt(index)}>
+            <span className="ic"><ButlerActionIcon action={approval.action} size={16} /></span>
+            <span className="nm">{approval.title}</span>
+            <span className="tm">{qcTimeOf(approval.requested_at)}</span>
+          </button>
+        ))}
+        {pending.length === 0 && <p className="fct-fnnote">队列空了 🎉</p>}
+        <button type="button" className="fct-qcrefresh" onClick={onRefresh}><Icon name="replay" size={12} /> 刷新</button>
+      </div>
+      <div className="fct-qcmain">
+        {error && <p className="qc-warn" role="alert">{error}</p>}
+        {focus ? (
+          <QcFocused key={focus.id} approval={focus} busy={busy === focus.id} onDecide={onDecide} />
+        ) : (
+          <div className="fct-hero">
+            <span className="lv">🎉</span>
+            <div className="who">
+              <b>质检台清空</b>
+              <small>工厂全自动运转中，一件都不欠厂长。</small>
+            </div>
+          </div>
+        )}
+        {decided.length > 0 && (
+          <>
+            <div className="fct-msec">最近裁决</div>
+            <div className="fct-qcdecided">
+              {decided.slice(0, 5).map((entry) => (
+                <span key={entry.id} className={`fct-qcdec ${entry.status}`}>
+                  {entry.status !== 'failed' && <ButlerVerdictIcon status={entry.status === 'approved' ? 'approved' : 'denied'} size={11} />} {entry.title}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /* ═══ 工单档案（台账 + 会话 + 交付物 + 入仓）═══ */
 
