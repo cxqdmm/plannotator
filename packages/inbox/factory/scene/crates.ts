@@ -1,12 +1,12 @@
 /**
- * 数字化工厂 · 工单箱：每张需求一只箱子，停在自己阶段的带段里。
+ * 数字化工厂 · 工单箱：每张需求一只箱子，摆在自己那张办公桌的桌面上。
  *
- * 站位变了就沿传送带骑过去；出货的骑到带尾再跳上平台；归档的飞进仓库；
- * 新工单从投放口掉下来。身上带阶段进度点、欠活角标、待签气泡。
+ * 新工单从投放口掉下来落到自己桌上；阶段变了桌子重排时跳去新桌位；出货的跳上
+ * 出货平台；归档的飞进仓库。身上带阶段进度点、欠活角标、待签气泡。
  */
 import { Container, Graphics, Rectangle, type Text } from 'pixi.js';
 import { INK, block, bubble, centered, clamp, lerp, shade, type Bubble } from './art';
-import { BELT, CRATE_D, CRATE_H, CRATE_W, DOCK, MAX_PER_SEGMENT, MACHINE_Y, SEGMENTS, beltSlot, beltStationOf, dockSlot, storeSlot } from './layout';
+import { CRATE_D, CRATE_H, CRATE_W, INTAKE, atDesk, deskCrateAt, deskSlot, dockSlot, storeSlot } from './layout';
 import type { CrateView, StationId } from '../model';
 
 export interface CrateHooks {
@@ -17,7 +17,7 @@ export interface CrateHooks {
   land: (x: number, y: number) => void;
 }
 
-type Phase = 'idle' | 'ride' | 'hop' | 'drop' | 'pop';
+type Phase = 'idle' | 'hop' | 'drop' | 'pop';
 
 interface Crate {
   req: string;
@@ -39,7 +39,7 @@ interface Crate {
   tx: number;
   ty: number;
   scale: number;
-  /** 骑到带尾后要跳去的地方。 */
+  /** 桌位重排时要跳去的地方。 */
   after: { x: number; y: number; scale: number } | null;
   fx: number;
   fy: number;
@@ -55,6 +55,8 @@ interface Crate {
   seed: number;
   step: number;
   flag: number;
+  /** 自己那张桌的桌前锚点（工人围桌站位用）。 */
+  seat: { x: number; y: number };
 }
 
 export interface Crates {
@@ -62,23 +64,17 @@ export interface Crates {
   tick: (dt: number, t: number) => void;
   setCrates: (list: CrateView[]) => void;
   setSelected: (req: string | null) => void;
-  /** 箱子当前落点（工人跟着站、镜头聚焦用）。 */
+  /** 桌前锚点（工人围着站、镜头聚焦用）。 */
   positionOf: (req: string) => { x: number; y: number } | null;
-  /** 某段里正在出活的箱子 x（机械臂去焊它）。 */
-  workingX: (station: 'design' | 'build') => number | null;
   cheer: (req: string) => void;
 }
 
-const BELT_Y = BELT.y + 14;
-const CHUTE = { x: SEGMENTS.intake.cx, y: MACHINE_Y - 26 };
-const DOCK_END = DOCK.x0 + 4;
+const CHUTE = { x: INTAKE.cx, y: INTAKE.by - 66 };
 const AMBER = 0xffb020;
 const DOCK_CAP = 4;
 const STORE_CAP = 6;
 
-function slotOf(station: StationId, index: number, count: number): { x: number; y: number; scale: number } {
-  const belt = beltStationOf(station);
-  if (belt) return { x: beltSlot(belt, index, count), y: BELT_Y, scale: 1 };
+function nonDeskSlot(station: StationId, index: number): { x: number; y: number; scale: number } {
   if (station === 'dock') {
     const slot = dockSlot(index);
     return { x: slot.x, y: slot.y, scale: 1 };
@@ -87,7 +83,6 @@ function slotOf(station: StationId, index: number, count: number): { x: number; 
   return { x: slot.x, y: slot.y, scale: 0.8 };
 }
 
-const capOf = (station: StationId): number => (beltStationOf(station) ? MAX_PER_SEGMENT : station === 'dock' ? DOCK_CAP : STORE_CAP);
 
 export function createCrates(hooks: CrateHooks): Crates {
   const view = new Container();
@@ -168,6 +163,7 @@ export function createCrates(hooks: CrateHooks): Crates {
       seed: (data.req.charCodeAt(data.req.length - 1) % 17) * 0.37,
       step: -1,
       flag: -1,
+      seat: { x: 0, y: 0 },
     };
     node.on('pointertap', () => {
       if (!hooks.swallowed()) hooks.select(crate.req);
@@ -217,17 +213,34 @@ export function createCrates(hooks: CrateHooks): Crates {
   };
 
   const setCrates = (list: CrateView[]): void => {
-    const counts = new Map<StationId, number>();
-    for (const data of list) counts.set(data.station, (counts.get(data.station) ?? 0) + 1);
-    const used = new Map<StationId, number>();
+    const onLineCount = list.filter((data) => atDesk(data.station)).length;
+    const dockUsed = { n: 0 };
+    const storeUsed = { n: 0 };
+    let deskIndex = -1;
     const seen = new Set<string>();
 
     for (const data of list) {
       seen.add(data.req);
-      const index = used.get(data.station) ?? 0;
-      used.set(data.station, index + 1);
-      const shown = index < capOf(data.station);
-      const target = slotOf(data.station, Math.min(index, capOf(data.station) - 1), counts.get(data.station) ?? 1);
+      const isDesk = atDesk(data.station);
+      let index = 0;
+      let shown = true;
+      if (isDesk) {
+        deskIndex += 1;
+        index = deskIndex;
+      } else if (data.station === 'dock') {
+        index = dockUsed.n;
+        dockUsed.n += 1;
+        shown = index < DOCK_CAP;
+      } else {
+        index = storeUsed.n;
+        storeUsed.n += 1;
+        shown = index < STORE_CAP;
+      }
+      const desk = deskSlot(Math.max(0, deskIndex), Math.max(1, onLineCount));
+      const onDesk = deskCrateAt(desk);
+      const target = isDesk
+        ? { x: onDesk.x, y: onDesk.y, scale: 1, seat: { x: desk.x, y: desk.by + 12 } }
+        : { ...nonDeskSlot(data.station, index), seat: { x: 0, y: 0 } };
 
       let crate = live.get(data.req);
       if (!crate) {
@@ -235,49 +248,32 @@ export function createCrates(hooks: CrateHooks): Crates {
         live.set(data.req, crate);
         view.addChild(crate.view);
         crate.station = data.station;
-        if (first || !beltStationOf(data.station)) {
+        if (first || data.station !== 'intake') {
           crate.x = target.x;
           crate.y = target.y;
           crate.scale = target.scale;
           crate.phase = 'idle';
-        } else if (data.station === 'intake') {
+        } else {
+          // 新工单：从投放口掉下来，落到自己桌上。
           crate.x = CHUTE.x;
           crate.y = CHUTE.y;
           crate.scale = 0.55;
           crate.phase = 'drop';
           crate.clock = 0;
-        } else {
-          crate.x = target.x;
-          crate.y = target.y;
-          crate.scale = target.scale;
-          crate.phase = 'pop';
-          crate.clock = 0;
         }
         crate.tx = target.x;
         crate.ty = target.y;
+        crate.seat = target.seat;
       } else {
-        const wasBelt = beltStationOf(crate.station) !== null;
-        const nowBelt = beltStationOf(data.station) !== null;
         if (data.station !== crate.station) {
-          if (nowBelt && wasBelt) {
-            crate.phase = 'ride';
-            crate.tx = target.x;
-            crate.after = null;
-          } else if (data.station === 'dock' && wasBelt) {
-            crate.phase = 'ride';
-            crate.tx = DOCK_END;
-            crate.after = target;
-          } else {
-            startHop(crate, target.x, target.y, target.scale, nowBelt ? 0.8 : 0.9, nowBelt ? 90 : 120);
-          }
+          // 换站位（进/出货、归档恢复）：跳过去。阶段推进不换桌——桌子只按单走。
+          startHop(crate, target.x, target.y, target.scale, 0.8, 90);
           crate.station = data.station;
-        } else if (crate.phase === 'idle') {
-          if (nowBelt) {
-            crate.tx = target.x;
-          } else if (Math.abs(target.x - crate.x) > 1 || Math.abs(target.y - crate.y) > 1) {
-            startHop(crate, target.x, target.y, target.scale, 0.3, 14);
-          }
+        } else if (crate.phase === 'idle' && (Math.abs(target.x - crate.x) > 1 || Math.abs(target.y - crate.y) > 1)) {
+          // 桌位重排（有新单进来把网格挤了）：跳去新桌位。
+          startHop(crate, target.x, target.y, target.scale, 0.3, 14);
         }
+        crate.seat = target.seat;
       }
       crate.data = data;
       crate.view.visible = shown;
@@ -306,17 +302,7 @@ export function createCrates(hooks: CrateHooks): Crates {
         continue;
       }
 
-      if (crate.phase === 'ride') {
-        const dx = crate.tx - crate.x;
-        const step = 190 * dt;
-        if (Math.abs(dx) <= step) {
-          crate.x = crate.tx;
-          if (crate.after) startHop(crate, crate.after.x, crate.after.y, crate.after.scale, 0.45, 46);
-          else crate.phase = 'idle';
-        } else {
-          crate.x += Math.sign(dx) * step;
-        }
-      } else if (crate.phase === 'hop') {
+      if (crate.phase === 'hop') {
         crate.clock += dt / crate.dur;
         const p = Math.min(1, crate.clock);
         const e = p * p * (3 - 2 * p);
@@ -332,7 +318,7 @@ export function createCrates(hooks: CrateHooks): Crates {
         crate.clock += dt / 0.45;
         const p = Math.min(1, crate.clock);
         crate.x = lerp(CHUTE.x, crate.tx, p);
-        crate.y = lerp(CHUTE.y, BELT_Y, p * p);
+        crate.y = lerp(CHUTE.y, crate.ty, p * p);
         crate.scale = lerp(0.55, 1, p);
         if (p >= 1) {
           crate.phase = 'idle';
@@ -348,9 +334,6 @@ export function createCrates(hooks: CrateHooks): Crates {
           crate.phase = 'idle';
           crate.scale = 1;
         }
-      } else if (beltStationOf(crate.station)) {
-        const dx = crate.tx - crate.x;
-        crate.x += clamp(dx, -170 * dt, 170 * dt);
       }
 
       // 落稳压一下、出货时蹦一下、出活时随敲打轻跳。
@@ -382,7 +365,7 @@ export function createCrates(hooks: CrateHooks): Crates {
 
       node.position.set(crate.x, crate.y);
       node.scale.set(crate.scale);
-      node.zIndex = crate.phase === 'hop' || crate.phase === 'drop' ? 5000 + crate.y : beltStationOf(crate.station) ? crate.x : 1000 + crate.y;
+      node.zIndex = crate.phase === 'hop' || crate.phase === 'drop' ? 5000 + crate.y : 1000 + crate.y;
     }
   };
 
@@ -396,13 +379,8 @@ export function createCrates(hooks: CrateHooks): Crates {
     positionOf: (req) => {
       const crate = live.get(req);
       if (!crate || crate.dying >= 0) return null;
-      return { x: crate.tx, y: crate.ty };
-    },
-    workingX: (station) => {
-      for (const crate of live.values()) {
-        if (crate.station === station && crate.data.working && crate.phase === 'idle') return crate.x;
-      }
-      return null;
+      // 桌前锚点：工人围着这张桌站。
+      return { x: crate.seat.x, y: crate.seat.y };
     },
     cheer: (req) => {
       const crate = live.get(req);

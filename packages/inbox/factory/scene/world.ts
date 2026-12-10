@@ -12,8 +12,9 @@ import { bubble, clamp } from './art';
 import { createSfx } from './audio';
 import { createBuildings, type OpenKey } from './buildings';
 import { createCrates } from './crates';
+import { createDesks } from './desks';
 import { createFx } from './fx';
-import { BELT, BOOTH, DOCK, DLV_BELT, PALLET, SEGMENTS, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
+import { BOOTH, DOCK, DLV_BELT, INTAKE, PALLET, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
 import { createOwl } from './owl';
 import { createBoxes } from './boxes';
 import { createBelts, createCloudShadows, drawTerrain } from './terrain';
@@ -100,6 +101,13 @@ export async function createFactoryWorld(
     spark: (x, y) => fx.sparks(x, y),
     puff: (x, y) => fx.puff(x, y),
   });
+  const desks = createDesks({
+    openDossier: (req) => {
+      say('click');
+      handlers.open('dossier', req);
+    },
+    swallowed,
+  });
   const crates = createCrates({
     select: (req) => {
       say('select');
@@ -129,7 +137,7 @@ export async function createFactoryWorld(
   terrain.cacheAsTexture(true);
   const cloud = createCloudShadows();
   const belts = createBelts();
-  world.addChild(terrain, cloud.view, belts.view, boxes.view, buildings.view, crates.view, buildings.over, workers.view, fx.view);
+  world.addChild(terrain, cloud.view, belts.view, boxes.view, desks.view, buildings.view, crates.view, buildings.over, workers.view, fx.view);
   app.stage.addChild(world);
 
   /* ── 镜头 ── */
@@ -198,6 +206,7 @@ export async function createFactoryWorld(
     time += dt;
     belts.tick(dt);
     cloud.tick(dt);
+    desks.tick(dt, time);
     buildings.tick(dt, time);
     crates.tick(dt, time);
     boxes.tick(dt, time);
@@ -211,15 +220,14 @@ export async function createFactoryWorld(
   /* ── 数据 ── */
   const setView = (view: FactoryView): void => {
     crates.setCrates(view.crates);
+    desks.setDesks(view.crates);
     boxes.setBoxes(view.boxes);
     workers.setWorkers(view.workers, crates.positionOf);
     let dock = 0;
     let store = 0;
-    let designBusy = false;
     for (const crate of view.crates) {
       if (crate.station === 'dock') dock++;
       else if (crate.station === 'store') store++;
-      else if (crate.station === 'design' && crate.working) designBusy = true;
     }
     buildings.setPending(view.pending);
     buildings.setBoard(view.running, view.pending, dock + store);
@@ -228,8 +236,6 @@ export async function createFactoryWorld(
     buildings.setTokens(Math.log10(1 + view.tokens.lastOutput) / 5);
     buildings.setWatchdog(view.watchdog);
     owl.setState({ unread: view.foremanUnread, busy: view.foremanBusy });
-    const buildX = crates.workingX('build');
-    buildings.setWork(designBusy, buildX !== null, buildX);
   };
 
   const place = (req: string, fallback: { x: number; y: number }): { x: number; y: number } => crates.positionOf(req) ?? fallback;
@@ -240,11 +246,11 @@ export async function createFactoryWorld(
         case 'new-order':
           buildings.dropIntake();
           say('pop');
-          fx.floatText(SEGMENTS.intake.cx, BELT.y - 104, xpWord(event.xp, '新工单'), 0xfff3b0);
+          fx.floatText(INTAKE.cx, INTAKE.by - 130, xpWord(event.xp, '新工单'), 0xfff3b0);
           break;
         case 'advance': {
           say('advance');
-          const at = place(event.req, { x: BELT.x1, y: BELT.y });
+          const at = place(event.req, { x: DOCK.x0, y: DOCK.y });
           fx.floatText(at.x, at.y - 66, xpWord(event.xp, event.label), 0x7ee2a8);
           break;
         }
@@ -262,7 +268,7 @@ export async function createFactoryWorld(
           break;
         case 'start': {
           say('click');
-          const at = place(event.req, { x: BELT.x0, y: BELT.y });
+          const at = place(event.req, { x: INTAKE.cx, y: INTAKE.by });
           fx.floatText(at.x, at.y - 66, '开工!', 0x7ee2a8);
           break;
         }

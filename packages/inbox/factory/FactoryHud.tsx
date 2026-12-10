@@ -42,7 +42,7 @@ export interface FactoryHudProps {
 
 const STATION_WORD: Record<StationId, string> = { intake: '待投放', design: '设计中', build: '实现中', dock: '已出货', store: '已入仓' };
 const STATION_ORDER: StationId[] = ['intake', 'design', 'build', 'dock', 'store'];
-const STATION_TITLE: Record<StationId, string> = { intake: '投放口', design: '设计工位', build: '实现工位', dock: '出货口', store: '仓库' };
+const STATION_TITLE: Record<StationId, string> = { intake: '投放口', design: '设计中', build: '实现中', dock: '已出货', store: '已入仓' };
 
 export const hexOf = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 const onLine = (crate: CrateView): boolean => crate.station !== 'dock' && crate.station !== 'store';

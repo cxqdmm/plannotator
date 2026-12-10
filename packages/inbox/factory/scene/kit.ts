@@ -23,8 +23,6 @@ export interface Setters {
   setWatchdog: (hits: number) => void;
   setDockCount: (count: number) => void;
   setStoreCount: (count: number) => void;
-  setDesign: (on: boolean) => void;
-  setBuild: (on: boolean, targetX: number | null) => void;
   pulseSpeaker: () => void;
   slamStamp: () => void;
   dropIntake: () => void;
@@ -39,7 +37,6 @@ export interface Buildings extends Setters {
   owlSlot: Container;
   tick: (dt: number, t: number) => void;
   /** 设计工位绘图仪 / 实现工位机械臂有没有活干；机械臂焊哪只箱子（x）。 */
-  setWork: (design: boolean, build: boolean, targetX: number | null) => void;
 }
 
 export interface Kit {
@@ -78,8 +75,6 @@ export function createKit(hooks: BuildingHooks): Kit {
       setWatchdog: noop,
       setDockCount: noop,
       setStoreCount: noop,
-      setDesign: noop,
-      setBuild: noop,
       pulseSpeaker: noop,
       slamStamp: noop,
       dropIntake: noop,

@@ -1,11 +1,11 @@
 /**
- * 数字化工厂 · 工人：一位工人 = 一个执行会话，站在自己工单的箱子前。
- * 在出活就抡锤（实现工位的机械臂同时在焊），待命就打瞌睡，箱子换站就跟着走过去，
+ * 数字化工厂 · 工人：一位工人 = 一个执行会话，围着自己那张办公桌站着。
+ * 在出活就抡锤，待命就打瞌睡（zZZ），桌子重排就跟过去，
  * 工单出货时举手蹦一下。点工人 = 打开该会话的直播。
  */
 import { Container, Graphics, Rectangle, type Text } from 'pixi.js';
 import { INK, bubble, centered, clamp, shade, type Bubble } from './art';
-import { SEGMENTS, WORKER_Y } from './layout';
+import { DESK_SEATS, INTAKE } from './layout';
 import { colorOf, type WorkerView } from '../model';
 
 export interface WorkerHooks {
@@ -46,9 +46,7 @@ export interface Workers {
   cheer: (req: string) => void;
 }
 
-/** 同一只箱子周围最多站五位：正前、左、右、左后、右后。 */
-const OFFSETS = [0, -42, 42, -21, 21];
-/** 工人整体放大（Q 版：大一点才看得清表情）。 */
+/** 同一张桌周围最多站八位：前排四、两侧四（DESK_SEATS 的顺序）。 */
 const SCALE = 1.3;
 const SKIN = 0xffd9b0;
 const OVERALL = 0x4a6fa5;
@@ -132,7 +130,7 @@ export function createWorkers(hooks: WorkerHooks): Workers {
       zzz,
       name,
       x: 0,
-      y: WORKER_Y,
+      y: INTAKE.by + 12,
       tx: 0,
       dir: 1,
       cheer: 0,
@@ -162,8 +160,9 @@ export function createWorkers(hooks: WorkerHooks): Workers {
       perReq.set(data.req, slot + 1);
       let worker = live.get(data.id);
       const at = positionOf(data.req);
-      const tx = at ? at.x + OFFSETS[slot % OFFSETS.length] : SEGMENTS.intake.cx;
-      const ty = WORKER_Y + (slot >= 2 ? 10 : 0);
+      const seat = DESK_SEATS[slot % DESK_SEATS.length];
+      const tx = at ? at.x + seat.dx : INTAKE.cx;
+      const ty = at ? at.y + seat.dy : INTAKE.by + 12;
       if (!worker) {
         worker = make(data);
         live.set(data.id, worker);

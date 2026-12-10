@@ -4,7 +4,7 @@
  */
 import { Container, Graphics } from 'pixi.js';
 import { INK, blob, seeded, softShadow } from './art';
-import { BELT, DLV_BELT, WORLD_H, WORLD_W } from './layout';
+import { DLV_BELT, WORLD_H, WORLD_W } from './layout';
 
 function tree(g: Graphics, x: number, y: number, s: number): void {
   softShadow(g, x + 5 * s, y + 2 * s, 27 * s, 9 * s, 0.2);
@@ -89,11 +89,10 @@ export interface BeltSet {
   tick: (dt: number) => void;
 }
 
-/** 主传送带 + 出货带：带身静态，流线往右走。 */
+/** 出货带（主传送带随办公桌改造退役）：带身静态，流线往右走。 */
 export function createBelts(): BeltSet {
   const view = new Container();
   const body = new Graphics();
-  beltBody(body, BELT.x0, BELT.x1, BELT.y, BELT.h);
   beltBody(body, DLV_BELT.x0, DLV_BELT.x1, DLV_BELT.y, DLV_BELT.h);
   body.cacheAsTexture(true);
   view.addChild(body);
@@ -108,7 +107,6 @@ export function createBelts(): BeltSet {
       stripes.push({ g, span: x1 - x0, x0, x1, speed, y });
     }
   };
-  addStripes(BELT.x0, BELT.x1, BELT.y + 5, 5, 30, 60);
   addStripes(DLV_BELT.x0, DLV_BELT.x1, DLV_BELT.y + 4, 4, 20, 56);
 
   return {
