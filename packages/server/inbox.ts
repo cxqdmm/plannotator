@@ -548,9 +548,6 @@ export interface InboxServerOptions {
   reviewHtml?: () => string;
   /**
    * The digital-factory page (owner 2026-12-09「数字化工厂,全新页面模块,不动现有管家页」):
-   * `/factory` answers it, lazily read like reviewHtml. Absent: /factory answers 501.
-   */
-  factoryHtml?: () => string;
   /** The live bridge's sources for live sites (`inbox-live.ts`), passed by the CLI as annotate's are, so the server never imports ui. Absent: sites are listed but do not open. */
   liveBridge?: InboxLiveBridgeSources;
   /** Tests: how long a live site's proxy lives with no open or ping (default `INBOX_LIVE_IDLE_MS`, 10 minutes). */
@@ -7893,13 +7890,6 @@ data: {}\n\n`)) : () => {};
       }
       // The window's scripts, by exact name from the pack (404 for any other), compressed on every listener as the page is.
       if (path.startsWith(PACKED_ASSET_ROUTE_PREFIX)) return packedAppResponse(windowApp, req, path, compressWindowAsset(req, via, path));
-      // 数字化工厂页（owner 2026-12-09「全新页面模块,不动现有管家页」）: /factory 答工厂页
-      // （build:factory 产物,apps/hook 懒读嵌入）。未构建答 501,与评审页同款语义。
-      if (path === "/factory" && req.method === "GET") {
-        const factoryPage = options.factoryHtml?.();
-        if (!factoryPage) return json({ error: "数字化工厂页未构建：先跑 bun run build:hook。", code: "not_built" }, 501);
-        return windowPage(req, factoryPage, true, framers);
-      }
       if ((path === "/favicon.png" || path === "/favicon.ico") && req.method === "GET") return handleFavicon(path);
       // The installed app's manifest and icons (inbox-app-icons.ts), of the same favicon style.
       if (req.method === "GET") {

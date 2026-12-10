@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "pixijs-2d": {
+      "commit": "1da73febff0c3e1dfefc07f8a5ef8f7d1dfdb6cd",
+      "computedHash": "42de8dbd49fa5a43377230ad2297f49947de390df54ee03dae389cc92ebafb1d",
+      "skillPath": ".claude/skills/pixijs-2d/SKILL.md",
+      "source": "freshtechbro/claudedesignskills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

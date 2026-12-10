@@ -1,0 +1,338 @@
+/**
+ * 数字化工厂 · 世界：Pixi 应用、图层、镜头、每帧循环。
+ *
+ * 对外只有五个动作：setView（数据变了）/ fx（演出）/ setSelected / focus / resetCamera。
+ * 数据怎么来的、面板怎么开的，都在 React 那边；这里只管把「工厂此刻长什么样」画出来。
+ *
+ * 镜头：默认整座工厂等比铺满窗口；滚轮放大（1–3 倍，绕着指针），拖动平移。
+ */
+import 'pixi.js/unsafe-eval';
+import { Application, Container } from 'pixi.js';
+import { bubble, clamp } from './art';
+import { createSfx } from './audio';
+import { createBuildings, type OpenKey } from './buildings';
+import { createCrates } from './crates';
+import { createFx } from './fx';
+import { BELT, BOOTH, DOCK, DLV_BELT, PALLET, SEGMENTS, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
+import { createOwl } from './owl';
+import { createBoxes } from './boxes';
+import { createBelts, createCloudShadows, drawTerrain } from './terrain';
+import { createWorkers } from './workers';
+import type { FactoryView, FxEvent } from '../model';
+
+export interface WorldHandlers {
+  select: (req: string | null) => void;
+  /** key=面板键（buildings 的 OpenKey、'thread'、'dossier'）；id=工单 req 或会话 threadId。 */
+  open: (key: string, id?: string) => void;
+}
+
+export interface FactoryWorld {
+  setView: (view: FactoryView) => void;
+  fx: (events: FxEvent[]) => void;
+  setSelected: (req: string | null) => void;
+  /** 镜头拉近时把某只箱子放到画面中央。 */
+  focus: (req: string) => void;
+  resetCamera: () => void;
+  setMuted: (muted: boolean) => void;
+  destroy: () => void;
+}
+
+const xpWord = (xp: number, word: string): string => (xp > 0 ? `+${xp} 经验 · ${word}` : word);
+
+export async function createFactoryWorld(
+  mount: HTMLElement,
+  handlers: WorldHandlers,
+  initial: { view: FactoryView | null; selected: string | null; muted: boolean },
+): Promise<FactoryWorld> {
+  const app = new Application();
+  await app.init({
+    background: 0x9ccb70,
+    antialias: true,
+    resizeTo: mount,
+    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    autoDensity: true,
+    preference: 'webgl',
+  });
+  mount.appendChild(app.canvas);
+
+  const world = new Container();
+  const sfx = createSfx();
+  sfx.setMuted(initial.muted);
+  const fx = createFx(app.renderer);
+  /** 页面在后台时只画不说：不出声。 */
+  const say = (name: Parameters<typeof sfx.play>[0]): void => {
+    if (document.visibilityState === 'visible') sfx.play(name);
+  };
+
+  // 悬停名牌（厂房与卡车用；箱子和工人有自己的名字气泡）。
+  const tip = bubble('', 12, { bg: 0x2b3440, fg: 0xffffff });
+  tip.view.visible = false;
+  fx.view.addChild(tip.view);
+  let tipFor: Container | null = null;
+  let tipName: string | null = null;
+  const showTip = (view: Container, name: string | null): void => {
+    if (!name) {
+      tip.view.visible = false;
+      tipFor = null;
+      tipName = null;
+      return;
+    }
+    tipName = name;
+    const bounds = view.getBounds();
+    const at = world.toLocal({ x: bounds.x + bounds.width / 2, y: bounds.y });
+    tip.setText(name);
+    tip.view.position.set(at.x, at.y - 2);
+    tip.view.visible = true;
+    tipFor = view;
+  };
+
+  // 镜头拖拽：移动超过 6px 就算拖，这一轮松手不再算点击。
+  let down: { x: number; y: number } | null = null;
+  let dragged = false;
+  const swallowed = (): boolean => dragged;
+
+  const buildings = createBuildings({
+    open: (key: OpenKey) => {
+      say('click');
+      handlers.open(key);
+    },
+    tip: showTip,
+    spark: (x, y) => fx.sparks(x, y),
+    puff: (x, y) => fx.puff(x, y),
+  });
+  const crates = createCrates({
+    select: (req) => {
+      say('select');
+      handlers.select(req);
+    },
+    swallowed,
+    land: (x, y) => fx.puff(x, y, 3),
+  });
+  const workers = createWorkers({
+    open: (threadId) => {
+      say('click');
+      handlers.open('thread', threadId);
+    },
+    swallowed,
+  });
+  const boxes = createBoxes({
+    open: () => {
+      say('click');
+      handlers.open('dlv');
+    },
+    swallowed,
+  });
+  const owl = createOwl();
+  buildings.owlSlot.addChild(owl.view);
+
+  const terrain = drawTerrain();
+  terrain.cacheAsTexture(true);
+  const cloud = createCloudShadows();
+  const belts = createBelts();
+  world.addChild(terrain, cloud.view, belts.view, boxes.view, buildings.view, crates.view, buildings.over, workers.view, fx.view);
+  app.stage.addChild(world);
+
+  /* ── 镜头 ── */
+  const cam = { zoom: 1, cx: WORLD_W / 2, cy: WORLD_H / 2 };
+  const applyCamera = (): void => {
+    const { width, height } = app.screen;
+    const scale = Math.min(width / WORLD_W, height / WORLD_H) * cam.zoom;
+    const halfW = width / scale / 2;
+    const halfH = height / scale / 2;
+    // 画面比工厂大时居中；比工厂小时不许拖出边界（留一点余量给边缘的树）。
+    cam.cx = clamp(cam.cx, Math.min(WORLD_W / 2, halfW - 140), Math.max(WORLD_W / 2, WORLD_W - halfW + 140));
+    cam.cy = clamp(cam.cy, Math.min(WORLD_H / 2, halfH - 90), Math.max(WORLD_H / 2, WORLD_H - halfH + 90));
+    world.scale.set(scale);
+    world.position.set(width / 2 - cam.cx * scale + fx.offset.x, height / 2 - cam.cy * scale + fx.offset.y);
+  };
+
+  app.stage.eventMode = 'static';
+  app.stage.hitArea = app.screen;
+  app.stage.on('pointerdown', (event) => {
+    down = { x: event.global.x, y: event.global.y };
+    dragged = false;
+    sfx.unlock();
+  });
+  app.stage.on('pointermove', (event) => {
+    if (!down) return;
+    const dx = event.global.x - down.x;
+    const dy = event.global.y - down.y;
+    if (!dragged && Math.hypot(dx, dy) < 6) return;
+    dragged = true;
+    cam.cx -= dx / world.scale.x;
+    cam.cy -= dy / world.scale.y;
+    down = { x: event.global.x, y: event.global.y };
+    applyCamera();
+  });
+  const release = (): void => {
+    down = null;
+  };
+  app.stage.on('pointerup', release);
+  app.stage.on('pointerupoutside', release);
+  app.stage.on('pointertap', (event) => {
+    if (event.target === app.stage && !dragged) handlers.select(null);
+  });
+
+  const onWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    const rect = app.canvas.getBoundingClientRect();
+    const pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const before = world.toLocal(pointer);
+    cam.zoom = clamp(cam.zoom * Math.exp(-event.deltaY * 0.0015), 1, 3);
+    applyCamera();
+    const after = world.toLocal(pointer);
+    cam.cx += before.x - after.x;
+    cam.cy += before.y - after.y;
+    applyCamera();
+  };
+  app.canvas.addEventListener('wheel', onWheel, { passive: false });
+  app.renderer.on('resize', () => {
+    app.stage.hitArea = app.screen;
+    applyCamera();
+  });
+
+  /* ── 每帧 ── */
+  let time = 0;
+  app.ticker.add((ticker) => {
+    const dt = Math.min(ticker.deltaMS / 1000, 0.1);
+    time += dt;
+    belts.tick(dt);
+    cloud.tick(dt);
+    buildings.tick(dt, time);
+    crates.tick(dt, time);
+    boxes.tick(dt, time);
+    workers.tick(dt, time);
+    owl.tick(dt, time);
+    fx.tick(dt);
+    if (tipFor && tipName) showTip(tipFor, tipName);
+    applyCamera();
+  });
+
+  /* ── 数据 ── */
+  const setView = (view: FactoryView): void => {
+    crates.setCrates(view.crates);
+    boxes.setBoxes(view.boxes);
+    workers.setWorkers(view.workers, crates.positionOf);
+    let dock = 0;
+    let store = 0;
+    let designBusy = false;
+    for (const crate of view.crates) {
+      if (crate.station === 'dock') dock++;
+      else if (crate.station === 'store') store++;
+      else if (crate.station === 'design' && crate.working) designBusy = true;
+    }
+    buildings.setPending(view.pending);
+    buildings.setBoard(view.running, view.pending, dock + store);
+    buildings.setDockCount(dock);
+    buildings.setStoreCount(store);
+    buildings.setTokens(Math.log10(1 + view.tokens.lastOutput) / 5);
+    buildings.setWatchdog(view.watchdog);
+    owl.setState({ unread: view.foremanUnread, busy: view.foremanBusy });
+    const buildX = crates.workingX('build');
+    buildings.setWork(designBusy, buildX !== null, buildX);
+  };
+
+  const place = (req: string, fallback: { x: number; y: number }): { x: number; y: number } => crates.positionOf(req) ?? fallback;
+
+  const play = (events: FxEvent[]): void => {
+    for (const event of events) {
+      switch (event.kind) {
+        case 'new-order':
+          buildings.dropIntake();
+          say('pop');
+          fx.floatText(SEGMENTS.intake.cx, BELT.y - 104, xpWord(event.xp, '新工单'), 0xfff3b0);
+          break;
+        case 'advance': {
+          say('advance');
+          const at = place(event.req, { x: BELT.x1, y: BELT.y });
+          fx.floatText(at.x, at.y - 66, xpWord(event.xp, event.label), 0x7ee2a8);
+          break;
+        }
+        case 'ship':
+          say('ship');
+          buildings.shipRun();
+          crates.cheer(event.req);
+          workers.cheer(event.req);
+          fx.confetti(DOCK.x0 + 70, DOCK.y - 70, 46);
+          fx.floatText(DOCK.x0 + 70, DOCK.y - 130, xpWord(event.xp, '出货'), 0xffd166);
+          break;
+        case 'store':
+          say('pop');
+          fx.floatText(STORE.cx, STORE.by - 140, '入仓', 0xffffff);
+          break;
+        case 'start': {
+          say('click');
+          const at = place(event.req, { x: BELT.x0, y: BELT.y });
+          fx.floatText(at.x, at.y - 66, '开工!', 0x7ee2a8);
+          break;
+        }
+        case 'alarm':
+          say('alarm');
+          fx.floatText(BOOTH.cx, BOOTH.by - 170, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
+          break;
+        case 'stamp':
+          say('stamp');
+          buildings.slamStamp();
+          fx.shake(5);
+          fx.confetti(BOOTH.cx - 20, BOOTH.by - 80, 30);
+          fx.floatText(BOOTH.cx, BOOTH.by - 170, '✓ 已签字', 0x7ee2a8);
+          break;
+        case 'deliver':
+          say('ding');
+          fx.floatText(DLV_BELT.x0 + 150, DLV_BELT.y - 46, xpWord(event.xp, '交付'), 0x7cc0ff);
+          break;
+        case 'verdict':
+          say(event.approved ? 'coin' : 'stamp');
+          fx.floatText(PALLET.cx, PALLET.by - 110, xpWord(event.xp, event.approved ? '批准' : '退回'), event.approved ? 0xffd166 : 0xff9fb2);
+          if (event.approved) fx.confetti(PALLET.cx, PALLET.by - 70, 24);
+          break;
+        case 'speech':
+          owl.say(event.text);
+          say('speech');
+          break;
+        case 'telegram':
+          buildings.pulseSpeaker();
+          say('telegram');
+          break;
+        case 'levelup':
+          say('levelup');
+          fx.shake(7);
+          for (const x of [300, 800, 1300]) fx.confetti(x, 300, 60);
+          break;
+        case 'trophy':
+          say('ding');
+          fx.confetti(TOWER.cx, 150, 36);
+          break;
+      }
+    }
+  };
+
+  if (initial.view) setView(initial.view);
+  crates.setSelected(initial.selected);
+  applyCamera();
+
+  return {
+    setView,
+    fx: play,
+    setSelected: (req) => crates.setSelected(req),
+    focus: (req) => {
+      const at = crates.positionOf(req);
+      if (!at || cam.zoom <= 1.01) return;
+      cam.cx = at.x;
+      cam.cy = at.y - 60;
+      applyCamera();
+    },
+    resetCamera: () => {
+      cam.zoom = 1;
+      cam.cx = WORLD_W / 2;
+      cam.cy = WORLD_H / 2;
+      applyCamera();
+    },
+    setMuted: (muted) => sfx.setMuted(muted),
+    destroy: () => {
+      app.canvas.removeEventListener('wheel', onWheel);
+      fx.destroy();
+      app.destroy(true, { children: true, texture: true });
+    },
+  };
+}

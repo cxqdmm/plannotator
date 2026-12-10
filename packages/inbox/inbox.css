@@ -13073,3 +13073,5 @@ svg.ib-bc.ib-bc-sleep .ib-bc-brow-r { animation: none; }
 .ib-tok-table { width: 100%; border-collapse: collapse; margin: 8px 0 0; font-size: 10.5px; }
 .ib-tok-table th { text-align: left; color: var(--muted-foreground); font-weight: 500; padding: 3px 8px 3px 0; }
 .ib-tok-table td { padding: 3px 8px 3px 0; font-variant-numeric: tabular-nums; color: var(--foreground); border-top: 1px solid var(--border); }
+/* 数字化工厂入口（owner 2026-12-10）：侧栏页脚链接与管家按钮同款样式。 */
+a.ib-side-butler { text-decoration: none; }

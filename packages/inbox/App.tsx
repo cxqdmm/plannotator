@@ -16,7 +16,7 @@ import { perfFirstList, perfStart, perfUntilNextFrame } from './perfMarks';
 import { machineOf, selfMachineId } from './inboxUrl';
 import type { ActionMark } from './components/ActionChecklist';
 import { isMootNoteRefusal } from './actionSaves';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { ThemeProvider, useTheme } from '@plannotator/ui/components/ThemeProvider';
 import { WarmCodeHighlight } from './components/WarmCodeHighlight';
 import { threadDrawReady } from './threadDrawReady';
@@ -293,6 +293,8 @@ import { requirementFrameListeners } from './requirements/frames';
 import { RequirementsPanel } from './requirements/components/RequirementsPanel';
 import { linkThreadRequirement } from './requirements/api';
 import { readRoute, routeOf, type Route } from './app/route';
+// 数字化工厂页按需加载：Pixi 场景只在真的走进工厂时才下载，不拖慢收件箱首屏。
+const FactoryApp = lazy(() => import('./factory/FactoryApp').then((module) => ({ default: module.FactoryApp })));
 import { hashOf, writeRoute } from './app/writeRoute';
 import { TOUR_ENDED_STATE, settleTourEntry, settleOldExperimental, settleMovedSettings, stripStrayMsg, stripClickSignal, REVIEWS_AFTER_STORE_MS, REVIEWS_AFTER_STORE_MAX_MS, settleReviewsAlias } from './app/boot';
 import { closeTo, covering, listCovered, rowElement, tourPageInFront, focusAfterOpen, SETTINGS_LATE_MS, FIRST_RUN_AGENTS_REFRESH_MS, FIRST_RUN_AGENTS_MIN_GAP_MS, platformOf, replyInProgress, listIntroHeldBack } from './app/focus';
@@ -5966,7 +5968,7 @@ function Inbox() {
             />
           ) : (
           <Sidebar
-            page={route.page === 'tour' || route.page === 'butler' ? 'inbox' : fromCard ? 'board' : route.reviews ? 'reviews' : route.page}
+            page={route.page === 'tour' || route.page === 'butler' || route.page === 'factory' ? 'inbox' : fromCard ? 'board' : route.reviews ? 'reviews' : route.page}
             onButler={() => go({ page: 'butler', project: null, thread: null })}
             projectId={route.project}
             machineId={route.page === 'inbox' ? (filterMachine?.id ?? null) : null}
@@ -6673,6 +6675,12 @@ function Inbox() {
       }}
       onToast={(toast, ms) => showToast(toast as Omit<InboxToastModel, 'id'>, ms)}
     />
+    {/* 数字化工厂（owner 2026-12-10「和 /#butler 一样做 hash 路由」）：全屏页,同包同构建。 */}
+    {route.page === 'factory' && (
+      <Suspense fallback={<div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'grid', placeItems: 'center', background: '#9ccb70', color: '#2b3440', fontWeight: 700 }}>工厂开工中…</div>}>
+        <FactoryApp />
+      </Suspense>
+    )}
     </div>
     </SideButtonContext.Provider>
     </ThreadTagsContext.Provider>

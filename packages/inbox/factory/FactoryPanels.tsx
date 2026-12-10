@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { ButlerNoticeRail, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { inboxApi, type InboxButlerTraceEntry, type InboxDeliverableRef } from '../api';
+import type { Usage } from './model';
 import { annotateDeliverable, archiveRequirement, reviewDeliverable } from '../requirements/api';
 import { RequirementSessions } from '../requirements/components/RequirementsPanel';
 import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type Requirement } from '@plannotator/core/requirements-types';
@@ -27,15 +28,6 @@ export function timeWord(iso: string): string {
 /** token 数的人话：k / M 一级。 */
 export const fmtK = (n: number): string =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n));
-
-/** 工厂暗色主题变量（拨给复用的亮色原件:批阅台/留言签/行动区共用一份,别处再别手写）。 */
-export const FACTORY_DARK_VARS = {
-  '--card': '#101830', '--foreground': '#c9d4e3', '--muted': '#16213a', '--muted-foreground': '#8fa3bd',
-  '--border': '#26375e', '--background': '#0a0f1c', '--primary': '#22d3ee', '--primary-foreground': '#06121a',
-  '--ib-raise': '#16213a', '--ib-hover': 'rgba(34, 211, 238, 0.10)', '--ib-lit': 'rgba(34, 211, 238, 0.14)',
-  '--ib-pane-shadow-soft': '0 0 0 1px rgba(34, 211, 238, 0.10), 0 8px 24px -12px rgba(0, 0, 0, 0.6)',
-  '--ib-float-shadow': '0 0 0 1px rgba(34, 211, 238, 0.14), 0 14px 34px -12px rgba(0, 0, 0, 0.65)',
-} as React.CSSProperties;
 
 /** 台账 markdown → 节列表：剥掉 H1 与引用行（标题由档案头承担）。 */
 export function splitSections(markdown: string): { title: string; body: string }[] {
@@ -130,28 +122,31 @@ export function ChatPanel({
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) send();
           }}
         />
-        <input
-          type="file"
-          multiple
-          aria-label="带文件"
-          onChange={(event) => {
-            const picked = Array.from(event.target.files ?? []);
-            void Promise.all(
-              picked.map(
-                (file) =>
-                  new Promise<{ name: string; mime: string; data: string }>((resolve) => {
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      const data = typeof reader.result === 'string' ? reader.result.slice(reader.result.indexOf(',') + 1) : '';
-                      resolve({ name: file.name, mime: file.type || 'application/octet-stream', data });
-                    };
-                    reader.readAsDataURL(file);
-                  }),
-              ),
-            ).then(setFiles);
-            event.target.value = '';
-          }}
-        />
+        <label className="fct-filebtn" title="带文件">
+          📎
+          <input
+            type="file"
+            multiple
+            aria-label="带文件"
+            onChange={(event) => {
+              const picked = Array.from(event.target.files ?? []);
+              void Promise.all(
+                picked.map(
+                  (file) =>
+                    new Promise<{ name: string; mime: string; data: string }>((resolve) => {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const data = typeof reader.result === 'string' ? reader.result.slice(reader.result.indexOf(',') + 1) : '';
+                        resolve({ name: file.name, mime: file.type || 'application/octet-stream', data });
+                      };
+                      reader.readAsDataURL(file);
+                    }),
+                ),
+              ).then(setFiles);
+              event.target.value = '';
+            }}
+          />
+        </label>
         {busy ? (
           <button type="button" className="fct-mbtn a" onClick={onStop}>停止</button>
         ) : (
@@ -178,7 +173,7 @@ export function NoticesPanel({
     <>
       <span className="fct-fntag">承载：消息卡片栏（ButlerNoticeRail 原件——按需求分组/未读点/快捷回复/清除已读）</span>
       <p className="fct-fnnote">工头开口找你的事都在这：事件驱动的出卡片，主人问话走热线不走签。快捷回复带卡片摘要直接回。</p>
-      <div className="fct-noticeswrap" style={FACTORY_DARK_VARS}>
+      <div className="fct-noticeswrap">
         <ButlerNoticeRail
           turns={turns}
           readIds={readIds}
@@ -494,6 +489,50 @@ export function WatchdogPanel({ entries }: { entries: InboxButlerTraceEntry[] })
           <p key={entry.id}><span className="tm">{timeWord(entry.at)}</span>{entry.summary}</p>
         ))}
       </div>
+    </>
+  );
+}
+
+/* ═══ 事件电报（全量轨迹，看门狗超时的条目标红）═══ */
+
+export function TracePanel({ entries }: { entries: InboxButlerTraceEntry[] }) {
+  const hits = entries.filter((entry) => entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted');
+  const hot = new Set(hits.map((entry) => entry.id));
+  return (
+    <>
+      <span className="fct-fntag">承载：行为轨迹（butlerTrace）——事件入账 / 唤醒 / 开口 / 动作 / 熔断，最新在最前</span>
+      <p className="fct-fnnote">工头在厂里做的每件事都发一封电报。看门狗超时的条目标成橙色。</p>
+      <div className="fct-tl">
+        {entries.slice().reverse().slice(0, 80).map((entry) => (
+          <p key={entry.id} className={hot.has(entry.id) ? 'hot' : ''}><span className="tm">{timeWord(entry.at)}</span>{entry.summary}</p>
+        ))}
+        {entries.length === 0 && <p><span className="tm">—</span>还没有电报。</p>}
+      </div>
+    </>
+  );
+}
+
+/* ═══ 电表读数（配电箱面板的上半截）═══ */
+
+export function PowerPanel({ tokens }: { tokens: { count: number; sum: Usage; last: Usage | null } }) {
+  const rows: [string, number][] = [
+    ['输入', tokens.sum.input],
+    ['输出', tokens.sum.output],
+    ['缓存读', tokens.sum.cacheRead],
+    ['缓存写', tokens.sum.cacheWrite],
+  ];
+  return (
+    <>
+      <div className="fct-msec">电表读数 · {tokens.count} 轮</div>
+      <div className="fct-meters">
+        {rows.map(([name, value]) => (
+          <div key={name} className="fct-meter">
+            <span>{name}</span>
+            <b>{fmtK(value)}</b>
+          </div>
+        ))}
+      </div>
+      <p className="fct-fnnote">token 用量（差分口径：每轮 = 相邻快照之差）。厂里配电箱上的指针与涡轮跟着最近一轮的输出走。</p>
     </>
   );
 }

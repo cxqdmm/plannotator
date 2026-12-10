@@ -13,7 +13,7 @@ import { shapeReviewAtOf, type ReviewAt } from '../shape/review';
 import { viewScopeOf, type PullViewScope } from '../pulls/viewScope';
 
 export interface Route {
-  page: 'inbox' | 'settings' | 'whats-new' | 'drafts' | 'tour' | 'board' | 'reviews' | 'shapes' | 'prs' | 'artifacts' | 'scheduled' | 'requirements' | 'butler';
+  page: 'inbox' | 'settings' | 'whats-new' | 'drafts' | 'tour' | 'board' | 'reviews' | 'shapes' | 'prs' | 'artifacts' | 'scheduled' | 'requirements' | 'factory' | 'butler';
   /** Routines (`#routines`): the one open beside the list (`#routine=sch_…`, `#routine=new` for a new one). */
   scheduled?: string | null;
   /**
@@ -153,6 +153,7 @@ export function routeOf(fullHash: string): Route {
   // 管家是一页（owner 2026-11-25「管家是一个单独的页面，不是弹框，现在一刷新就不见了」）：
   // `#butler` 可寻址，刷新与浏览器 Back 都守页面语义；关掉回到来时的那屏（App 的 butlerReturn）。
   if (params.has('butler')) return { page: 'butler', project: null, thread: null };
+  if (params.has('factory')) return { page: 'factory', project: null, thread: null };
   // The Artifacts wall (the sidebar's Artifacts row). `#thread=…&artifacts` is a thread's own grid, below.
   if (params.has('artifacts') && !params.get('thread')) return { page: 'artifacts', project: null, thread: null, pinned: params.get('artifacts') === 'pinned' };
   if (params.has('routine') || params.has('routines')) return { page: 'scheduled', project: null, thread: null, scheduled: params.get('routine') || null };

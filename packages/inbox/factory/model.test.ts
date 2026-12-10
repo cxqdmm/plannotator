@@ -1,0 +1,173 @@
+/**
+ * 数字化工厂的视图模型（model.ts）。要挡住的问题：工单站错站位、欠活 / 待签漏标、
+ * 两次轮询之间的变化漏演或乱演（多飘经验、升级弹错、工头说话时逐字冒气泡）。
+ */
+import { expect, test } from 'bun:test';
+import type { InboxButlerApprovalsModel, InboxButlerLedgerRow } from '../api';
+import type { Requirement } from '@plannotator/core/requirements-types';
+import { XP, buildView, diffViews, stationOf, type FactoryInput } from './model';
+
+const row = (req: string, over: Partial<InboxButlerLedgerRow> = {}): InboxButlerLedgerRow => ({
+  req, title: req, stage: 'design', archived: false, next_action: null, waiting: 0, running: 0, ...over,
+});
+const requirement = (id: string, over: Partial<Requirement> = {}): Requirement => ({
+  id, title: id, notes: '', stage: 'design', priority: 'none', deliverables: [], threads: [], suggestions: [], contexts: [],
+  created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...over,
+});
+const approvals = (pending: { requirement?: string }[]): InboxButlerApprovalsModel => ({
+  approvals: { pending: pending.map((detail, i) => ({ id: `ap_${i}`, detail })) as never, decided: [] },
+  auto: {},
+});
+const input = (over: Partial<FactoryInput> = {}): FactoryInput => ({
+  ledger: [],
+  queue: [],
+  groups: [],
+  approvals: null,
+  trace: [],
+  tokens: { count: 0, sum: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }, last: null },
+  requirements: [],
+  rowsByThread: new Map(),
+  foremanText: '',
+  foremanUnread: 0,
+  foremanBusy: false,
+  ...over,
+});
+const working = { running: 1, live: { sessions: 1, working: true, idleMs: null } };
+
+test('站位：没派会话的停在投放口，做完上平台，归档的进仓库', () => {
+  expect(stationOf({ stage: 'design', archived: false }, false)).toBe('intake');
+  expect(stationOf({ stage: 'design', archived: false }, true)).toBe('design');
+  expect(stationOf({ stage: 'design-review', archived: false }, true)).toBe('design');
+  expect(stationOf({ stage: 'dev', archived: false }, true)).toBe('build');
+  expect(stationOf({ stage: 'qa', archived: false }, true)).toBe('build');
+  expect(stationOf({ stage: 'code-review', archived: false }, true)).toBe('build');
+  expect(stationOf({ stage: 'done', archived: false }, true)).toBe('dock');
+  // 归档优先于阶段：做完了又入仓的，箱子在仓库不在平台。
+  expect(stationOf({ stage: 'done', archived: true }, true)).toBe('store');
+  expect(stationOf({ stage: 'dev', archived: true }, true)).toBe('store');
+});
+
+test('台账没读到之前没有视图', () => {
+  expect(buildView(input({ ledger: null }))).toBeNull();
+});
+
+test('视图：站位、工人、欠活角标、待签气泡、运转率', () => {
+  const view = buildView(input({
+    ledger: [
+      row('a', { stage: 'design', ...working }),
+      row('b', { stage: 'dev' }),
+      row('c', { stage: 'done' }),
+      row('d', { stage: 'done', archived: true }),
+    ],
+    requirements: [requirement('a', { threads: ['t1', 't2'] }), requirement('b', { threads: ['t3'] }), requirement('c'), requirement('d')],
+    queue: [
+      { kind: 'approve', req: 'b', title: '送审', directive: '', since: '', seen: false },
+      { kind: 'nag', req: null, title: '不归任何单', directive: '', since: '', seen: true },
+    ],
+    groups: [{ req: 'a', count: 2, firstAt: null, lastAt: null, level: 'notify', state: 'pending', events: [] }],
+    approvals: approvals([{ requirement: 'a' }]),
+    rowsByThread: new Map([['t1', { subject: '会话一' }]]),
+  }))!;
+  expect(view.crates.map((crate) => crate.station)).toEqual(['design', 'build', 'dock', 'store']);
+  // a：事件组 1 件欠活 + 名下有张待批单。
+  expect(view.crates[0]).toMatchObject({ working: true, flag: 1, signing: true, step: 1 });
+  // b：未闭环里有 approve，欠活 1 件且等签字；没有待批单时也算待签。
+  expect(view.crates[1]).toMatchObject({ working: false, flag: 1, signing: true, step: 3 });
+  expect(view.crates[2]).toMatchObject({ working: false, flag: 0, signing: false, step: 6 });
+  expect(view.workers.map((worker) => [worker.id, worker.req, worker.label, worker.working])).toEqual([
+    ['t1', 'a', '会话一', true],
+    ['t2', 'a', '会话 …t2', true],
+    ['t3', 'b', '会话 …t3', false],
+  ]);
+  expect(view.pending).toBe(1);
+  expect(view.activeCount).toBe(2);
+  expect(view.running).toBe(1);
+  expect(view.load).toBe(50);
+  expect(view.tokens.sessions).toBe(1);
+});
+
+test('出货带：交付物新在前，最多 12 只，带裁决', () => {
+  const deliverables = Array.from({ length: 13 }, (_, i) => ({
+    id: `d${i}`, kind: 'file' as const, ref: `f${i}.md`, created_at: new Date(Date.UTC(2026, 11, 1 + i)).toISOString(), ...(i === 12 ? { verdict: 'approved' as const } : {}),
+  }));
+  const view = buildView(input({ ledger: [row('a')], requirements: [requirement('a', { deliverables })] }))!;
+  expect(view.boxes).toHaveLength(12);
+  expect(view.boxes[0].id).toBe('d12');
+  expect(view.boxes[0].verdict).toBe('approved');
+  expect(view.boxes[1].verdict).toBeNull();
+});
+
+test('电报：最新在最前，超时与熔断标成要紧的', () => {
+  const view = buildView(input({
+    ledger: [],
+    // 轨迹接口给的是旧在前。
+    trace: [
+      { id: 'old', at: '2026-12-10T01:00:00Z', type: 'event', summary: '开工' },
+      { id: 'fuse', at: '2026-12-10T02:00:00Z', type: 'fuse', summary: '熔断' },
+      { id: 'new', at: '2026-12-10T03:00:00Z', type: 'event', subtype: 'delivery.unstarted', summary: '派单 5 分钟未开工' },
+    ],
+  }))!;
+  expect(view.telegram.map((entry) => entry.id)).toEqual(['new', 'fuse', 'old']);
+  expect(view.telegram.map((entry) => entry.hot)).toEqual([true, true, false]);
+  expect(view.watchdog).toBe(2);
+});
+
+test('演出：首次加载没有事件；换站、开工、新交付、新待批各有各的事件', () => {
+  const base = buildView(input({ ledger: [row('a')], requirements: [requirement('a', { threads: ['t1'] })] }))!;
+  expect(diffViews(null, base)).toEqual([]);
+
+  const next = buildView(input({
+    ledger: [row('a', { stage: 'dev', ...working })],
+    requirements: [requirement('a', { stage: 'dev', threads: ['t1'], deliverables: [{ id: 'd1', kind: 'file', ref: 'x', created_at: '2026-12-10T00:00:00Z' }] })],
+    approvals: approvals([{ requirement: 'a' }]),
+  }))!;
+  const events = diffViews(base, next);
+  expect(events.map((event) => event.kind).sort()).toEqual(['advance', 'alarm', 'deliver', 'start']);
+  // 设计（1）→ 开发（3）：进两格，经验按格数算。
+  expect(events.find((event) => event.kind === 'advance')).toMatchObject({ req: 'a', label: '需求开发', xp: XP.step * 2 });
+  expect(events.find((event) => event.kind === 'deliver')).toMatchObject({ id: 'd1', xp: XP.deliver });
+  expect(events.find((event) => event.kind === 'alarm')).toMatchObject({ count: 1 });
+  expect(diffViews(next, next)).toEqual([]);
+});
+
+test('演出：做完是出货，进仓库是入仓，删掉不演', () => {
+  const active = buildView(input({ ledger: [row('a', { stage: 'dev' })], requirements: [requirement('a', { threads: ['t1'] })] }))!;
+  const done = buildView(input({ ledger: [row('a', { stage: 'done' })], requirements: [requirement('a', { threads: ['t1'], stage: 'done' })] }))!;
+  expect(diffViews(active, done)).toEqual([{ kind: 'ship', req: 'a', title: 'a', xp: XP.ship }]);
+  const stored = buildView(input({ ledger: [row('a', { stage: 'done', archived: true })], requirements: [requirement('a', { threads: ['t1'], stage: 'done' })] }))!;
+  expect(diffViews(done, stored)).toEqual([{ kind: 'store', req: 'a', title: 'a' }]);
+  const gone = buildView(input({ ledger: [] }))!;
+  expect(diffViews(active, gone)).toEqual([]);
+});
+
+test('演出：签字台件数下降是盖章；裁决变化按批准 / 退回给经验', () => {
+  const waiting = buildView(input({
+    ledger: [row('a')],
+    requirements: [requirement('a', { deliverables: [{ id: 'd1', kind: 'file', ref: 'x', created_at: '2026-12-10T00:00:00Z' }] })],
+    approvals: approvals([{ requirement: 'a' }, { requirement: 'a' }]),
+  }))!;
+  const approved = buildView(input({
+    ledger: [row('a')],
+    requirements: [requirement('a', { deliverables: [{ id: 'd1', kind: 'file', ref: 'x', created_at: '2026-12-10T00:00:00Z', verdict: 'approved' }] })],
+  }))!;
+  expect(diffViews(waiting, approved)).toEqual([
+    { kind: 'verdict', id: 'd1', title: 'x', approved: true, xp: XP.approved },
+    { kind: 'stamp', count: 2 },
+  ]);
+  const annotated = buildView(input({
+    ledger: [row('a')],
+    requirements: [requirement('a', { deliverables: [{ id: 'd1', kind: 'file', ref: 'x', created_at: '2026-12-10T00:00:00Z', verdict: 'annotated' }] })],
+  }))!;
+  expect(diffViews(waiting, annotated)).toEqual([
+    { kind: 'verdict', id: 'd1', title: 'x', approved: false, xp: XP.annotated },
+    { kind: 'stamp', count: 2 },
+  ]);
+});
+
+test('演出：工头正在回话时不逐字冒气泡，说完才冒一次', () => {
+  const base = buildView(input({ ledger: [], foremanText: '' }))!;
+  const streaming = buildView(input({ ledger: [], foremanText: '正在', foremanBusy: true }))!;
+  expect(diffViews(base, streaming)).toEqual([]);
+  const settled = buildView(input({ ledger: [], foremanText: '正在说话', foremanBusy: false }))!;
+  expect(diffViews(streaming, settled)).toEqual([{ kind: 'speech', text: '正在说话' }]);
+});

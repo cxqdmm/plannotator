@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>数字化工厂 · 方向原型（PROTOTYPE）</title>
+<style>
+/* ═══ 公共：切换条 ═══ */
+* { margin:0; box-sizing:border-box; }
+body { overflow:hidden; }
+.switcher { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:99;
+  display:flex; gap:6px; padding:6px; border-radius:999px; background:rgba(20,22,28,.82);
+  backdrop-filter:blur(10px); box-shadow:0 10px 30px rgba(0,0,0,.3); }
+.switcher button { font:600 12.5px/1 "PingFang SC",system-ui; padding:9px 18px; border-radius:999px;
+  border:0; cursor:pointer; color:#9aa3b0; background:transparent; transition:all .18s; }
+.switcher button.on { color:#fff; background:rgba(255,255,255,.14); }
+.proto-badge { position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:99; font-size:10px;
+  letter-spacing:.14em; color:rgba(128,138,152,.85); background:rgba(128,138,152,.1);
+  padding:4px 12px; border-radius:999px; }
+.page { position:fixed; inset:0; }
+.page[hidden] { display:none; }
+
+/* ═══════════════════════════════════════════
+   方案 A · 玄青控制台 —— 暗色精密仪器
+   关键词：深度暗底、发光流程管线、玻璃节点、
+   精密排印、单一强调色纪律
+   ═══════════════════════════════════════════ */
+#A { background:
+  radial-gradient(1100px 520px at 50% -8%, rgba(111,211,232,.10), transparent 62%),
+  radial-gradient(900px 500px at 88% 108%, rgba(255,181,71,.07), transparent 60%),
+  #12151b; color:#e8ecf1; }
+#A .wrap { position:relative; height:100%; display:flex; flex-direction:column; padding:30px 44px 24px; }
+#A .brand { display:flex; align-items:baseline; gap:14px; margin-bottom:6px; }
+#A .brand h1 { font-size:19px; font-weight:700; letter-spacing:.12em; }
+#A .brand .en { font-size:10px; letter-spacing:.34em; color:#5f6a78; }
+#A .brand .clock { margin-left:auto; font-size:12px; color:#8a94a3; font-variant-numeric:tabular-nums; }
+#A .brand .live { display:flex; align-items:center; gap:7px; font-size:12px; color:#9fd8e8; }
+#A .brand .live i { width:7px; height:7px; border-radius:50%; background:#6fd3e8; box-shadow:0 0 10px #6fd3e8; animation:a-pu 2s infinite; }
+@keyframes a-pu { 50% { opacity:.35; } }
+#A .rule { height:1px; background:linear-gradient(90deg, rgba(111,211,232,.55), rgba(255,181,71,.35), rgba(255,255,255,.04)); margin:10px 0 0; }
+
+/* 流程管线区 */
+#A .linezone { flex:1; display:flex; flex-direction:column; justify-content:center; position:relative; padding:0 6px; }
+#A .pipe { position:relative; height:2px; margin:0 30px;
+  background:linear-gradient(90deg, rgba(111,211,232,.15), rgba(111,211,232,.75), rgba(255,181,71,.55), rgba(255,255,255,.08)); }
+#A .pipe .pulse { position:absolute; top:-2px; width:44px; height:6px; border-radius:3px;
+  background:linear-gradient(90deg, transparent, rgba(111,211,232,.9), transparent); animation:a-flow 4.5s linear infinite; }
+@keyframes a-flow { from { left:-60px; } to { left:100%; } }
+#A .stages { position:relative; display:flex; justify-content:space-between; margin:-39px 0 0; }
+#A .stage { width:150px; text-align:center; }
+#A .stage .node { width:44px; height:44px; margin:0 auto; border-radius:13px; display:flex; align-items:center; justify-content:center;
+  font-size:17px; font-weight:300; background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.1);
+  box-shadow:0 8px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06); }
+#A .stage.hot .node { border-color:rgba(111,211,232,.6); box-shadow:0 0 26px rgba(111,211,232,.22), inset 0 1px 0 rgba(255,255,255,.08); }
+#A .stage .w { margin-top:10px; font-size:13px; letter-spacing:.28em; text-indent:.28em; color:#c7d0da; }
+#A .stage .en { font-size:8.5px; letter-spacing:.3em; color:#525d6b; margin-top:3px; }
+#A .stage .n { margin-top:8px; font-size:26px; font-weight:200; color:#e8ecf1; font-variant-numeric:tabular-nums; }
+#A .stage .n small { font-size:11px; color:#5f6a78; font-weight:400; }
+#A .stage.hot .n { color:#6fd3e8; }
+/* 工单卡（挂在设计节点下） */
+#A .floatcard { position:absolute; width:236px; padding:13px 15px 12px; border-radius:14px;
+  background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.09);
+  box-shadow:0 18px 44px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.07); backdrop-filter:blur(6px); }
+#A .floatcard .t { font-size:13px; font-weight:600; color:#eef2f6; }
+#A .floatcard .m { display:flex; align-items:center; gap:7px; margin-top:7px; font-size:11px; color:#8a94a3; }
+#A .floatcard .m .dot { width:6px; height:6px; border-radius:50%; background:#6fd3e8; box-shadow:0 0 8px #6fd3e8; animation:a-pu 1.4s infinite; }
+#A .floatcard .m .flag { color:#ffb547; font-weight:700; }
+#A .floatcard .m .go { margin-left:auto; color:#6fd3e8; cursor:pointer; }
+#A .floatcard .tags { display:flex; gap:5px; margin-top:9px; }
+#A .floatcard .tag { flex:1; text-align:center; font-size:9.5px; padding:5px 0; border-radius:7px;
+  background:rgba(255,181,71,.1); color:#ffb547; border:1px solid rgba(255,181,71,.22); cursor:pointer; }
+#A .floatcard .tag:hover { background:rgba(255,181,71,.2); }
+
+/* 双栏（行动区 + 资源） */
+#A .rails { display:flex; gap:14px; margin-top:6px; }
+#A .rail { flex:1; border-radius:16px; padding:14px 16px; background:rgba(255,255,255,.03);
+  border:1px solid rgba(255,255,255,.07); box-shadow:inset 0 1px 0 rgba(255,255,255,.05); }
+#A .rail h5 { font-size:10px; letter-spacing:.3em; color:#5f6a78; margin-bottom:10px; }
+#A .arow { display:flex; align-items:center; gap:10px; padding:8px 6px; border-radius:10px; }
+#A .arow:hover { background:rgba(255,255,255,.035); }
+#A .arow .ic { width:26px; height:26px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:12px; flex:none; }
+#A .arow .ic.amber { background:rgba(255,181,71,.12); color:#ffb547; border:1px solid rgba(255,181,71,.3); }
+#A .arow .ic.cyan { background:rgba(111,211,232,.1); color:#6fd3e8; border:1px solid rgba(111,211,232,.3); }
+#A .arow .tt { flex:1; min-width:0; }
+#A .arow .tt b { display:block; font-size:12px; font-weight:600; color:#dde4ec; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#A .arow .tt small { color:#68727e; font-size:10.5px; }
+#A .arow .ar { color:#525d6b; }
+#A .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#A .stat { border-radius:12px; padding:10px 12px; background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.06); }
+#A .stat .v { font-size:19px; font-weight:300; font-variant-numeric:tabular-nums; color:#e8ecf1; }
+#A .stat .v em { font-style:normal; font-size:10px; color:#5f6a78; margin-left:3px; }
+#A .stat .k { font-size:9.5px; letter-spacing:.18em; color:#5f6a78; margin-top:2px; }
+#A .msg { margin-top:10px; border-radius:12px; padding:10px 13px; font-size:11.5px; color:#9aa3b0;
+  background:rgba(255,181,71,.05); border:1px solid rgba(255,181,71,.14); }
+#A .msg b { color:#ffb547; }
+
+/* ═══════════════════════════════════════════
+   方案 B · 暖纸工作室 —— 明亮纸感编辑风
+   关键词：暖纸底、衬线标题、柔和等距插画、
+   贴纸化需求卡、慷慨留白
+   ═══════════════════════════════════════════ */
+#B { background:#f6f1e7; color:#33291f; }
+#B .wrap { position:relative; height:100%; padding:34px 48px 26px; display:flex; flex-direction:column; }
+#B::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.5;
+  background-image:radial-gradient(rgba(120,100,70,.06) 1px, transparent 1px); background-size:22px 22px; }
+#B .head { display:flex; align-items:baseline; gap:16px; }
+#B .head h1 { font:700 30px/1 "Noto Serif SC","Songti SC",serif; letter-spacing:.06em; }
+#B .head .en { font-size:10px; letter-spacing:.3em; color:#a09484; }
+#B .head .date { margin-left:auto; font-size:12px; color:#8a7d6c; font-variant-numeric:tabular-nums; }
+#B .head .pill { font-size:11px; padding:4px 12px; border-radius:999px; background:#e7e0d2; color:#6e6354; }
+#B .head .pill b { color:#7a9b76; }
+#B .rule { height:2px; background:#33291f; margin:14px 0 0; border-radius:2px; }
+
+/* 流程：手工感横排 */
+#B .line { display:flex; align-items:stretch; gap:0; margin:26px 8px 8px; }
+#B .stage { flex:1; position:relative; text-align:center; padding:0 8px; }
+#B .stage .ill { height:86px; display:flex; align-items:flex-end; justify-content:center; }
+#B .stage .word { margin-top:10px; font:700 15px "Noto Serif SC","Songti SC",serif; }
+#B .stage .en { font-size:8.5px; letter-spacing:.26em; color:#a09484; margin-top:2px; }
+#B .stage .n { margin-top:6px; font-size:24px; font-weight:300; }
+#B .stage .n small { font-size:10.5px; color:#a09484; }
+#B .stage:not(:last-child)::after { content:'· · · · ·'; position:absolute; right:-14px; top:40px; color:#c9bda6; letter-spacing:2px; }
+/* 小机器插画（纯 CSS 等距小房） */
+#B .machine { width:86px; height:60px; margin:0 auto; position:relative; }
+#B .machine .roof { position:absolute; top:0; left:0; right:0; height:26px; border-radius:12px 12px 4px 4px; }
+#B .machine .body { position:absolute; top:26px; left:6px; right:6px; bottom:0; border-radius:6px; }
+#B .machine .win { position:absolute; top:8px; width:16px; height:12px; border-radius:3px; background:rgba(255,255,255,.75); }
+#B .machine.m-teal .roof { background:#8fd0d8; } #B .machine.m-teal .body { background:#57b8c4; }
+#B .machine.m-orange .roof { background:#f0b26e; } #B .machine.m-orange .body { background:#e8833a; }
+#B .machine.m-sage .roof { background:#b5cf9f; } #B .machine.m-sage .body { background:#8bb57a; }
+#B .machine.m-sky .roof { background:#f4f1ea; } #B .machine.m-sky .body { background:#d9d2c2; }
+#B .machine .work { position:absolute; top:10px; right:10px; width:8px; height:8px; border-radius:50%; background:#d97757; animation:b-pu 1.5s infinite; }
+@keyframes b-pu { 50% { opacity:.3; } }
+/* 工单卡（贴纸化） */
+#B .ordercard { position:absolute; width:230px; background:#fffdf8; border-radius:6px; padding:12px 14px 11px;
+  box-shadow:0 10px 26px rgba(80,60,30,.18), 0 1px 0 rgba(0,0,0,.04); transform:rotate(-1.2deg); }
+#B .ordercard::before { content:''; position:absolute; top:-7px; left:50%; transform:translateX(-50%) rotate(2deg);
+  width:64px; height:14px; background:rgba(210,150,90,.35); border-radius:2px; }
+#B .ordercard .t { font-size:13px; font-weight:650; }
+#B .ordercard .m { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:11px; color:#8a7d6c; }
+#B .ordercard .m .st { background:#7a9b76; color:#fff; font-size:9.5px; padding:1px 8px; border-radius:999px; }
+#B .ordercard .m .flag { color:#c96f3a; font-weight:700; }
+
+#B .cols { display:flex; gap:22px; margin-top:20px; flex:1; }
+#B .col { flex:1; }
+#B .col h5 { font:700 13px "Noto Serif SC","Songti SC",serif; border-bottom:2px solid #33291f; padding-bottom:6px; margin-bottom:10px; }
+#B .arow { display:flex; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px dashed #d8cfbc; }
+#B .arow .ic { width:26px; height:26px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; font-size:12px; color:#fff; }
+#B .arow .tt { flex:1; }
+#B .arow .tt b { display:block; font-size:12px; }
+#B .arow .tt small { color:#8a7d6c; font-size:10.5px; }
+#B .arow .ar { color:#b09f88; }
+#B .stats { display:flex; gap:12px; }
+#B .stat { flex:1; background:#fffdf8; border-radius:10px; padding:10px 12px; border:1px solid #e3dbc9; }
+#B .stat .v { font-size:18px; font-weight:300; }
+#B .stat .v em { font-style:normal; font-size:10px; color:#a09484; }
+#B .stat .k { font-size:9.5px; letter-spacing:.14em; color:#a09484; margin-top:2px; }
+#B .note { background:#fffdf8; border:1px solid #e3dbc9; border-radius:4px; padding:10px 13px; font-size:11.5px; color:#6e6354;
+  transform:rotate(.6deg); box-shadow:0 6px 16px rgba(80,60,30,.1); }
+#B .note b { color:#8a6a4a; }
+</style>
+</head>
+<body>
+<div class="proto-badge">PROTOTYPE · 方向对比 · 假数据</div>
+<div class="switcher">
+  <button class="on" data-v="A">方案 A · 玄青控制台</button>
+  <button data-v="B">方案 B · 暖纸工作室</button>
+</div>
+
+<!-- ═══ 方案 A ═══ -->
+<div class="page" id="A">
+  <div class="wrap">
+    <div class="brand">
+      <h1>数字化工厂</h1><span class="en">DIGITAL FACTORY · 生产数字工作台</span>
+      <span class="live"><i></i>LIVE</span>
+      <span class="clock">12 月 10 日 周三 · 15:42</span>
+    </div>
+    <div class="rule"></div>
+
+    <div class="linezone">
+      <div class="pipe"><span class="pulse"></span></div>
+      <div class="stages">
+        <div class="stage"><div class="node">▸</div><div class="w">投 放</div><div class="en">INTAKE</div><div class="n">0<small> 单</small></div></div>
+        <div class="stage hot"><div class="node">✦</div><div class="w">设 计</div><div class="en">DESIGN</div><div class="n">1<small> 单</small></div></div>
+        <div class="stage"><div class="node">⚙</div><div class="w">实 现</div><div class="en">BUILD</div><div class="n">1<small> 单</small></div></div>
+        <div class="stage"><div class="node">◈</div><div class="w">质 检</div><div class="en">REVIEW</div><div class="n">1<small> 单</small></div></div>
+        <div class="stage"><div class="node">✓</div><div class="w">出 货</div><div class="en">SHIP</div><div class="n">12<small> 件</small></div></div>
+        <div class="floatcard" style="left:calc(30% - 118px); top:96px;">
+          <div class="t">深度调研 H5 页面适配 PC 最佳实践</div>
+          <div class="m"><span class="dot"></span>机器人焊接中<span class="flag">⚑ 4 件未闭环</span><span class="go">详情 ›</span></div>
+          <div class="tags"><span class="tag">建卡审批</span><span class="tag">报告送审</span><span class="tag">方案.md</span><span class="tag">演示页</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rails">
+      <div class="rail">
+        <h5>行动区 · H5 适配 PC</h5>
+        <div class="arow"><span class="ic amber">章</span><span class="tt"><b>建需求卡审批</b><small>等你盖章 · 批准后开工</small></span><span class="ar">›</span></div>
+        <div class="arow"><span class="ic amber">报</span><span class="tt"><b>调研报告送审</b><small>批准 / 退回，裁决即销账</small></span><span class="ar">›</span></div>
+        <div class="arow"><span class="ic cyan">📄</span><span class="tt"><b>适配方案.md</b><small>等你过目</small></span><span class="ar">›</span></div>
+        <div class="arow"><span class="ic cyan">🖥</span><span class="tt"><b>演示页审阅</b><small>点开签字</small></span><span class="ar">›</span></div>
+      </div>
+      <div class="rail">
+        <h5>资源 · TOKEN</h5>
+        <div class="stats">
+          <div class="stat"><div class="v">3.0<em>M</em></div><div class="k">输入 INPUT</div></div>
+          <div class="stat"><div class="v">82.2<em>K</em></div><div class="k">输出 OUTPUT</div></div>
+          <div class="stat"><div class="v">30.3<em>M</em></div><div class="k">缓存 CACHE</div></div>
+          <div class="stat"><div class="v">1</div><div class="k">会话 SESSION</div></div>
+        </div>
+        <div class="msg"><b>管家：</b>会话开工顺利且摸了底，关键进展已记进台账。● 2 未读</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 方案 B ═══ -->
+<div class="page" id="B" hidden>
+  <div class="wrap">
+    <div class="head">
+      <h1>数字化工厂</h1><span class="en">· 生产数字工作台</span>
+      <span class="pill"><b>●</b> 运转中 50%</span>
+      <span class="date">12 月 10 日 周三</span>
+    </div>
+    <div class="rule"></div>
+
+    <div class="line">
+      <div class="stage">
+        <div class="ill"><div class="machine m-sky"><span class="roof"></span><span class="body"></span></div></div>
+        <div class="word">投放</div><div class="en">INTAKE</div><div class="n">0<small> 单</small></div>
+      </div>
+      <div class="stage">
+        <div class="ill"><div class="machine m-teal"><span class="work"></span><span class="roof"></span><span class="body"></span></div></div>
+        <div class="word">设计</div><div class="en">DESIGN</div><div class="n">1<small> 单</small></div>
+      </div>
+      <div class="stage">
+        <div class="ill"><div class="machine m-orange"><span class="work"></span><span class="roof"></span><span class="body"></span></div></div>
+        <div class="word">实现</div><div class="en">BUILD</div><div class="n">1<small> 单</small></div>
+      </div>
+      <div class="stage">
+        <div class="ill"><div class="machine m-sage"><span class="roof"></span><span class="body"></span></div></div>
+        <div class="word">质检</div><div class="en">REVIEW</div><div class="n">1<small> 单</small></div>
+      </div>
+      <div class="ordercard" style="left:calc(50% - 115px); top:84px;">
+        <div class="t">深度调研 H5 页面适配 PC 最佳实践</div>
+        <div class="m"><span class="st">设计中</span>机器人焊接中<span class="flag">⚑ 4 件未闭环</span></div>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="col">
+        <h5>行动区 · H5 适配 PC</h5>
+        <div class="arow"><span class="ic" style="background:var(--orange)">章</span><span class="tt"><b>建需求卡审批</b><small>等你盖章 · 批准后开工</small></span><span class="ar">›</span></div>
+        <div class="arow"><span class="ic" style="background:var(--teal)">报</span><span class="tt"><b>调研报告送审</b><small>批准 / 退回</small></span><span class="ar">›</span></div>
+        <div class="arow"><span class="ic" style="background:var(--blue)">📄</span><span class="tt"><b>适配方案.md</b><small>等你过目</small></span><span class="ar">›</span></div>
+        <div class="arow"><span class="ic" style="background:var(--blue)">🖥</span><span class="tt"><b>演示页审阅</b><small>点开签字</small></span><span class="ar">›</span></div>
+      </div>
+      <div class="col">
+        <h5>资源 · TOKEN</h5>
+        <div class="stats">
+          <div class="stat"><div class="v">3.0<em>M</em></div><div class="k">输入 INPUT</div></div>
+          <div class="stat"><div class="v">82.2<em>K</em></div><div class="k">输出 OUTPUT</div></div>
+          <div class="stat"><div class="v">30.3<em>M</em></div><div class="k">缓存 CACHE</div></div>
+          <div class="stat"><div class="v">1</div><div class="k">会话 SESSION</div></div>
+        </div>
+        <div class="note" style="margin-top:12px;"><b>管家：</b>会话开工顺利且摸了底，关键进展已记进台账。● 2 未读</div>
+      </div>
+      <div class="col">
+        <h5>出货 · SHIP</h5>
+        <div class="arow"><span class="ic" style="background:var(--green)">✓</span><span class="tt"><b>frontend-card-style-skill</b><small>已归档 · 12-09</small></span><span class="ar">✓</span></div>
+        <div class="arow"><span class="ic" style="background:var(--green)">✓</span><span class="tt"><b>H5 适配 PC 演示页</b><small>已盖章 · 12-08</small></span><span class="ar">✓</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="hint">点底部切换方案 · ?v=A / ?v=B 可直达</div>
+<script>
+  const apply = (v) => {
+    for (const id of ['A', 'B']) document.getElementById(id).hidden = id !== v;
+    document.querySelectorAll('.switcher button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    const url = new URL(location.href);
+    url.searchParams.set('v', v);
+    history.replaceState(null, '', url);
+  };
+  document.querySelectorAll('.switcher button').forEach((b) => b.addEventListener('click', () => apply(b.dataset.v)));
+  const param = new URLSearchParams(location.search).get('v');
+  apply(param === 'B' ? 'B' : 'A');
+</script>
+</body>
+</html>

@@ -979,6 +979,11 @@ export function Sidebar(props: SidebarProps) {
             <span>管家</span>
           </button>
         )}
+        {/* 数字化工厂（owner 2026-12-10「猫头鹰重工页面没有入口,只能敲链接」）：常驻页脚入口。 */}
+        <a className="ib-side-butler" href="#factory" title="数字化工厂">
+          <Icon name="layers" size={16} />
+          <span>数字化工厂</span>
+        </a>
         {stack(bottom.slice(0, noticesAfter))}
         <UpdateButton
           update={props.update}

@@ -259,6 +259,11 @@ export function ButlerDesk({
           </span>
         </div>
         <div className="ib-desk-tools">
+          <Tip content="数字化工厂">
+            <a className="ib-desk-tool" href="#factory" aria-label="数字化工厂">
+              <Icon name="layers" size={14} />
+            </a>
+          </Tip>
           <Tip content="刷新台账与审批">
             <button type="button" className="ib-desk-tool" onClick={() => { onRefreshApprovals(); onReloadLedger(); }} aria-label="刷新">
               <Icon name="restart" size={14} />

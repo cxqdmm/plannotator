@@ -1211,3 +1211,5 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 .ib-bmsg-head time { font-size: 10px; color: var(--s-quiet); font-variant-numeric: tabular-nums; }
 .ib-bmsg-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--s-accent, #e05d3d); margin-left: auto; }
 .ib-bmsg p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--foreground); white-space: pre-wrap; word-break: break-word; }
+/* 数字化工厂入口（owner 2026-12-10）：管家台工具条的链接钮。 */
+a.ib-desk-tool { display: inline-flex; align-items: center; color: var(--foreground); text-decoration: none; }
