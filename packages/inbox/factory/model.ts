@@ -187,11 +187,15 @@ export function buildView(input: FactoryInput): FactoryView | null {
     }
     for (const threadId of threads) {
       if (workers.length >= MAX_WORKERS) break;
+      // 会话粒度的工作状态（owner 2026-12-10「一个单两个会话只有一个在干,两个小人都在跳舞」）:
+      // 行上的 busy 才是「这个会话正在出活」;需求的 live.working 只是"单上有人在干",
+      // 不能拿它让全员共舞——闲着的工人要站住。
+      const threadRow = input.rowsByThread.get(threadId) as { busy?: true } | undefined;
       workers.push({
         id: threadId,
         req: row.req,
         label: shortName(input.rowsByThread.get(threadId)?.subject?.trim() || `会话 …${threadId.slice(-6)}`, 14),
-        working,
+        working: threadRow?.busy === true,
       });
     }
   }

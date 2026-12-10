@@ -66,7 +66,7 @@ test('视图：站位、工人、欠活角标、待签气泡、运转率', () =>
     ],
     groups: [{ req: 'a', count: 2, firstAt: null, lastAt: null, level: 'notify', state: 'pending', events: [] }],
     approvals: approvals([{ requirement: 'a' }]),
-    rowsByThread: new Map([['t1', { subject: '会话一' }]]),
+    rowsByThread: new Map([['t1', { subject: '会话一', busy: true }]]),
   }))!;
   expect(view.crates.map((crate) => crate.station)).toEqual(['design', 'build', 'dock', 'store']);
   // a：事件组 1 件欠活 + 名下有张待批单。
@@ -74,9 +74,11 @@ test('视图：站位、工人、欠活角标、待签气泡、运转率', () =>
   // b：未闭环里有 approve，欠活 1 件且等签字；没有待批单时也算待签。
   expect(view.crates[1]).toMatchObject({ working: false, flag: 1, signing: true, step: 3 });
   expect(view.crates[2]).toMatchObject({ working: false, flag: 0, signing: false, step: 6 });
+  // 工人是会话粒度（owner 2026-12-10「一个单两个会话只有一个在干,两个小人都在跳舞」）:
+  // t1 行上有 busy＝在出活,跳舞;t2/t3 没在出活,站着打瞌睡——需求级 live.working 不共享。
   expect(view.workers.map((worker) => [worker.id, worker.req, worker.label, worker.working])).toEqual([
     ['t1', 'a', '会话一', true],
-    ['t2', 'a', '会话 …t2', true],
+    ['t2', 'a', '会话 …t2', false],
     ['t3', 'b', '会话 …t3', false],
   ]);
   expect(view.pending).toBe(1);
