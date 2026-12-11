@@ -1,49 +1,16 @@
 /**
- * 数字化工厂 · 厂房一排与带前：全厂看板、监控室（工头猫头鹰在里面）、电报喇叭、
- * 签字台（待批件摞在桌上）、配电箱（电表）、看门狗、仓库（归档）。
+ * 数字化工厂 · 基础设施区（页面顶部一排，从左到右）:监控室（工头猫头鹰在里面）·
+ * 电报喇叭 · 签字台（待批件摞在桌上）· 看门狗 · 仓库（归档）。
+ * 全厂看板与配电箱退役到页面顶部（HUD 圆角模块/图标）。
  */
-import { Container, Graphics, type Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { INK, block, bubble, centered, clamp, plate, shade, softShadow, type Bubble } from './art';
 import { clickable, type Kit } from './kit';
-import { BOARD, BOOTH, DOGHOUSE, POWER, SPEAKER, STORE, TOWER } from './layout';
+import { BOOTH, DOGHOUSE, SPEAKER, STORE, TOWER } from './layout';
 
 const AMBER = 0xffb020;
 
 export function buildYard(kit: Kit): void {
-  /* ── 全厂看板 ── */
-  {
-    const { cx, by } = BOARD;
-    const node = new Container();
-    const g = new Graphics();
-    softShadow(g, cx + 4, by + 2, 104, 9, 0.18);
-    for (const x of [cx - 90, cx + 80]) g.roundRect(x, 150, 10, 112, 3).fill(0x8a6a4a).stroke({ width: 2.5, color: INK });
-    g.roundRect(cx - 104, 108, 208, 112, 12).fill(0x2f3b4a).stroke({ width: 3, color: INK });
-    for (let i = 0; i < 3; i++) g.roundRect(cx - 94 + i * 64, 146, 56, 62, 9).fill(0x3f4e61);
-    g.cacheAsTexture(true);
-    const head = centered('全厂看板', 13, { color: 0xffffff });
-    head.position.set(cx, 128);
-    node.addChild(g, head);
-    const tiles: Text[] = [];
-    const captions: [string, number][] = [['在跑', 0x7ee2a8], ['待签', 0xffc24d], ['出货', 0x7cc0ff]];
-    captions.forEach(([word, color], i) => {
-      const value = centered('0', 23, { color, weight: '800' });
-      value.position.set(cx - 66 + i * 64, 170);
-      const cap = centered(word, 11, { color: 0xa9b9cb });
-      cap.position.set(cx - 66 + i * 64, 194);
-      node.addChild(value, cap);
-      tiles.push(value);
-    });
-    clickable(node, cx, by, [cx - 108, 104, 216, 160], '全厂看板 · 实时局面', kit.hooks);
-    kit.tap(node, 'board');
-    kit.view.addChild(node);
-    kit.set.setBoard = (running, pending, shipped) => {
-      [running, pending, shipped].forEach((n, i) => {
-        const next = String(n);
-        if (tiles[i].text !== next) tiles[i].text = next;
-      });
-    };
-  }
-
   /* ── 监控室（工头猫头鹰在玻璃房里）── */
   {
     const { cx, by } = TOWER;
@@ -202,63 +169,6 @@ export function buildYard(kit: Kit): void {
     };
     kit.set.slamStamp = () => {
       slam = 0.9;
-    };
-  }
-
-  /* ── 配电箱（电表）：指针随 token 用量摆，涡轮转 ── */
-  {
-    const { cx, by } = POWER;
-    const node = new Container();
-    const g = new Graphics();
-    softShadow(g, cx + 5, by + 2, 108, 10, 0.2);
-    const geo = block(g, cx, by, 188, 92, 44, 0x5d6a7a, undefined, 12);
-    g.circle(cx - 50, geo.yFront + 50, 31).fill(0xfffdf5).stroke({ width: 3, color: INK });
-    for (let i = 0; i <= 6; i++) {
-      const a = Math.PI * (0.8 + (i / 6) * 1.4);
-      g.moveTo(cx - 50 + Math.cos(a) * 22, geo.yFront + 50 + Math.sin(a) * 22).lineTo(cx - 50 + Math.cos(a) * 27, geo.yFront + 50 + Math.sin(a) * 27).stroke({ width: 2, color: INK });
-    }
-    g.poly([cx + 18, geo.yFront + 26, cx, geo.yFront + 52, cx + 12, geo.yFront + 52, cx + 4, geo.yFront + 78, cx + 26, geo.yFront + 44, cx + 14, geo.yFront + 44, cx + 22, geo.yFront + 26]).fill(0xffd166).stroke({ width: 2.5, color: INK, join: 'round' });
-    g.roundRect(cx + 46, geo.yFront + 30, 30, 14, 7).fill(0x2f3b4a).stroke({ width: 2, color: INK });
-    g.circle(cx + 68, geo.yFront + 37, 4.5).fill(0x7ee2a8);
-    g.roundRect(cx + 46, geo.yFront + 54, 30, 14, 7).fill(0x2f3b4a).stroke({ width: 2, color: INK });
-    g.circle(cx + 54, geo.yFront + 61, 4.5).fill(0x7ee2a8);
-    // 烟囱
-    g.roundRect(cx - 76, geo.yTop - 28, 22, 46, 4).fill(0x7c8794).stroke({ width: 2.5, color: INK });
-    g.roundRect(cx - 80, geo.yTop - 34, 30, 10, 4).fill(0x59636f).stroke({ width: 2.5, color: INK });
-    g.circle(cx + 52, geo.yTop + 22, 23).fill(0x2f3b4a).stroke({ width: 3, color: INK });
-    g.cacheAsTexture(true);
-    const needle = new Graphics();
-    needle.moveTo(0, 2).lineTo(0, -22).stroke({ width: 3, color: 0xe05d75, cap: 'round' });
-    needle.circle(0, 0, 4).fill(INK);
-    needle.position.set(cx - 50, geo.yFront + 50);
-    const turbine = new Container();
-    for (let i = 0; i < 3; i++) {
-      const blade = new Graphics();
-      blade.roundRect(-4, -20, 8, 19, 4).fill({ color: 0xffffff, alpha: 0.85 });
-      blade.rotation = (i / 3) * Math.PI * 2;
-      turbine.addChild(blade);
-    }
-    const hubCap = new Graphics();
-    hubCap.circle(0, 0, 5).fill(0xffd166).stroke({ width: 2, color: INK });
-    turbine.addChild(hubCap);
-    turbine.position.set(cx + 52, geo.yTop + 22);
-    node.addChild(g, needle, turbine, plate('配电箱 · 电表', cx - 10, geo.yTop - 8, { size: 12 }));
-    clickable(node, cx, by, [cx - 98, geo.yTop - 40, 196, 180], '配电箱 · 配置与检修', kit.hooks);
-    kit.tap(node, 'config');
-    kit.view.addChild(node);
-    let rate = 0;
-    let smoke = 0;
-    kit.ticks.push((dt, t) => {
-      needle.rotation = 2.2 - rate * 3.6 + Math.sin(t * 9) * 0.04 * (0.3 + rate);
-      turbine.rotation += (0.8 + rate * 9) * dt;
-      smoke -= dt;
-      if (smoke <= 0) {
-        smoke = 0.55 - rate * 0.3;
-        kit.hooks.puff(cx - 65, geo.yTop - 38);
-      }
-    });
-    kit.set.setTokens = (next) => {
-      rate = clamp(next, 0, 1);
     };
   }
 

@@ -12,11 +12,10 @@ import { DeliverableMaterial } from '../components/DeliverableMaterial';
 import { ReviewWorkbench } from '../components/ReviewWorkbench';
 import { ButlerActionIcon, ButlerVerdictIcon } from '../components/butlerIcons';
 import { Icon } from '../icons';
-import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerTraceEntry, type InboxDeliverableRef } from '../api';
+import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerTraceEntry } from '../api';
 import type { Usage } from './model';
-import { annotateDeliverable, archiveRequirement, reviewDeliverable } from '../requirements/api';
-import { RequirementSessions } from '../requirements/components/RequirementsPanel';
-import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type DeliverableKind, type Requirement } from '@plannotator/core/requirements-types';
+import { annotateDeliverable, reviewDeliverable } from '../requirements/api';
+import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type DeliverableKind } from '@plannotator/core/requirements-types';
 
 /** 今天的短时间：今天给钟点，往年月日都给。 */
 export function timeWord(iso: string): string {
@@ -314,31 +313,6 @@ export function IntakePanel({ onSend, recent }: { onSend: (text: string) => void
   );
 }
 
-/* ═══ 工位（会话列表 + 直播入口）═══ */
-
-export function StationPanel({
-  station, threads, threadLabel, onOpenThread,
-}: {
-  station: string;
-  threads: string[];
-  threadLabel: (threadId: string) => string;
-  onOpenThread: (threadId: string) => void;
-}) {
-  return (
-    <>
-      <span className="fct-fntag">承载：会话列表（RequirementSessions）+ 会话直播（EmbeddedThread）</span>
-      <p className="fct-fnnote">{station}名下的执行会话——点「看直播」在本厂内打开工位监控（工坊同款终端流）。</p>
-      {threads.length === 0 && <p className="fct-fnnote">这个工位现在没有在册工人。</p>}
-      {threads.map((threadId) => (
-        <div key={threadId} className="fct-mrow">
-          <span className="grow">{threadLabel(threadId)}</span>
-          <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => onOpenThread(threadId)} onKeyDown={(e) => { if (e.key === 'Enter') onOpenThread(threadId); }}>看直播</i>
-        </div>
-      ))}
-    </>
-  );
-}
-
 /* ═══ 质检台 · 游戏化签字台（owner 2026-12-10「签字台弹框要有游戏 UI 感」）:
    左轨待签队列（类型徽+标题+时间）,右侧聚焦「质检单」贴纸卡——材料预览/完整需求卡/
    补充话术/此后一律/盖章批准与退回;审阅工作台（ReviewWorkbench 原件）从卡上开。
@@ -545,23 +519,11 @@ export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewP
   );
 }
 
-/* ═══ 工单档案（台账 + 会话 + 交付物 + 入仓）═══ */
+/* ═══ 工单档案（纯台账,owner 2026-12-11「交付物/代码评审/归档都撤出档案」）═══ */
 
-export function DossierPanel({
-  req, requirement, rowsByThread, pnHost, hideArchivedSessions, onOpenThread, onArchive, onToast,
-}: {
-  req: string;
-  requirement: Requirement | null;
-  rowsByThread: Map<string, unknown>;
-  pnHost: HTMLElement | null;
-  hideArchivedSessions: boolean;
-  onOpenThread: (threadId: string) => void;
-  onArchive: (req: string) => void;
-  onToast: (lead: string) => void;
-}) {
-  const [detail, setDetail] = useState<{ markdown: string; deliverables: InboxDeliverableRef[] } | null>(null);
+export function DossierPanel({ req }: { req: string }) {
+  const [detail, setDetail] = useState<{ markdown: string } | null>(null);
   const [tab, setTab] = useState('__all');
-  const [archiving, setArchiving] = useState(false);
   useEffect(() => {
     let alive = true;
     setDetail(null);
@@ -569,7 +531,7 @@ export function DossierPanel({
     void inboxApi
       .butlerLedgerOf(req)
       .then((answer) => {
-        if (alive && answer) setDetail({ markdown: answer.markdown, deliverables: answer.deliverables ?? [] });
+        if (alive && answer) setDetail({ markdown: answer.markdown });
       })
       .catch(() => {});
     return () => {
@@ -577,19 +539,10 @@ export function DossierPanel({
     };
   }, [req]);
   const sections = useMemo(() => (detail ? splitSections(detail.markdown) : []), [detail]);
-  const reviewDlv = (entry: InboxDeliverableRef) => {
-    void annotateDeliverable(req, entry.id).then((outcome) => {
-      if (!outcome.ok) {
-        onToast(`审阅没能打开：${outcome.error ?? '未知原因'}`);
-        return;
-      }
-      if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
-    }).catch((cause: unknown) => onToast(cause instanceof Error ? cause.message : String(cause)));
-  };
   return (
     <>
-      <span className="fct-fntag">承载：台账（ButlerLedger 分节/进展倒序）+ 会话 + 交付物 + 归档</span>
-      <p className="fct-fnnote">这张工单的完整生产履历：进展<b>最新在最前</b>；交付物、会话、入仓操作都挂在档内。</p>
+      <span className="fct-fntag">承载：台账（ButlerLedger 分节/进展倒序）——只看履历</span>
+      <p className="fct-fnnote">这张工单的完整生产履历：进展<b>最新在最前</b>。</p>
       <div className="fct-tabs">
         <span className={`fct-mtab${tab === '__all' ? ' on' : ''}`} onClick={() => setTab('__all')}>全部</span>
         {sections.map((section) => (
@@ -620,64 +573,6 @@ export function DossierPanel({
           )}
         </div>
       ))}
-      <div className="fct-msec">交付物</div>
-      {(detail?.deliverables ?? []).length === 0 && <p className="fct-fnnote">还没有交付物——执行会话交付后会出现在这里。</p>}
-      {(detail?.deliverables ?? []).map((entry) => (
-        <div key={entry.id} className="fct-mrow">
-          <span className="grow">📦 {entry.title?.trim() || entry.ref.split(/[\\/]/).pop()} <small>· {DELIVERABLE_KIND_LABELS[entry.kind]}</small></span>
-          <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => reviewDlv(entry)} onKeyDown={(e) => { if (e.key === 'Enter') reviewDlv(entry); }}>审阅</i>
-          <i
-            className="fct-mbtn"
-            role="button"
-            tabIndex={0}
-            onClick={() => { void inboxApi.butlerOpen(entry.ref, false, req); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') void inboxApi.butlerOpen(entry.ref, false, req); }}
-          >
-            打开
-          </i>
-        </div>
-      ))}
-      <div className="fct-msec">会话（工坊同款原件:状态/未读/归档过滤/去审阅）</div>
-      {requirement ? (
-        <RequirementSessions
-          requirement={requirement}
-          rowsByThread={rowsByThread}
-          hideArchivedSessions={hideArchivedSessions}
-          selectedThreadId={null}
-          onSession={(threadId) => onOpenThread(threadId)}
-          onReview={(reqId, dlvId) => {
-            onToast('正在打开评审页…');
-            void reviewDeliverable(reqId, dlvId).then((outcome) => {
-              if (!outcome.ok) onToast(`审阅没能打开：${outcome.error ?? '未知原因'}`);
-              else if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
-            });
-          }}
-          onToast={onToast as never}
-          portal={pnHost}
-        />
-      ) : (
-        <p className="fct-fnnote">需求读取中…</p>
-      )}
-      <div className="fct-mrow">
-        <span className="grow">这单做完了？入仓释放全部会话，名下待批单随之作废（可随时恢复）。</span>
-        <i
-          className="fct-mbtn a"
-          role="button"
-          tabIndex={0}
-          style={{ opacity: archiving ? 0.5 : 1 }}
-          onClick={() => {
-            if (archiving) return;
-            setArchiving(true);
-            void archiveRequirement(req).finally(() => {
-              setArchiving(false);
-              onArchive(req);
-            });
-          }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !archiving) { setArchiving(true); void archiveRequirement(req).finally(() => { setArchiving(false); onArchive(req); }); } }}
-        >
-          入仓（归档）
-        </i>
-      </div>
     </>
   );
 }

@@ -67,7 +67,8 @@ export function createOwl(): Owl {
   badgeBg.circle(0, 0, 11).fill(0xe05d75).stroke({ width: 2.5, color: INK });
   const mark = centered('!', 14, { color: 0xffffff, weight: '800' });
   badge.addChild(badgeBg, mark);
-  badge.position.set(home.x - 70, 66);
+  // 未读徽标（红圈!）挂在屋顶正上方,不被屋顶/玻璃遮住（owner 2026-12-11「左侧闪的圆圈被遮住」）。
+  badge.position.set(home.x, 30);
   badge.visible = false;
 
   view.addChild(bird, speech.view, typing.view, badge);

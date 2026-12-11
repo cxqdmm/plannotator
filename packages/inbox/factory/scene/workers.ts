@@ -19,12 +19,16 @@ interface Worker {
   req: string;
   slot: number;
   working: boolean;
+  /** 手上拿什么：设计=画笔,实现=锤子,完工=空手。 */
+  kind: 'design' | 'build' | 'done';
   view: Container;
   body: Container;
   legL: Graphics;
   legR: Graphics;
   armL: Graphics;
   armR: Container;
+  hammer: Graphics;
+  pencil: Graphics;
   eyes: Graphics;
   zzz: Text;
   name: Bubble;
@@ -84,7 +88,12 @@ export function createWorkers(hooks: WorkerHooks): Workers {
     const hammer = new Graphics();
     hammer.roundRect(-1.5, 9, 3, 17, 1).fill(0x8a6a4a);
     hammer.roundRect(-7, 23, 14, 8, 2).fill(0x7c8794).stroke({ width: 2, color: INK });
-    armR.addChild(armRG, hammer);
+    // 铅笔（设计阶段的工具,owner 2026-12-11「工人按阶段换工具」）:黄杆、粉橡皮、削尖笔头。
+    const pencil = new Graphics();
+    pencil.roundRect(-2.5, 6, 5, 5, 1.5).fill(0xff9fb2).stroke({ width: 1.5, color: INK });
+    pencil.roundRect(-2.5, 11, 5, 17, 1).fill(0xffd166).stroke({ width: 1.5, color: INK });
+    pencil.poly([-2.5, 28, 2.5, 28, 0, 35]).fill(0xfff3d6).stroke({ width: 1.5, color: INK, join: 'round' });
+    armR.addChild(armRG, hammer, pencil);
     armR.position.set(11, -24);
 
     const head = new Graphics();
@@ -120,12 +129,15 @@ export function createWorkers(hooks: WorkerHooks): Workers {
       req: data.req,
       slot: 0,
       working: data.working,
+      kind: data.kind,
       view: node,
       body,
       legL,
       legR,
       armL,
       armR,
+      hammer,
+      pencil,
       eyes,
       zzz,
       name,
@@ -174,6 +186,10 @@ export function createWorkers(hooks: WorkerHooks): Workers {
       worker.req = data.req;
       worker.slot = slot;
       worker.working = data.working;
+      worker.kind = data.kind;
+      // 干活才亮工具：设计拿画笔、实现抡锤、完工空手。
+      worker.pencil.visible = data.working && data.kind === 'design';
+      worker.hammer.visible = data.working && data.kind === 'build';
       worker.tx = tx;
       worker.name.setText(data.label);
     }
@@ -215,9 +231,10 @@ export function createWorkers(hooks: WorkerHooks): Workers {
         armL = -Math.PI + 0.35;
         worker.dir = 1;
       } else if (worker.working && !moving) {
-        wantArm = Math.PI + Math.sin(t * 10 + worker.seed) * 0.55;
+        const swing = worker.kind === 'design' ? 0.22 : 0.55;
+        wantArm = Math.PI + Math.sin(t * (worker.kind === 'design' ? 7 : 10) + worker.seed) * swing;
         armL = Math.sin(t * 10 + worker.seed) * 0.2;
-        lift += Math.abs(Math.sin(t * 10 + worker.seed)) * 1.2;
+        lift += Math.abs(Math.sin(t * 10 + worker.seed)) * (worker.kind === 'design' ? 0.6 : 1.2);
         worker.dir = 1;
       }
       worker.armAngle += (wantArm - worker.armAngle) * (1 - Math.exp(-18 * dt));

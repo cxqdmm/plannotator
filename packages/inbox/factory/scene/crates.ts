@@ -14,6 +14,8 @@ export interface CrateHooks {
   select: (req: string) => void;
   /** 点桌角的交付物小箱子：开这张单的交付物。 */
   openDlv: (req: string) => void;
+  /** 点箱子上的「待签」气泡：开签字台（owner 2026-12-11「出现待签后,点待签打开签字台」）。 */
+  openSign: (req: string) => void;
   /** 这次点击是否被镜头拖拽吃掉。 */
   swallowed: () => boolean;
   /** 箱子落稳（尘土）。 */
@@ -79,8 +81,8 @@ const CHUTE = { x: INTAKE.cx, y: INTAKE.by - 66 };
 const AMBER = 0xffb020;
 const STORE_CAP = 6;
 /** 命中区：普通箱；带交付物的箱加宽到桌角箱堆（Pixi 的 hitArea 不含点会剪掉整棵子树，箱堆必须包进来）。 */
-const CRATE_HIT = new Rectangle(-27, -52, 54, 56);
-const CRATE_HIT_WIDE = new Rectangle(-27, -52, 116, 62);
+const CRATE_HIT = new Rectangle(-27, -80, 54, 84);
+const CRATE_HIT_WIDE = new Rectangle(-27, -80, 116, 90);
 
 /** 仓库里的摞位（广场之外唯一的别处）。 */
 function storeAt(index: number): { x: number; y: number; scale: number } {
@@ -116,6 +118,25 @@ export function createCrates(hooks: CrateHooks): Crates {
     badge.position.set(22, -45);
 
     const sign = bubble('待签', 10, { bg: AMBER }).view;
+    // 待签气泡自己可点:开签字台（static + stopPropagation,同箱堆小箱的作法;
+    // 不然点击会落到箱子本体上只做选中）。
+    sign.eventMode = 'static';
+    sign.cursor = 'pointer';
+    // 气泡带自己的命中区（含尾巴;不设的话 Container 无默认 hitArea,上半悬在箱子 hitArea 外收不到点）。
+    sign.hitArea = new Rectangle(-24, -30, 48, 38);
+    // hover 分家（owner 2026-12-11「hover待签就是待签,和商品分开」）:
+    // 进出都拦住冒泡——箱子不吃这套 hover(不放大不出名签),气泡自己放大回应。
+    sign.on('pointerover', (e) => {
+      e.stopPropagation();
+      sign.scale.set(1.15);
+    });
+    sign.on('pointerout', () => {
+      sign.scale.set(1);
+    });
+    sign.on('pointertap', (e) => {
+      e.stopPropagation();
+      if (!hooks.swallowed()) hooks.openSign(crate.req);
+    });
     const name = bubble(data.title, 11);
     name.view.position.set(0, -64);
     name.view.visible = false;

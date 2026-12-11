@@ -21,8 +21,6 @@ export function createBuildings(hooks: BuildingHooks): Buildings {
       for (const fn of kit.ticks) fn(dt, t);
     },
     setPending: (count) => set.setPending(count),
-    setBoard: (running, pending, shipped) => set.setBoard(running, pending, shipped),
-    setTokens: (rate) => set.setTokens(rate),
     setWatchdog: (hits) => set.setWatchdog(hits),
     setStoreCount: (count) => set.setStoreCount(count),
     pulseSpeaker: () => set.pulseSpeaker(),

@@ -75,6 +75,8 @@ export interface WorkerView {
   req: string;
   label: string;
   working: boolean;
+  /** 手上拿什么（owner 2026-12-11「工人按阶段换工具」）:设计拿画笔、实现抡锤、完工收工。 */
+  kind: 'design' | 'build' | 'done';
 }
 
 export interface TelegramView {
@@ -194,6 +196,7 @@ export function buildView(input: FactoryInput): FactoryView | null {
         req: row.req,
         label: shortName(input.rowsByThread.get(threadId)?.subject?.trim() || `会话 …${threadId.slice(-6)}`, 14),
         working: threadRow?.busy === true,
+        kind: done ? 'done' : station === 'design' ? 'design' : 'build',
       });
     }
   }

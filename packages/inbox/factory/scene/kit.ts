@@ -5,7 +5,7 @@
 import { Container, Rectangle } from 'pixi.js';
 
 /** 场景里能点开的去处（与 FactoryApp 的面板键同名）。 */
-export type OpenKey = 'intake' | 'station-design' | 'station-build' | 'review' | 'ship' | 'board' | 'foreman' | 'trace' | 'config' | 'watchdog' | 'dlv';
+export type OpenKey = 'intake' | 'review' | 'ship' | 'board' | 'foreman' | 'trace' | 'config' | 'watchdog' | 'dlv';
 
 export interface BuildingHooks {
   open: (key: OpenKey) => void;
@@ -18,8 +18,6 @@ export interface BuildingHooks {
 /** 各栋厂房对外的动作（总装时转给 Buildings）。 */
 export interface Setters {
   setPending: (count: number) => void;
-  setBoard: (running: number, pending: number, shipped: number) => void;
-  setTokens: (rate: number) => void;
   setWatchdog: (hits: number) => void;
   setStoreCount: (count: number) => void;
   pulseSpeaker: () => void;
@@ -68,8 +66,6 @@ export function createKit(hooks: BuildingHooks): Kit {
     // 各栋厂房在创建时把自己的动作登记上来（没登记的保持空动作）。
     set: {
       setPending: noop,
-      setBoard: noop,
-      setTokens: noop,
       setWatchdog: noop,
       setStoreCount: noop,
       pulseSpeaker: noop,

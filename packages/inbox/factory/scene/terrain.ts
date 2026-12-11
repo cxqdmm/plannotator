@@ -1,5 +1,5 @@
 /**
- * 数字化工厂 · 地面：草地、厂区地坪、工人走道、池塘、树，以及飘过的云影。
+ * 数字化工厂 · 地面：草地、厂区地坪、池塘、树，以及飘过的云影。
  * 出货带与卡车装车位随「完工留桌」退役（owner 2026-12-11）：地面只剩广场布景。
  * 地面是静态的（画一次缓存成贴图），只有云影在动。
  */
@@ -36,13 +36,6 @@ export function drawTerrain(): Graphics {
   g.roundRect(48, 94, 1504, 656, 34).fill(0xf2e8d0);
   for (let x = 112; x < 1520; x += 64) g.moveTo(x, 108).lineTo(x, 736).stroke({ width: 2, color: 0xe7dbbf, alpha: 0.85 });
   for (let y = 158; y < 730; y += 64) g.moveTo(62, y).lineTo(1538, y).stroke({ width: 2, color: 0xe7dbbf, alpha: 0.85 });
-
-  // 工人走道：一条浅色带 + 黄色安全虚线（广场前排桌前）。
-  g.roundRect(72, 506, 1200, 82, 22).fill({ color: 0xe8dbbb, alpha: 0.95 });
-  for (let x = 92; x < 1250; x += 46) {
-    g.roundRect(x, 500, 24, 5, 2.5).fill(0xf2c14e);
-    g.roundRect(x, 590, 24, 5, 2.5).fill(0xf2c14e);
-  }
 
   // 池塘（广场左下，给第三排坑让开位置）。
   softShadow(g, 628, 851, 108, 36, 0.12);

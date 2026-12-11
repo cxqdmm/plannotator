@@ -2,12 +2,13 @@
  * 数字化工厂 · 场地坐标（世界单位 1600×900，镜头按窗口等比缩放）。
  * 画图、摆位、命中都从这里取数，改布局只动这一个文件。
  *
- *   y≈100–262  厂房一排：全厂看板 · 监控室(工头) · 电报喇叭 · 签字台(质检站) · 配电箱
- *   y≈440–800  需求桌广场（owner 2026-12-11「工作广场就是需求桌摆放广场，坑位制」）:
- *              标准阵型 2×4=8 个坑常驻可见（地贴），有需求进场桌上坑；
- *              第 9 张起加第三排（3×4=12 封顶）。坑位固定，桌子按读书序落坑、
- *              有单离场后面补洞——位置不承载含义，阶段看桌上立牌。
- *   左上 投放口（入口，新单掉下来）· 右下 仓库（归档飞进来）· 左下 看门狗
+ *   y≈60–262  基础设施区（owner 2026-12-11「分两区:基础设施在上,工作区在下」）:
+ *              从左到右 监控室(含电报喇叭) · 投放口 · 看门狗(中间) · 签字台 · 仓库。
+ *              全厂看板与配电箱从场景退役——它们在页面顶部各是一个圆角模块/图标。
+ *   y≈400–800  工作区：需求桌广场（坑位制，标准 2×4=8 坑常驻，第 9 张起第三排）。
+ *              一张桌子 = 一张在線工单，桌子按读书序落坑、离场补洞；
+ *              位置不承载含义，阶段看桌上立牌。
+ *   右下 出货口+卡车（完成单跳上去）· 出货带
  */
 import type { StationId } from '../model';
 
@@ -17,30 +18,32 @@ export const WORLD_H = 900;
 /** 厂房一排的基线（正面底边）。 */
 export const ROW_Y = 262;
 
-/** 投放口（桌阵左上的「入口闸机」）：新工单从这里掉下来落到自己桌上。 */
-export const INTAKE = { cx: 185, by: 452 } as const;
+/* ── 基础设施区一排（y = ROW_Y 基线，从左到右）── */
+/** 监控室（工头猫头鹰在玻璃房里，点它开厂长热线）。 */
+export const TOWER = { cx: 185, by: ROW_Y } as const;
+/** 电报喇叭（紧挨监控室右侧）。 */
+export const SPEAKER = { cx: 372, by: ROW_Y } as const;
+/** 投放口（新工单从这里掉下来落到自己桌上）。 */
+export const INTAKE = { cx: 580, by: ROW_Y } as const;
+/** 看门狗（基础设施区正中间）。 */
+export const DOGHOUSE = { cx: 772, by: ROW_Y } as const;
+/** 签字台（质检站）。 */
+export const BOOTH = { cx: 1010, by: ROW_Y } as const;
+/** 仓库（归档的箱子飞进来）。 */
+export const STORE = { cx: 1290, by: ROW_Y } as const;
 
-/** 需求桌广场：坑位网格（坑固定，桌落坑）。 */
-export const DESKS = { x0: 356, x1: 1236, row0: 486, rowGap: 150, cols: 4, pitRows: 2 } as const;
-/** 桌面宽（一张桌子占一格）。 */
-export const DESK_W = 196;
-/** 桌子：正面高 / 顶面进深（桌面在 by - 70）。 */
-export const DESK_FRONT_H = 46;
+/** 工作区：需求桌广场坑位网格（坑固定，桌落坑）。
+ *  左右边距相等：首桌左缘 172 = 末桌右缘到 1600 的 172（owner 2026-12-11「桌子到边左右一样」）。 */
+export const DESKS = { x0: 120, x1: 1480, row0: 470, rowGap: 152, cols: 4, pitRows: 2 } as const;
+/** 桌面宽：格子 340，桌间缝 104 保持一致；长方形（236×64）。 */
+export const DESK_W = 236;
+/** 桌子：正面高 / 顶面进深（桌面在 by - 64）。 */
+export const DESK_FRONT_H = 40;
 export const DESK_DEPTH = 24;
 /** 桌上工单箱的落点（桌面再往上抬一点点）。 */
 export const DESK_CRATE_LIFT = 70;
 /** 桌阵容量：标准 2×4=8 坑常驻，第 9 张起加第三排，3×4=12 封顶。 */
 export const MAX_DESKS = 12;
-
-/** 仓库（桌阵右下，归档的箱子飞进来）。 */
-export const STORE = { cx: 1440, by: 726 } as const;
-
-export const BOARD = { cx: 205, by: ROW_Y } as const;
-export const TOWER = { cx: 520, by: ROW_Y } as const;
-export const SPEAKER = { cx: 745, by: ROW_Y } as const;
-export const BOOTH = { cx: 985, by: ROW_Y } as const;
-export const POWER = { cx: 1290, by: ROW_Y } as const;
-export const DOGHOUSE = { cx: 128, by: 650 } as const;
 
 /** 工单箱：宽 / 正面高 / 顶面进深。 */
 export const CRATE_W = 50;

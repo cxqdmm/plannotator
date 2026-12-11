@@ -35,6 +35,8 @@ export interface FactoryHudProps {
   banners: Banner[];
   onOpen: (key: PanelKey, req?: string) => void;
   onSelect: (req: string | null) => void;
+  /** 选中工单的代码评审（工坊手动代码评审同一条路由）。 */
+  onCodeReview: (req: string) => void;
   onOpenActions: () => void;
   onToggleMute: () => void;
   onResetCamera: () => void;
@@ -48,8 +50,11 @@ export const hexOf = (color: number): string => `#${color.toString(16).padStart(
 /** 广场上的桌子（仓库里的不算）。 */
 const onLine = (crate: CrateView): boolean => crate.station !== 'store';
 
-export function FactoryHud({ view, progress, selected, action, clock, muted, banners, onOpen, onSelect, onOpenActions, onToggleMute, onResetCamera }: FactoryHudProps) {
+export function FactoryHud({ view, progress, selected, action, clock, muted, banners, onOpen, onSelect, onCodeReview, onOpenActions, onToggleMute, onResetCamera }: FactoryHudProps) {
   const active = view ? view.crates.filter(onLine) : [];
+  // 全厂看板模块的数（owner 2026-12-11「看板放顶部,一个圆角模块」）:
+  // 在跑 = 有工人在出活;待签 = 等厂长批示;出货 = 已完成（出货口+仓库）。
+  const archived = view ? view.crates.filter((crate) => crate.station === 'store').length : 0;
   const pct = progress.need > 0 ? Math.min(100, Math.round((progress.into / progress.need) * 100)) : 100;
   const actionCount = (action?.queue.length ?? 0) + (action?.groups.length ?? 0);
   const status = !view ? '读数据…' : view.activeCount === 0 ? '线上没有工单' : view.running > 0 ? `运转中 ${view.load}%` : '待命中';
@@ -65,6 +70,12 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
           <span className="bar"><i style={{ width: `${pct}%` }} /></span>
           <span className="xp">{progress.into}/{progress.need}</span>
         </button>
+        <button type="button" className="fct-skin fct-boardchip" onClick={() => onOpen('board')} title="全厂看板 · 实时局面">
+          <b>全厂看板</b>
+          <span className="b-run">在跑 <em>{view ? view.running : '—'}</em></span>
+          <span className="b-wait">待签 <em>{view ? view.pending : '—'}</em></span>
+          <span className="b-ship">归档 <em>{view ? archived : '—'}</em></span>
+        </button>
         <div className="fct-skin fct-status">
           <i className={view && view.running > 0 ? 'on' : ''} />
           <span>{status}</span>
@@ -74,7 +85,6 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
           <button type="button" className="fct-round" onClick={() => onOpen('orders')} title="线上工单" aria-label="线上工单">📋{active.length > 0 && <em>{active.length}</em>}</button>
           <button type="button" className="fct-round" onClick={() => onOpen('dlv')} title="交付物" aria-label="交付物">📦</button>
           <button type="button" className="fct-round" onClick={() => onOpen('progress')} title="成就" aria-label="成就">🏆<em>{progress.unlocked}/{progress.achievements.length}</em></button>
-          <button type="button" className="fct-round" onClick={() => onOpen('board')} title="全厂看板" aria-label="全厂看板">📊</button>
           <button type="button" className="fct-round" onClick={() => onOpen('config')} title="配电箱" aria-label="配电箱">⚙</button>
           <button type="button" className="fct-round" onClick={onToggleMute} title={muted ? '打开声音' : '静音'} aria-label={muted ? '打开声音' : '静音'}>{muted ? '🔇' : '🔊'}</button>
           <button type="button" className="fct-round" onClick={onResetCamera} title="镜头复位" aria-label="镜头复位">🎯</button>
@@ -118,8 +128,8 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
           </div>
           <div className="btns">
             <button type="button" onClick={() => onOpen('dossier', selected.req)}>📄 档案</button>
-            {selected.station !== 'intake' && <button type="button" onClick={() => onOpen(selected.station === 'design' ? 'station-design' : 'station-build')}>▶ 会话</button>}
             {selected.dlvs.length > 0 && <button type="button" onClick={() => onOpen('dlv', selected.req)}>📦 交付物 {selected.dlvs.length}</button>}
+            {selected.station !== 'intake' && <button type="button" className="fct-critique" onClick={() => onCodeReview(selected.req)} title="打开这单的代码评审页（和工坊手动代码评审同一条路）">🔍 代码评审</button>}
             <button type="button" className={actionCount > 0 ? 'warn' : ''} disabled={actionCount === 0} onClick={onOpenActions}>⚑ 行动区{actionCount > 0 ? ` ${actionCount}` : ''}</button>
           </div>
         </div>

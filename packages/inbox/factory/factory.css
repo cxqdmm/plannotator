@@ -733,3 +733,20 @@ body.fct-bench-open .ib-workbench-rail { border-right: 2px dashed var(--fct-line
   scrollbar-width: thin;
 }
 .fct-tool[data-done='true'] .s { color: #2fd576; font-weight: 700; }
+
+/* ── 顶部全厂看板模块（owner 2026-12-11「看板不要占页面大块,放顶部圆角模块」）──
+   在跑 / 待签 / 出货 三个实时数，点开完整看板面板。 */
+.fct-boardchip {
+  display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: 999px;
+  cursor: pointer; white-space: nowrap; font-size: 12px; font-weight: 700; color: var(--fct-ink);
+}
+.fct-boardchip > b { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
+.fct-boardchip span { display: inline-flex; align-items: baseline; gap: 3px; color: var(--fct-dim); font-weight: 700; }
+.fct-boardchip em { font-style: normal; font-size: 14px; font-weight: 800; color: var(--fct-ink); font-variant-numeric: tabular-nums; }
+.fct-boardchip .b-run em { color: #1f8a4c; }
+.fct-boardchip .b-wait em { color: #b87400; }
+.fct-boardchip .b-ship em { color: #2e6fbf; }
+.fct-boardchip:hover { transform: translateY(-1px); }
+@media (max-width: 1180px) {
+  .fct-boardchip > b { display: none; }
+}

@@ -105,12 +105,20 @@ export async function createFactoryWorld(
       say('click');
       handlers.open('dossier', req);
     },
+    archive: (req) => {
+      say('click');
+      handlers.open('archive', req);
+    },
     swallowed,
   });
   const crates = createCrates({
     select: (req) => {
       say('select');
       handlers.select(req);
+    },
+    openSign: (req) => {
+      say('click');
+      handlers.open('review', req);
     },
     openDlv: (req) => {
       say('click');
@@ -220,9 +228,7 @@ export async function createFactoryWorld(
       if (crate.station === 'store') store++;
     }
     buildings.setPending(view.pending);
-    buildings.setBoard(view.running, view.pending, store);
     buildings.setStoreCount(store);
-    buildings.setTokens(Math.log10(1 + view.tokens.lastOutput) / 5);
     buildings.setWatchdog(view.watchdog);
     owl.setState({ unread: view.foremanUnread, busy: view.foremanBusy });
   };

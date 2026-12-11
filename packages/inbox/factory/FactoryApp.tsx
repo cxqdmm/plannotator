@@ -18,13 +18,14 @@ import { useRequirements } from '../requirements/useRequirements';
 import { subscribeRequirementFrames } from '../requirements/frames';
 import { EmbeddedThread } from '../requirements/EmbeddedThread';
 import { noticeUnreadCount, type NoticeTurn } from '../components/ButlerNoticeRail';
+import { archiveRequirement, startCodeReview } from '../requirements/api';
 import { FactoryScene } from './FactoryScene';
 import { ActionModal, FactoryHud, OrdersPanel, ProgressPanel, type ActionBucket, type Banner } from './FactoryHud';
 import { buildView, diffViews, type FactoryView, type FxEvent } from './model';
 import { PANEL_META, type PanelKey } from './panels';
 import { computeProgress, type Progress } from './progress';
 import { useFactoryData } from './useFactoryData';
-import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, NoticesPanel, PowerPanel, ReviewPanel, ShipPanel, StationPanel, TracePanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
+import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, NoticesPanel, PowerPanel, ReviewPanel, ShipPanel, TracePanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
 import type { FactoryWorld } from './scene/world';
 import './factory.css';
 
@@ -68,14 +69,19 @@ function FactoryPage() {
     [list],
   );
   // 需求（帧实时）：阶段 / 会话归属 / 交付物。
-  // 工厂页自带的 QueryClient 里没有主窗那份会话列表：进页读一次，工人名牌才有会话名。
+  // 工厂页自带的 QueryClient 里没有主窗那份会话列表：进页读一次 + 随核心轮询重读
+  // （owner 2026-12-11「工人在干活却一直显示睡觉」——busy 来自列表行,只读一次的话
+  // 工人开干后场景永远拿旧值;挂进 5 秒轮询,睡/醒跟着真实会话走）。
   useEffect(() => {
     let alive = true;
-    void inboxApi.list().then((model) => {
+    const readList = () => void inboxApi.list().then((model) => {
       if (alive) putList(qc, model);
     }).catch(() => {});
+    readList();
+    const timer = setInterval(readList, 5000);
     return () => {
       alive = false;
+      clearInterval(timer);
     };
   }, [qc]);
   const { requirements, archived } = useRequirements(true, subscribeRequirementFrames);
@@ -272,8 +278,6 @@ function FactoryPage() {
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ lead: string; id: number } | null>(null);
   const toast = (lead: string) => setToastMsg({ lead, id: Date.now() });
-  // 工坊件的 portal 宿主（RequirementSessions 的弹层挂这里；pn-inbox 壳供样式作用域）
-  const [pnHost, setPnHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!toastMsg) return;
     const timer = setTimeout(() => setToastMsg(null), 4200);
@@ -293,6 +297,16 @@ function FactoryPage() {
   const openFromScene = useCallback((key: string, id?: string) => {
     if (key === 'thread') {
       if (id) setSessionThread(id);
+      return;
+    }
+    if (key === 'archive') {
+      // 桌旁的「入仓」按钮（owner 2026-12-11:已完成的单,桌旁直达）。
+      if (id) {
+        void archiveRequirement(id).finally(() => {
+          reloadCore();
+          toast('已入仓（归档）');
+        });
+      }
       return;
     }
     openPanel(key as PanelKey, id);
@@ -368,20 +382,6 @@ function FactoryPage() {
         .sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
     [requirements],
   );
-  // 会话归档过滤：与工坊菜单同一记忆键。
-  const [hideArchivedSessions] = useState(() => {
-    try {
-      return localStorage.getItem('plannotator-workshop-hide-archived-sessions') !== '0';
-    } catch {
-      return true;
-    }
-  });
-  const stationThreads = (side: 'design' | 'build'): string[] => {
-    const rows = side === 'design' ? active.filter((row) => row.stage === 'design' || row.stage === 'design-review') : active.filter((row) => row.stage !== 'design' && row.stage !== 'design-review');
-    return rows.flatMap((row) => requirements?.find((r) => r.id === row.req)?.threads ?? []);
-  };
-  const threadLabel = (threadId: string): string => rowsByThread.get(threadId)?.subject ?? `会话 …${threadId.slice(-6)}`;
-
   const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setClock(new Date()), 10000);
@@ -420,6 +420,13 @@ function FactoryPage() {
         banners={banners}
         onOpen={openPanel}
         onSelect={setSelectedReq}
+        onCodeReview={(req) => {
+          toast('正在起代码评审页…');
+          void startCodeReview(req).then((outcome) => {
+            if (!outcome.ok) { toast(`代码评审没能打开：${outcome.error}`); return; }
+            if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
+          });
+        }}
         onOpenActions={() => {
           if (selectedAction) setActionModal(selectedAction);
         }}
@@ -461,8 +468,6 @@ function FactoryPage() {
                   }}
                 />
               )}
-              {panel === 'station-design' && <StationPanel station="设计工位" threads={stationThreads('design')} threadLabel={threadLabel} onOpenThread={setSessionThread} />}
-              {panel === 'station-build' && <StationPanel station="实现工位" threads={stationThreads('build')} threadLabel={threadLabel} onOpenThread={setSessionThread} />}
               {panel === 'review' && (
                 <ReviewPanel
                   model={data.approvals}
@@ -473,19 +478,7 @@ function FactoryPage() {
                 />
               )}
               {panel === 'dossier' && panelReq && (
-                <DossierPanel
-                  req={panelReq}
-                  requirement={requirements?.find((r) => r.id === panelReq) ?? null}
-                  rowsByThread={rowsByThread}
-                  pnHost={pnHost}
-                  hideArchivedSessions={hideArchivedSessions}
-                  onOpenThread={setSessionThread}
-                  onArchive={() => {
-                    reloadCore();
-                    toast('已入仓（归档）');
-                  }}
-                  onToast={toast}
-                />
+                <DossierPanel req={panelReq} />
               )}
               {panel === 'dlv' && (
                 <>
@@ -587,8 +580,6 @@ function FactoryPage() {
       )}
 
       {toastMsg && <div className="fct-toast">{toastMsg.lead}</div>}
-      {/* 工坊件的弹层宿主（RequirementSessions 的下拉/菜单挂这里；pn-inbox 壳供样式作用域） */}
-      <div className="pn-inbox fct-pnhost" ref={setPnHost} />
     </div>
   );
 }
