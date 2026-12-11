@@ -1,11 +1,11 @@
 /**
  * 数字化工厂 · 厂房一排与带前：全厂看板、监控室（工头猫头鹰在里面）、电报喇叭、
- * 签字台（待批件摞在桌上）、配电箱（电表）、看门狗、仓库（归档）、出货带托盘。
+ * 签字台（待批件摞在桌上）、配电箱（电表）、看门狗、仓库（归档）。
  */
 import { Container, Graphics, type Text } from 'pixi.js';
 import { INK, block, bubble, centered, clamp, plate, shade, softShadow, type Bubble } from './art';
 import { clickable, type Kit } from './kit';
-import { BOARD, BOOTH, DOGHOUSE, PALLET, POWER, SPEAKER, STORE, TOWER } from './layout';
+import { BOARD, BOOTH, DOGHOUSE, POWER, SPEAKER, STORE, TOWER } from './layout';
 
 const AMBER = 0xffb020;
 
@@ -331,23 +331,6 @@ export function buildYard(kit: Kit): void {
       const next = count > 0 ? `仓库 · 归档 ${count}` : '仓库 · 归档';
       if (signText.text !== next) signText.text = next;
     };
-  }
-
-  /* ── 出货带尽头的托盘 ── */
-  {
-    const { cx, by } = PALLET;
-    const node = new Container();
-    const g = new Graphics();
-    softShadow(g, cx + 3, by + 2, 44, 7, 0.2);
-    g.roundRect(cx - 38, by - 16, 76, 16, 3).fill(0xc9a27a).stroke({ width: 2.5, color: INK });
-    for (const x of [cx - 24, cx, cx + 24]) g.roundRect(x - 3, by - 13, 6, 10, 1.5).fill(0x8a6a4a);
-    block(g, cx - 14, by - 16, 36, 22, 12, 0xd9b23a, undefined, 5);
-    block(g, cx + 18, by - 16, 30, 18, 11, 0x57b8c4, undefined, 5);
-    g.cacheAsTexture(true);
-    node.addChild(g, plate('出货带 · 交付物', cx - 20, by - 74, { size: 11 }));
-    clickable(node, cx, by, [cx - 66, by - 92, 132, 98], '出货带 · 全部交付物', kit.hooks);
-    kit.tap(node, 'dlv');
-    kit.view.addChild(node);
   }
 
 }

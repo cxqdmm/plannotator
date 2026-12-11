@@ -1,16 +1,19 @@
 /**
  * 数字化工厂 · 工单箱：每张需求一只箱子，摆在自己那张办公桌的桌面上。
  *
- * 新工单从投放口掉下来落到自己桌上；阶段变了桌子重排时跳去新桌位；出货的跳上
- * 出货平台；归档的飞进仓库。身上带阶段进度点、欠活角标、待签气泡。
+ * 新工单从投放口掉下来落到自己坑位的桌上；桌阵补洞时跳去新桌位；完工留在桌上
+ * 蹦一下庆祝；归档的飞进仓库。身上带阶段进度点、欠活角标、待签气泡，桌角还堆着
+ * 这张单的交付物小箱子（裁决上色，点箱子开这张单的交付物）。
  */
 import { Container, Graphics, Rectangle, type Text } from 'pixi.js';
 import { INK, block, bubble, centered, clamp, lerp, shade, type Bubble } from './art';
-import { CRATE_D, CRATE_H, CRATE_W, INTAKE, atDesk, deskCrateAt, deskSlot, dockSlot, storeSlot } from './layout';
+import { CRATE_D, CRATE_H, CRATE_W, INTAKE, atDesk, deskCrateAt, pitAt, storeSlot } from './layout';
 import type { CrateView, StationId } from '../model';
 
 export interface CrateHooks {
   select: (req: string) => void;
+  /** 点桌角的交付物小箱子：开这张单的交付物。 */
+  openDlv: (req: string) => void;
   /** 这次点击是否被镜头拖拽吃掉。 */
   swallowed: () => boolean;
   /** 箱子落稳（尘土）。 */
@@ -55,6 +58,9 @@ interface Crate {
   seed: number;
   step: number;
   flag: number;
+  /** 桌角交付物小箱堆（画过的 dlvs 指纹，变了才重画）。 */
+  stack: Container;
+  dlvsKey: string;
   /** 自己那张桌的桌前锚点（工人围桌站位用）。 */
   seat: { x: number; y: number };
 }
@@ -71,14 +77,13 @@ export interface Crates {
 
 const CHUTE = { x: INTAKE.cx, y: INTAKE.by - 66 };
 const AMBER = 0xffb020;
-const DOCK_CAP = 4;
 const STORE_CAP = 6;
+/** 命中区：普通箱；带交付物的箱加宽到桌角箱堆（Pixi 的 hitArea 不含点会剪掉整棵子树，箱堆必须包进来）。 */
+const CRATE_HIT = new Rectangle(-27, -52, 54, 56);
+const CRATE_HIT_WIDE = new Rectangle(-27, -52, 116, 62);
 
-function nonDeskSlot(station: StationId, index: number): { x: number; y: number; scale: number } {
-  if (station === 'dock') {
-    const slot = dockSlot(index);
-    return { x: slot.x, y: slot.y, scale: 1 };
-  }
+/** 仓库里的摞位（广场之外唯一的别处）。 */
+function storeAt(index: number): { x: number; y: number; scale: number } {
   const slot = storeSlot(index);
   return { x: slot.x, y: slot.y, scale: 0.8 };
 }
@@ -123,10 +128,15 @@ export function createCrates(hooks: CrateHooks): Crates {
     marker.poly([-9, -13, 9, -13, 0, 0]).fill(AMBER).stroke({ width: 2.5, color: INK, join: 'round' });
     marker.visible = false;
 
-    node.addChild(ring, body, badge, sign, name.view, marker);
+    const stack = new Container();
+    stack.position.set(46, -6);
+    // 箱堆自己可交互（子箱子各自带命中区）；否则点箱子会落到桌子的命中区上。
+    stack.eventMode = 'static';
+
+    node.addChild(ring, body, badge, sign, name.view, marker, stack);
     node.eventMode = 'static';
     node.cursor = 'pointer';
-    node.hitArea = new Rectangle(-27, -52, 54, 56);
+    node.hitArea = CRATE_HIT;
 
     const crate: Crate = {
       req: data.req,
@@ -163,6 +173,8 @@ export function createCrates(hooks: CrateHooks): Crates {
       seed: (data.req.charCodeAt(data.req.length - 1) % 17) * 0.37,
       step: -1,
       flag: -1,
+      stack,
+      dlvsKey: '',
       seat: { x: 0, y: 0 },
     };
     node.on('pointertap', () => {
@@ -196,6 +208,42 @@ export function createCrates(hooks: CrateHooks): Crates {
       if (crate.badgeText.text !== next) crate.badgeText.text = next;
     }
     crate.sign.visible = data.signing;
+    const key = data.dlvs.map((d) => `${d.id}:${d.verdict ?? ''}`).join('|');
+    if (crate.dlvsKey !== key) {
+      crate.dlvsKey = key;
+      crate.view.hitArea = data.dlvs.length > 0 ? CRATE_HIT_WIDE : CRATE_HIT;
+      for (const child of crate.stack.removeChildren()) child.destroy({ children: true });
+      // 桌角堆小箱子（owner 2026-12-11「交付物都应该关联到需求上,在需求桌上体现」）:
+      // 最多四只 + 数字角标;裁决上色——绿=已批准,橙=已退回,灰=还没审。点箱子开这张单的交付物。
+      const shown = data.dlvs.slice(0, 4);
+      shown.forEach((dlv, i) => {
+        const box = new Graphics();
+        const color = dlv.verdict === 'approved' ? 0x8fd18a : dlv.verdict === 'annotated' ? 0xf2b25c : 0xd9b88a;
+        box.roundRect(0, 0, 17, 13, 3).fill(color).stroke({ width: 2, color: INK });
+        if (dlv.verdict === 'approved') {
+          box.moveTo(4, 6.5).lineTo(7.5, 10).lineTo(13, 3.5).stroke({ width: 2, color: 0xffffff, cap: 'round', join: 'round' });
+        } else if (dlv.verdict === 'annotated') {
+          box.moveTo(12.5, 9.5).lineTo(12.5, 5.5).lineTo(5, 5.5).stroke({ width: 1.8, color: 0xffffff, cap: 'round', join: 'round' });
+          box.moveTo(7.5, 3).lineTo(5, 5.5).lineTo(7.5, 8).stroke({ width: 1.8, color: 0xffffff, cap: 'round', join: 'round' });
+        } else {
+          box.circle(8.5, 6.5, 2).fill(0xffffff);
+        }
+        box.position.set((i % 2) * 20, -Math.floor(i / 2) * 16);
+        box.eventMode = 'static';
+        box.cursor = 'pointer';
+        box.hitArea = new Rectangle(-3, -3, 23, 19);
+        box.on('pointertap', (e) => {
+          e.stopPropagation();
+          if (!hooks.swallowed()) hooks.openDlv(crate.req);
+        });
+        crate.stack.addChild(box);
+      });
+      if (data.dlvs.length > 4) {
+        const more = centered(`×${data.dlvs.length}`, 10, { color: 0xffffff, stroke: INK, strokeWidth: 2.5, weight: '800' });
+        more.position.set(38, -24);
+        crate.stack.addChild(more);
+      }
+    }
   };
 
   const startHop = (crate: Crate, x: number, y: number, scale: number, dur: number, height: number): void => {
@@ -213,8 +261,6 @@ export function createCrates(hooks: CrateHooks): Crates {
   };
 
   const setCrates = (list: CrateView[]): void => {
-    const onLineCount = list.filter((data) => atDesk(data.station)).length;
-    const dockUsed = { n: 0 };
     const storeUsed = { n: 0 };
     let deskIndex = -1;
     const seen = new Set<string>();
@@ -227,20 +273,17 @@ export function createCrates(hooks: CrateHooks): Crates {
       if (isDesk) {
         deskIndex += 1;
         index = deskIndex;
-      } else if (data.station === 'dock') {
-        index = dockUsed.n;
-        dockUsed.n += 1;
-        shown = index < DOCK_CAP;
       } else {
         index = storeUsed.n;
         storeUsed.n += 1;
         shown = index < STORE_CAP;
       }
-      const desk = deskSlot(Math.max(0, deskIndex), Math.max(1, onLineCount));
+      // 坑位固定：第 deskIndex 张桌落第 deskIndex 个坑（读书序，离场自动补洞）。
+      const desk = pitAt(Math.max(0, deskIndex));
       const onDesk = deskCrateAt(desk);
       const target = isDesk
         ? { x: onDesk.x, y: onDesk.y, scale: 1, seat: { x: desk.x, y: desk.by + 12 } }
-        : { ...nonDeskSlot(data.station, index), seat: { x: 0, y: 0 } };
+        : { ...storeAt(index), seat: { x: 0, y: 0 } };
 
       let crate = live.get(data.req);
       if (!crate) {

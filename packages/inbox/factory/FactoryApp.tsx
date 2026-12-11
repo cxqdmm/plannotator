@@ -280,8 +280,12 @@ function FactoryPage() {
     return () => clearTimeout(timer);
   }, [toastMsg]);
 
+  // 交付物面板的「只看一张单」过滤：带 req（点桌角小箱子 / 选中卡的交付物钮）只看那张单，
+  // 不带（HUD 的 📦）看全厂。
+  const [dlvReq, setDlvReq] = useState<string | null>(null);
   const openPanel = useCallback((key: PanelKey, req?: string) => {
     if (key === 'config') void inboxApi.butlerEngine().then((answer) => setEngine(answer.engine)).catch(() => {});
+    if (key === 'dlv') setDlvReq(req ?? null);
     setPanelReq(req ?? null);
     setPanel(key);
   }, []);
@@ -483,7 +487,17 @@ function FactoryPage() {
                   onToast={toast}
                 />
               )}
-              {panel === 'dlv' && <DlvPanel entries={dlvEntries} onToast={toast} />}
+              {panel === 'dlv' && (
+                <>
+                  {dlvReq && (
+                    <div className="fct-mrow">
+                      <span className="grow">只看一张单的交付物 · {view?.crates.find((crate) => crate.req === dlvReq)?.title ?? dlvReq}</span>
+                      <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => setDlvReq(null)} onKeyDown={(e) => { if (e.key === 'Enter') setDlvReq(null); }}>看全厂</i>
+                    </div>
+                  )}
+                  <DlvPanel entries={dlvReq ? dlvEntries.filter((entry) => entry.reqId === dlvReq) : dlvEntries} onToast={toast} />
+                </>
+              )}
               {panel === 'ship' && (
                 <ShipPanel
                   done={doneRows.map((row) => ({ req: row.req, title: row.title, stage: row.stage }))}

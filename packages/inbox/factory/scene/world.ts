@@ -14,10 +14,9 @@ import { createBuildings, type OpenKey } from './buildings';
 import { createCrates } from './crates';
 import { createDesks } from './desks';
 import { createFx } from './fx';
-import { BOOTH, DOCK, DLV_BELT, INTAKE, PALLET, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
+import { BOOTH, INTAKE, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
 import { createOwl } from './owl';
-import { createBoxes } from './boxes';
-import { createBelts, createCloudShadows, drawTerrain } from './terrain';
+import { createCloudShadows, drawTerrain } from './terrain';
 import { createWorkers } from './workers';
 import type { FactoryView, FxEvent } from '../model';
 
@@ -65,7 +64,7 @@ export async function createFactoryWorld(
     if (document.visibilityState === 'visible') sfx.play(name);
   };
 
-  // 悬停名牌（厂房与卡车用；箱子和工人有自己的名字气泡）。
+  // 悬停名牌（厂房用；箱子和工人有自己的名字气泡）。
   const tip = bubble('', 12, { bg: 0x2b3440, fg: 0xffffff });
   tip.view.visible = false;
   fx.view.addChild(tip.view);
@@ -113,6 +112,10 @@ export async function createFactoryWorld(
       say('select');
       handlers.select(req);
     },
+    openDlv: (req) => {
+      say('click');
+      handlers.open('dlv', req);
+    },
     swallowed,
     land: (x, y) => fx.puff(x, y, 3),
   });
@@ -123,21 +126,13 @@ export async function createFactoryWorld(
     },
     swallowed,
   });
-  const boxes = createBoxes({
-    open: () => {
-      say('click');
-      handlers.open('dlv');
-    },
-    swallowed,
-  });
   const owl = createOwl();
   buildings.owlSlot.addChild(owl.view);
 
   const terrain = drawTerrain();
   terrain.cacheAsTexture(true);
   const cloud = createCloudShadows();
-  const belts = createBelts();
-  world.addChild(terrain, cloud.view, belts.view, boxes.view, desks.view, buildings.view, crates.view, buildings.over, workers.view, fx.view);
+  world.addChild(terrain, cloud.view, desks.view, buildings.view, crates.view, buildings.over, workers.view, fx.view);
   app.stage.addChild(world);
 
   /* ── 镜头 ── */
@@ -204,12 +199,10 @@ export async function createFactoryWorld(
   app.ticker.add((ticker) => {
     const dt = Math.min(ticker.deltaMS / 1000, 0.1);
     time += dt;
-    belts.tick(dt);
     cloud.tick(dt);
     desks.tick(dt, time);
     buildings.tick(dt, time);
     crates.tick(dt, time);
-    boxes.tick(dt, time);
     workers.tick(dt, time);
     owl.tick(dt, time);
     fx.tick(dt);
@@ -221,24 +214,24 @@ export async function createFactoryWorld(
   const setView = (view: FactoryView): void => {
     crates.setCrates(view.crates);
     desks.setDesks(view.crates);
-    boxes.setBoxes(view.boxes);
     workers.setWorkers(view.workers, crates.positionOf);
-    let dock = 0;
     let store = 0;
     for (const crate of view.crates) {
-      if (crate.station === 'dock') dock++;
-      else if (crate.station === 'store') store++;
+      if (crate.station === 'store') store++;
     }
     buildings.setPending(view.pending);
-    buildings.setBoard(view.running, view.pending, dock + store);
-    buildings.setDockCount(dock);
+    buildings.setBoard(view.running, view.pending, store);
     buildings.setStoreCount(store);
     buildings.setTokens(Math.log10(1 + view.tokens.lastOutput) / 5);
     buildings.setWatchdog(view.watchdog);
     owl.setState({ unread: view.foremanUnread, busy: view.foremanBusy });
   };
 
-  const place = (req: string, fallback: { x: number; y: number }): { x: number; y: number } => crates.positionOf(req) ?? fallback;
+  // 演出落点：箱子所在桌的桌前（仓库里的箱子落在仓库门口）。
+  const place = (req: string, fallback: { x: number; y: number }): { x: number; y: number } => {
+    const at = crates.positionOf(req);
+    return at && (at.x !== 0 || at.y !== 0) ? at : fallback;
+  };
 
   const play = (events: FxEvent[]): void => {
     for (const event of events) {
@@ -250,18 +243,20 @@ export async function createFactoryWorld(
           break;
         case 'advance': {
           say('advance');
-          const at = place(event.req, { x: DOCK.x0, y: DOCK.y });
+          const at = place(event.req, { x: INTAKE.cx, y: INTAKE.by });
           fx.floatText(at.x, at.y - 66, xpWord(event.xp, event.label), 0x7ee2a8);
           break;
         }
-        case 'ship':
+        case 'ship': {
+          // 完工留在桌上（owner 2026-12-11）：桌上盖章庆祝，不再有卡车与出货平台。
           say('ship');
-          buildings.shipRun();
           crates.cheer(event.req);
           workers.cheer(event.req);
-          fx.confetti(DOCK.x0 + 70, DOCK.y - 70, 46);
-          fx.floatText(DOCK.x0 + 70, DOCK.y - 130, xpWord(event.xp, '出货'), 0xffd166);
+          const at = place(event.req, { x: INTAKE.cx, y: INTAKE.by });
+          fx.confetti(at.x, at.y - 60, 46);
+          fx.floatText(at.x, at.y - 130, xpWord(event.xp, '完工'), 0xffd166);
           break;
+        }
         case 'store':
           say('pop');
           fx.floatText(STORE.cx, STORE.by - 140, '入仓', 0xffffff);
@@ -283,15 +278,19 @@ export async function createFactoryWorld(
           fx.confetti(BOOTH.cx - 20, BOOTH.by - 80, 30);
           fx.floatText(BOOTH.cx, BOOTH.by - 170, '✓ 已签字', 0x7ee2a8);
           break;
-        case 'deliver':
+        case 'deliver': {
           say('ding');
-          fx.floatText(DLV_BELT.x0 + 150, DLV_BELT.y - 46, xpWord(event.xp, '交付'), 0x7cc0ff);
+          const at = place(event.req, { x: STORE.cx, y: STORE.by });
+          fx.floatText(at.x, at.y - 96, xpWord(event.xp, '交付'), 0x7cc0ff);
           break;
-        case 'verdict':
+        }
+        case 'verdict': {
           say(event.approved ? 'coin' : 'stamp');
-          fx.floatText(PALLET.cx, PALLET.by - 110, xpWord(event.xp, event.approved ? '批准' : '退回'), event.approved ? 0xffd166 : 0xff9fb2);
-          if (event.approved) fx.confetti(PALLET.cx, PALLET.by - 70, 24);
+          const at = place(event.req, { x: STORE.cx, y: STORE.by });
+          fx.floatText(at.x, at.y - 96, xpWord(event.xp, event.approved ? '批准' : '退回'), event.approved ? 0xffd166 : 0xff9fb2);
+          if (event.approved) fx.confetti(at.x, at.y - 60, 24);
           break;
+        }
         case 'speech':
           owl.say(event.text);
           say('speech');

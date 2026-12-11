@@ -740,9 +740,9 @@ export function ShipPanel({
 }) {
   return (
     <>
-      <span className="fct-fntag">承载：需求列表三视图（进行中=装配线 / 已完成=出货口 / 已归档=仓库）</span>
-      <div className="fct-msec">出货口 · 已完成（{done.length}）</div>
-      {done.length === 0 && <p className="fct-fnnote">出货口空着。</p>}
+      <span className="fct-fntag">承载：需求列表三视图（进行中=广场桌上 / 已完成=桌上完工 / 已归档=仓库）</span>
+      <div className="fct-msec">已完成 · 等入仓（{done.length}）</div>
+      {done.length === 0 && <p className="fct-fnnote">还没有完工的单。</p>}
       {done.map((row) => (
         <div key={row.req} className="fct-mrow">
           <span className="grow">{row.title} <small>· {requirementStageLabel(row.stage as never)}</small></span>

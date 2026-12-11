@@ -6,10 +6,10 @@
  * 规则全在这一个文件里，改玩法不用碰画。
  *
  * 工厂隐喻（owner 2026-12-09 定稿）：需求卡=工单箱 / 执行会话=工人 / 管家=工头猫头鹰 /
- * 待审批=签字台 / 交付物=出货带上的箱子 / token=电表 / 轨迹=电报 / 归档=仓库。
+ * 待审批=签字台 / 交付物=桌角的小箱子 / token=电表 / 轨迹=电报 / 归档=仓库。
  */
 import type { InboxButlerApprovalsModel, InboxButlerGroupItem, InboxButlerLedgerRow, InboxButlerQueueItem, InboxButlerTraceEntry } from '../api';
-import { REQUIREMENT_STAGES, requirementStageLabel, type Deliverable, type Requirement } from '@plannotator/core/requirements-types';
+import { REQUIREMENT_STAGES, requirementStageLabel, type Requirement } from '@plannotator/core/requirements-types';
 
 /** 一轮 token 用量（电表读数）。 */
 export interface Usage {
@@ -20,8 +20,8 @@ export interface Usage {
   cacheWrite: number;
 }
 
-/** 工单箱在线上的站位：投放口 → 设计工位 → 实现工位 → 出货平台；归档的进仓库。 */
-export type StationId = 'intake' | 'design' | 'build' | 'dock' | 'store';
+/** 工单箱的站位：广场桌上（投放口坑 / 设计侧 / 实现侧）；归档的进仓库。 */
+export type StationId = 'intake' | 'design' | 'build' | 'store';
 
 /** 线上工单箱的颜色（按需求 id 稳定散列，别的单进出不换色）。 */
 const CRATE_COLORS = [0x4a90d9, 0xe8833a, 0x3a9ba8, 0x9b6dd6, 0x6fbf5a, 0xe05d75, 0xd9b23a, 0x7f6dd6, 0x57b8c4, 0xc9705c] as const;
@@ -39,10 +39,9 @@ export function stageStep(stage: string): number {
   return at < 0 ? 1 : at + 1;
 }
 
-/** 需求 → 站位。还没派会话的停在投放口；做完了上出货平台；归档的进仓库。 */
+/** 需求 → 站位。归档的进仓库；其余都留在广场桌上（完工的单桌上亮「完工」，等入仓）。 */
 export function stationOf(row: Pick<InboxButlerLedgerRow, 'stage' | 'archived'>, hasThreads: boolean): StationId {
   if (row.archived) return 'store';
-  if (row.stage === 'done') return 'dock';
   if (!hasThreads) return 'intake';
   return row.stage === 'design' || row.stage === 'design-review' ? 'design' : 'build';
 }
@@ -64,6 +63,10 @@ export interface CrateView {
   flag: number;
   /** 有待批件等厂长签字。 */
   signing: boolean;
+  /** 这张单做完了（还没归档）：桌上亮「完工」，等厂长入仓。 */
+  done: boolean;
+  /** 名下交付物（新在前）：桌角堆小箱子，裁决上色。 */
+  dlvs: { id: string; verdict: 'approved' | 'annotated' | null }[];
 }
 
 /** 一位工人 = 一个执行会话。 */
@@ -72,15 +75,6 @@ export interface WorkerView {
   req: string;
   label: string;
   working: boolean;
-}
-
-/** 出货带上的一只箱子 = 一件交付物。 */
-export interface BoxView {
-  id: string;
-  title: string;
-  reqId: string;
-  reqTitle: string;
-  verdict: 'approved' | 'annotated' | null;
 }
 
 export interface TelegramView {
@@ -92,10 +86,9 @@ export interface TelegramView {
 }
 
 export interface FactoryView {
-  /** 全部工单箱（含出货平台与仓库里的）。 */
+  /** 全部工单箱（广场桌上与仓库里的）。 */
   crates: CrateView[];
   workers: WorkerView[];
-  boxes: BoxView[];
   /** 签字台上等厂长的件数。 */
   pending: number;
   /** 工头最近一句话（没有就空串）。 */
@@ -128,7 +121,6 @@ export interface FactoryInput {
 }
 
 const MAX_WORKERS = 24;
-const MAX_BOXES = 12;
 const MAX_TELEGRAM = 40;
 
 function shortName(title: string, max: number): string {
@@ -136,11 +128,12 @@ function shortName(title: string, max: number): string {
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 
-function boxTitle(deliverable: Deliverable): string {
-  const named = deliverable.title?.trim();
-  if (named) return named;
-  const tail = deliverable.ref.split(/[\\/]/).pop();
-  return tail || '交付物';
+/** 需求名下的交付物（新在前）：桌角小箱子的数据。 */
+function dlvsOf(requirement: Requirement | undefined): { id: string; verdict: 'approved' | 'annotated' | null }[] {
+  return (requirement?.deliverables ?? [])
+    .slice()
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+    .map((d) => ({ id: d.id, verdict: d.verdict ?? null }));
 }
 
 /** 原始数据 → 场景视图。ledger 还没读到时返回 null（场景先空着）。 */
@@ -165,9 +158,11 @@ export function buildView(input: FactoryInput): FactoryView | null {
   let activeCount = 0;
   let sessions = 0;
   for (const row of rows) {
-    const threads = reqById.get(row.req)?.threads ?? [];
+    const requirement = reqById.get(row.req);
+    const threads = requirement?.threads ?? [];
     const station = stationOf(row, threads.length > 0);
-    const working = station !== 'dock' && station !== 'store' && row.live?.working === true;
+    const done = row.stage === 'done';
+    const working = station !== 'store' && !done && row.live?.working === true;
     crates.push({
       req: row.req,
       title: row.title,
@@ -179,8 +174,11 @@ export function buildView(input: FactoryInput): FactoryView | null {
       working,
       flag: flags.get(row.req) ?? 0,
       signing: signingReqs.has(row.req),
+      done,
+      dlvs: dlvsOf(requirement),
     });
-    if (station !== 'dock' && station !== 'store') {
+    // 运转口径只算还要干的单：完工的与仓库里的都不占「在跑」分母。
+    if (station !== 'store' && !done) {
       activeCount++;
       if (working) running++;
       sessions += row.live?.sessions ?? 0;
@@ -200,18 +198,6 @@ export function buildView(input: FactoryInput): FactoryView | null {
     }
   }
 
-  const boxes: BoxView[] = (input.requirements ?? [])
-    .flatMap((r) => (r.deliverables ?? []).map((d) => ({ d, r })))
-    .sort((a, b) => (a.d.created_at < b.d.created_at ? 1 : -1))
-    .slice(0, MAX_BOXES)
-    .map(({ d, r }) => ({
-      id: d.id,
-      title: shortName(boxTitle(d), 12),
-      reqId: r.id,
-      reqTitle: r.title,
-      verdict: d.verdict ?? null,
-    }));
-
   const telegram: TelegramView[] = [...input.trace]
     .reverse()
     .slice(0, MAX_TELEGRAM)
@@ -225,7 +211,6 @@ export function buildView(input: FactoryInput): FactoryView | null {
   return {
     crates,
     workers,
-    boxes,
     pending: pending.length,
     foremanText: shortName(input.foremanText, 40),
     foremanUnread: input.foremanUnread,
@@ -258,8 +243,8 @@ export type FxEvent =
   | { kind: 'start'; req: string; title: string }
   | { kind: 'alarm'; count: number }
   | { kind: 'stamp'; count: number }
-  | { kind: 'deliver'; id: string; title: string; xp: number }
-  | { kind: 'verdict'; id: string; title: string; approved: boolean; xp: number }
+  | { kind: 'deliver'; req: string; xp: number }
+  | { kind: 'verdict'; req: string; approved: boolean; xp: number }
   | { kind: 'speech'; text: string }
   | { kind: 'telegram'; text: string; hot: boolean }
   /** 升级 / 解锁成就：不由 diffViews 产生，由成长面板（progress.ts）的变化产生。 */
@@ -274,27 +259,34 @@ export function diffViews(prev: FactoryView | null, next: FactoryView): FxEvent[
   for (const crate of next.crates) {
     const was = before.get(crate.req);
     if (!was) {
-      if (crate.station !== 'dock' && crate.station !== 'store') events.push({ kind: 'new-order', req: crate.req, title: crate.title, xp: XP.step * crate.step });
+      if (crate.station !== 'store') events.push({ kind: 'new-order', req: crate.req, title: crate.title, xp: XP.step * crate.step });
       continue;
     }
-    if (crate.station !== was.station) {
-      if (crate.station === 'dock') events.push({ kind: 'ship', req: crate.req, title: crate.title, xp: XP.ship });
-      else if (crate.station === 'store') events.push({ kind: 'store', req: crate.req, title: crate.title });
+    if (crate.done && !was.done) {
+      // 完工留在桌上（owner 2026-12-11）：桌上盖章庆祝，归档才进仓库。
+      events.push({ kind: 'ship', req: crate.req, title: crate.title, xp: XP.ship });
+    } else if (crate.station !== was.station) {
+      if (crate.station === 'store') events.push({ kind: 'store', req: crate.req, title: crate.title });
       else events.push({ kind: 'advance', req: crate.req, title: crate.title, label: crate.stageLabel, xp: XP.step * Math.max(0, crate.step - was.step) });
-    } else if (crate.step > was.step && crate.station !== 'store') {
+    } else if (crate.step > was.step && crate.station !== 'store' && !crate.done) {
       events.push({ kind: 'advance', req: crate.req, title: crate.title, label: crate.stageLabel, xp: XP.step * (crate.step - was.step) });
     }
     if (crate.working && !was.working) events.push({ kind: 'start', req: crate.req, title: crate.title });
   }
   // 被删掉的单（按单销毁）不演出，场景里自己淡出。
 
-  const boxesBefore = new Map(prev.boxes.map((box) => [box.id, box]));
-  for (const box of next.boxes) {
-    const was = boxesBefore.get(box.id);
-    if (!was) {
-      events.push({ kind: 'deliver', id: box.id, title: box.title, xp: XP.deliver });
-    } else if (box.verdict !== was.verdict && box.verdict) {
-      events.push({ kind: 'verdict', id: box.id, title: box.title, approved: box.verdict === 'approved', xp: box.verdict === 'approved' ? XP.approved : XP.annotated });
+  // 交付物挂在需求桌上：新交付落一只小箱子，裁决变色给经验。
+  const dlvsBefore = new Map(prev.crates.map((crate) => [crate.req, crate.dlvs]));
+  for (const crate of next.crates) {
+    if (crate.station === 'store') continue;
+    const before = dlvsBefore.get(crate.req) ?? [];
+    const ids = new Set(before.map((d) => d.id));
+    const verdicts = new Map(before.map((d) => [d.id, d.verdict]));
+    for (const dlv of crate.dlvs) {
+      if (!ids.has(dlv.id)) events.push({ kind: 'deliver', req: crate.req, xp: XP.deliver });
+      else if (dlv.verdict && verdicts.get(dlv.id) !== dlv.verdict) {
+        events.push({ kind: 'verdict', req: crate.req, approved: dlv.verdict === 'approved', xp: dlv.verdict === 'approved' ? XP.approved : XP.annotated });
+      }
     }
   }
 

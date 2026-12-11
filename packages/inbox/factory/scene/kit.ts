@@ -21,12 +21,10 @@ export interface Setters {
   setBoard: (running: number, pending: number, shipped: number) => void;
   setTokens: (rate: number) => void;
   setWatchdog: (hits: number) => void;
-  setDockCount: (count: number) => void;
   setStoreCount: (count: number) => void;
   pulseSpeaker: () => void;
   slamStamp: () => void;
   dropIntake: () => void;
-  shipRun: () => void;
 }
 
 export interface Buildings extends Setters {
@@ -73,12 +71,10 @@ export function createKit(hooks: BuildingHooks): Kit {
       setBoard: noop,
       setTokens: noop,
       setWatchdog: noop,
-      setDockCount: noop,
       setStoreCount: noop,
       pulseSpeaker: noop,
       slamStamp: noop,
       dropIntake: noop,
-      shipRun: noop,
     },
   };
 }

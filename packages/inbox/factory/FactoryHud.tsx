@@ -40,12 +40,13 @@ export interface FactoryHudProps {
   onResetCamera: () => void;
 }
 
-const STATION_WORD: Record<StationId, string> = { intake: '待投放', design: '设计中', build: '实现中', dock: '已出货', store: '已入仓' };
-const STATION_ORDER: StationId[] = ['intake', 'design', 'build', 'dock', 'store'];
-const STATION_TITLE: Record<StationId, string> = { intake: '投放口', design: '设计中', build: '实现中', dock: '已出货', store: '已入仓' };
+const STATION_WORD: Record<StationId, string> = { intake: '待投放', design: '设计中', build: '实现中', store: '已入仓' };
+const STATION_ORDER: StationId[] = ['intake', 'design', 'build', 'store'];
+const STATION_TITLE: Record<StationId, string> = { intake: '投放口', design: '设计中', build: '实现中', store: '已入仓' };
 
 export const hexOf = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
-const onLine = (crate: CrateView): boolean => crate.station !== 'dock' && crate.station !== 'store';
+/** 广场上的桌子（仓库里的不算）。 */
+const onLine = (crate: CrateView): boolean => crate.station !== 'store';
 
 export function FactoryHud({ view, progress, selected, action, clock, muted, banners, onOpen, onSelect, onOpenActions, onToggleMute, onResetCamera }: FactoryHudProps) {
   const active = view ? view.crates.filter(onLine) : [];
@@ -71,6 +72,7 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
         </div>
         <div className="fct-menu">
           <button type="button" className="fct-round" onClick={() => onOpen('orders')} title="线上工单" aria-label="线上工单">📋{active.length > 0 && <em>{active.length}</em>}</button>
+          <button type="button" className="fct-round" onClick={() => onOpen('dlv')} title="交付物" aria-label="交付物">📦</button>
           <button type="button" className="fct-round" onClick={() => onOpen('progress')} title="成就" aria-label="成就">🏆<em>{progress.unlocked}/{progress.achievements.length}</em></button>
           <button type="button" className="fct-round" onClick={() => onOpen('board')} title="全厂看板" aria-label="全厂看板">📊</button>
           <button type="button" className="fct-round" onClick={() => onOpen('config')} title="配电箱" aria-label="配电箱">⚙</button>
@@ -112,11 +114,12 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
           <div className="st">
             <span className="steps">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} className={i < selected.step ? 'on' : ''} />)}</span>
             <span>{selected.stageLabel} · {selected.step}/6</span>
-            <span className={selected.working ? 'run' : ''}>{selected.working ? '焊接中' : STATION_WORD[selected.station]}</span>
+            <span className={selected.working ? 'run' : ''}>{selected.working ? '焊接中' : selected.done ? '已完工 · 待入仓' : STATION_WORD[selected.station]}</span>
           </div>
           <div className="btns">
             <button type="button" onClick={() => onOpen('dossier', selected.req)}>📄 档案</button>
-            <button type="button" onClick={() => onOpen(selected.station === 'design' ? 'station-design' : 'station-build')}>▶ 会话</button>
+            {selected.station !== 'intake' && <button type="button" onClick={() => onOpen(selected.station === 'design' ? 'station-design' : 'station-build')}>▶ 会话</button>}
+            {selected.dlvs.length > 0 && <button type="button" onClick={() => onOpen('dlv', selected.req)}>📦 交付物 {selected.dlvs.length}</button>}
             <button type="button" className={actionCount > 0 ? 'warn' : ''} disabled={actionCount === 0} onClick={onOpenActions}>⚑ 行动区{actionCount > 0 ? ` ${actionCount}` : ''}</button>
           </div>
         </div>

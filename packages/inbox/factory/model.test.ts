@@ -34,15 +34,16 @@ const input = (over: Partial<FactoryInput> = {}): FactoryInput => ({
 });
 const working = { running: 1, live: { sessions: 1, working: true, idleMs: null } };
 
-test('站位：没派会话的停在投放口，做完上平台，归档的进仓库', () => {
+test('站位：没派会话的停在投放口坑，完工留在桌上，归档的进仓库', () => {
   expect(stationOf({ stage: 'design', archived: false }, false)).toBe('intake');
   expect(stationOf({ stage: 'design', archived: false }, true)).toBe('design');
   expect(stationOf({ stage: 'design-review', archived: false }, true)).toBe('design');
   expect(stationOf({ stage: 'dev', archived: false }, true)).toBe('build');
   expect(stationOf({ stage: 'qa', archived: false }, true)).toBe('build');
   expect(stationOf({ stage: 'code-review', archived: false }, true)).toBe('build');
-  expect(stationOf({ stage: 'done', archived: false }, true)).toBe('dock');
-  // 归档优先于阶段：做完了又入仓的，箱子在仓库不在平台。
+  // 完工不换桌（owner 2026-12-11「出货口退役」）：留在自己坑位上等入仓。
+  expect(stationOf({ stage: 'done', archived: false }, true)).toBe('build');
+  // 归档优先于一切：进仓库。
   expect(stationOf({ stage: 'done', archived: true }, true)).toBe('store');
   expect(stationOf({ stage: 'dev', archived: true }, true)).toBe('store');
 });
@@ -51,7 +52,7 @@ test('台账没读到之前没有视图', () => {
   expect(buildView(input({ ledger: null }))).toBeNull();
 });
 
-test('视图：站位、工人、欠活角标、待签气泡、运转率', () => {
+test('视图：站位、完工标记、工人、欠活角标、待签气泡、运转率', () => {
   const view = buildView(input({
     ledger: [
       row('a', { stage: 'design', ...working }),
@@ -68,7 +69,9 @@ test('视图：站位、工人、欠活角标、待签气泡、运转率', () =>
     approvals: approvals([{ requirement: 'a' }]),
     rowsByThread: new Map([['t1', { subject: '会话一', busy: true }]]),
   }))!;
-  expect(view.crates.map((crate) => crate.station)).toEqual(['design', 'build', 'dock', 'store']);
+  // c 完工没会话 → 停在投放口坑；d 归档 → 仓库。
+  expect(view.crates.map((crate) => crate.station)).toEqual(['design', 'build', 'intake', 'store']);
+  expect(view.crates.map((crate) => crate.done)).toEqual([false, false, true, true]);
   // a：事件组 1 件欠活 + 名下有张待批单。
   expect(view.crates[0]).toMatchObject({ working: true, flag: 1, signing: true, step: 1 });
   // b：未闭环里有 approve，欠活 1 件且等签字；没有待批单时也算待签。
@@ -82,21 +85,24 @@ test('视图：站位、工人、欠活角标、待签气泡、运转率', () =>
     ['t3', 'b', '会话 …t3', false],
   ]);
   expect(view.pending).toBe(1);
+  // 运转口径不含完工单：c 完工、d 入仓，都不占分母。
   expect(view.activeCount).toBe(2);
   expect(view.running).toBe(1);
   expect(view.load).toBe(50);
   expect(view.tokens.sessions).toBe(1);
 });
 
-test('出货带：交付物新在前，最多 12 只，带裁决', () => {
-  const deliverables = Array.from({ length: 13 }, (_, i) => ({
-    id: `d${i}`, kind: 'file' as const, ref: `f${i}.md`, created_at: new Date(Date.UTC(2026, 11, 1 + i)).toISOString(), ...(i === 12 ? { verdict: 'approved' as const } : {}),
+test('交付物挂在需求桌上：新在前，带裁决', () => {
+  const deliverables = Array.from({ length: 6 }, (_, i) => ({
+    id: `d${i}`, kind: 'file' as const, ref: `f${i}.md`, created_at: new Date(Date.UTC(2026, 11, 1 + i)).toISOString(), ...(i === 5 ? { verdict: 'approved' as const } : {}),
   }));
   const view = buildView(input({ ledger: [row('a')], requirements: [requirement('a', { deliverables })] }))!;
-  expect(view.boxes).toHaveLength(12);
-  expect(view.boxes[0].id).toBe('d12');
-  expect(view.boxes[0].verdict).toBe('approved');
-  expect(view.boxes[1].verdict).toBeNull();
+  expect(view.crates[0].dlvs.map((dlv) => dlv.id)).toEqual(['d5', 'd4', 'd3', 'd2', 'd1', 'd0']);
+  expect(view.crates[0].dlvs[0]).toEqual({ id: 'd5', verdict: 'approved' });
+  expect(view.crates[0].dlvs[1].verdict).toBeNull();
+  // 仓库里的单也带交付物数据（桌上已不画，数据不丢）。
+  const stored = buildView(input({ ledger: [row('a', { archived: true })], requirements: [requirement('a', { deliverables: deliverables.slice(0, 1) })] }))!;
+  expect(stored.crates[0].dlvs).toHaveLength(1);
 });
 
 test('电报：最新在最前，超时与熔断标成要紧的', () => {
@@ -127,14 +133,15 @@ test('演出：首次加载没有事件；换站、开工、新交付、新待�
   expect(events.map((event) => event.kind).sort()).toEqual(['advance', 'alarm', 'deliver', 'start']);
   // 设计（1）→ 开发（3）：进两格，经验按格数算。
   expect(events.find((event) => event.kind === 'advance')).toMatchObject({ req: 'a', label: '需求开发', xp: XP.step * 2 });
-  expect(events.find((event) => event.kind === 'deliver')).toMatchObject({ id: 'd1', xp: XP.deliver });
+  expect(events.find((event) => event.kind === 'deliver')).toMatchObject({ req: 'a', xp: XP.deliver });
   expect(events.find((event) => event.kind === 'alarm')).toMatchObject({ count: 1 });
   expect(diffViews(next, next)).toEqual([]);
 });
 
-test('演出：做完是出货，进仓库是入仓，删掉不演', () => {
-  const active = buildView(input({ ledger: [row('a', { stage: 'dev' })], requirements: [requirement('a', { threads: ['t1'] })] }))!;
+test('演出：完工在桌上庆祝（不换站、不再叠 advance），归档是入仓，删掉不演', () => {
+  const active = buildView(input({ ledger: [row('a', { stage: 'code-review' })], requirements: [requirement('a', { threads: ['t1'] })] }))!;
   const done = buildView(input({ ledger: [row('a', { stage: 'done' })], requirements: [requirement('a', { threads: ['t1'], stage: 'done' })] }))!;
+  // 完工那刻只演 ship：桌子不动，advance 被 done 拦住（5→6 格不再另算）。
   expect(diffViews(active, done)).toEqual([{ kind: 'ship', req: 'a', title: 'a', xp: XP.ship }]);
   const stored = buildView(input({ ledger: [row('a', { stage: 'done', archived: true })], requirements: [requirement('a', { threads: ['t1'], stage: 'done' })] }))!;
   expect(diffViews(done, stored)).toEqual([{ kind: 'store', req: 'a', title: 'a' }]);
@@ -153,7 +160,7 @@ test('演出：签字台件数下降是盖章；裁决变化按批准 / 退回�
     requirements: [requirement('a', { deliverables: [{ id: 'd1', kind: 'file', ref: 'x', created_at: '2026-12-10T00:00:00Z', verdict: 'approved' }] })],
   }))!;
   expect(diffViews(waiting, approved)).toEqual([
-    { kind: 'verdict', id: 'd1', title: 'x', approved: true, xp: XP.approved },
+    { kind: 'verdict', req: 'a', approved: true, xp: XP.approved },
     { kind: 'stamp', count: 2 },
   ]);
   const annotated = buildView(input({
@@ -161,7 +168,7 @@ test('演出：签字台件数下降是盖章；裁决变化按批准 / 退回�
     requirements: [requirement('a', { deliverables: [{ id: 'd1', kind: 'file', ref: 'x', created_at: '2026-12-10T00:00:00Z', verdict: 'annotated' }] })],
   }))!;
   expect(diffViews(waiting, annotated)).toEqual([
-    { kind: 'verdict', id: 'd1', title: 'x', approved: false, xp: XP.annotated },
+    { kind: 'verdict', req: 'a', approved: false, xp: XP.annotated },
     { kind: 'stamp', count: 2 },
   ]);
 });
