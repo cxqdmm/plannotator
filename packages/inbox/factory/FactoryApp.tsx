@@ -29,6 +29,11 @@ import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, NoticesPan
 import type { FactoryWorld } from './scene/world';
 import './factory.css';
 
+const POP_ICON: Partial<Record<PanelKey, string>> = {
+  foreman: '🦉', notices: '📮', intake: '🏷', review: '✅', dossier: '📄', dlv: '📦',
+  ship: '🏬', watchdog: '🐕', trace: '📜', board: '📊', config: '⚙', orders: '📋', progress: '🏆',
+};
+
 const SEEN_KEY = 'plannotator-factory-seen-achievements';
 const MUTE_KEY = 'plannotator-factory-muted';
 
@@ -106,7 +111,7 @@ function FactoryPage() {
     void inboxApi.butlerHistory().then((answer) => {
       const history = (answer?.history ?? []).slice(-60);
       setNoticeTurns(history);
-      setChatTurns(history.map((h) => ({ role: h.role, text: h.text })));
+      setChatTurns(history.map((h) => ({ role: h.role, text: h.text, origin: h.origin })));
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -438,12 +443,14 @@ function FactoryPage() {
       {/* 功能面板弹层 */}
       {panel && createPortal(
         <div className="fct-pop" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
-          <div className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
+          <div className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'notices' ? ' mailwide' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
             <div className="fct-pophead">
-              <h2>{PANEL_META[panel].t}</h2>
-              <span className="fct-popsub">{PANEL_META[panel].s}</span>
-              {panel === 'notices' && <button type="button" className="fct-popclose alt" onClick={() => setPanel('foreman')}>← 回热线</button>}
-              <button type="button" className="fct-popclose" onClick={() => setPanel(null)}>收起 ESC</button>
+              <span className="pop-plaque">
+                <i className="pop-ico" aria-hidden="true">{POP_ICON[panel] ?? '📋'}</i>
+                <h2>{PANEL_META[panel].t}</h2>
+              </span>
+              {panel === 'notices' && <button type="button" className="fct-popclose alt" onClick={() => setPanel('foreman')} title="回热线">←</button>}
+              <button type="button" className="fct-popclose" onClick={() => setPanel(null)} title="关闭（Esc）" aria-label="关闭">✕</button>
             </div>
             <div className="fct-popbody">
               {panel === 'foreman' && <ChatPanel turns={chatTurns} live={chatLive} busy={chatBusy} onSend={chatSend} onStop={chatStop} mentions={(view?.crates ?? []).filter((crate) => crate.station !== 'store').map((crate) => ({ id: crate.req, title: crate.title }))} />}

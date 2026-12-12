@@ -199,6 +199,8 @@
 }
 /* 签字台（批阅台原件）要宽台面 */
 .fct-popcard.wide { width: min(1000px, 66vw); }
+/* 留言签公告板要宽台面（owner 2026-12-12「弹框再宽一点」） */
+.fct-popcard.mailwide { width: min(880px, 72vw); }
 /* 厂长热线 = 贴纸聊天窗（owner 2026-12-11「没游戏化/太窄/底部空白」）:
    70% 屏宽 + 定高,flex 列让日志吃满,输入条钉底。 */
 .fct-popcard.chat {
@@ -227,17 +229,54 @@
   margin-bottom: 0;
   padding-right: 2px;
 }
+/* 游戏式头部（owner 2026-12-12「头部不像游戏」）:标题是一块挂钉木牌,
+   关闭是红圆钮——没有副标题、没有虚线分隔条。 */
 .fct-pophead {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 12px 16px;
-  background: var(--card); border-bottom: 2px dashed color-mix(in srgb, var(--border) 90%, transparent);
+  position: sticky; top: 0; z-index: 3;
+  display: flex; align-items: center; justify-content: center;
+  padding: 14px 56px 2px;
+  background: linear-gradient(180deg, var(--card) 82%, transparent);
 }
-.fct-pophead h2 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: 0.02em; }
-.fct-popsub { font-size: 11px; color: var(--muted-foreground); }
+.fct-pophead .pop-plaque {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 7px 26px;
+  background: linear-gradient(180deg, #c9a27a, #b08a5e);
+  border: 2.5px solid #2b3440;
+  border-radius: 9px;
+  box-shadow: 0 3px 0 #2b3440, inset 0 2px 0 rgba(255, 253, 245, 0.35);
+  position: relative;
+}
+.fct-pophead .pop-plaque::before,
+.fct-pophead .pop-plaque::after {
+  content: ""; position: absolute; top: 5px; width: 6px; height: 6px; border-radius: 50%;
+  background: #2b3440; opacity: 0.65;
+}
+.fct-pophead .pop-plaque::before { left: 7px; }
+.fct-pophead .pop-plaque::after { right: 7px; }
+.fct-pophead .pop-ico { font-size: 17px; line-height: 1; }
+.fct-pophead h2 {
+  margin: 0; font-size: 15px; font-weight: 900; letter-spacing: 0.18em; color: #2b3440;
+  text-indent: 0.18em;
+}
+.fct-popsub { display: none; }
 .fct-popclose {
-  margin-left: auto; padding: 4px 12px; border-radius: 10px; border: 2px solid color-mix(in srgb, var(--foreground) 70%, transparent);
-  background: transparent; color: var(--foreground); font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  position: absolute; right: 12px; top: 12px;
+  width: 34px; height: 34px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  border: 2.5px solid #2b3440;
+  background: #e05d75; color: #fffdf5;
+  font-size: 15px; font-weight: 900; line-height: 1; cursor: pointer;
+  box-shadow: 0 3px 0 #2b3440;
+  transition: transform 100ms ease, box-shadow 100ms ease;
 }
-.fct-popclose.alt { margin-left: 0; background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.fct-popclose:hover { filter: brightness(1.08); }
+.fct-popclose:active { transform: translateY(2px); box-shadow: 0 1px 0 #2b3440; }
+.fct-popclose.alt {
+  position: absolute; right: 56px; top: 14px;
+  width: 30px; height: 30px; font-size: 14px;
+  background: #f2e8d0; color: #2b3440;
+}
 .fct-popclose:hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); }
 .fct-popbody { padding: 14px 16px 18px; }
 
@@ -789,3 +828,226 @@ body.fct-bench-open .ib-workbench-rail { border-right: 2px dashed var(--fct-line
 }
 .fct-mention button.on { background: color-mix(in srgb, var(--fct-amber, #ffb020) 22%, #fffdf5); }
 .fct-mention button:hover { background: color-mix(in srgb, var(--fct-amber, #ffb020) 14%, #fffdf5); }
+
+/* ── 看门狗面板游戏化（owner 2026-12-12「弹框风格与游戏风不搭」）──
+   狗屋状态牌 + 超时清单:大图标/状态大字先入眼,账目是爪印行。 */
+.fct-dogstate {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px;
+  background: color-mix(in srgb, #27a644 12%, var(--card));
+  border: 2px solid color-mix(in srgb, var(--foreground) 70%, transparent);
+  margin-bottom: 10px;
+}
+.fct-dogstate.bark {
+  background: color-mix(in srgb, var(--fct-red) 14%, var(--card));
+  border-color: var(--fct-ink);
+  box-shadow: 0 3px 0 var(--fct-ink);
+  animation: fct-dogbark 0.9s ease-in-out infinite;
+}
+@keyframes fct-dogbark { 0%, 100% { transform: rotate(-0.6deg); } 50% { transform: rotate(0.6deg) translateY(-1px); } }
+.fct-dogstate .dog {
+  width: 52px; height: 52px; flex: none; display: flex; align-items: center; justify-content: center;
+  font-size: 30px; border-radius: 14px; background: var(--fct-paper);
+  border: 2.5px solid var(--fct-ink); box-shadow: 0 2px 0 var(--fct-ink);
+}
+.fct-dogstate .tx b { display: block; font-size: 15px; font-weight: 800; color: var(--fct-ink); }
+.fct-dogstate.bark .tx b { color: #b3455e; }
+.fct-dogstate .tx small { display: block; font-size: 11px; color: var(--fct-dim); line-height: 1.6; margin-top: 2px; }
+.fct-doglist {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
+  border: 2px dashed color-mix(in srgb, var(--fct-ink) 25%, transparent);
+  border-radius: 12px;
+}
+.fct-doglist p {
+  display: flex; align-items: baseline; gap: 7px; margin: 0;
+  font-size: 11.5px; color: var(--fct-ink); line-height: 1.7;
+}
+.fct-doglist .paw { font-size: 11px; flex: none; }
+.fct-doglist .tm { color: var(--fct-dim); font-size: 10px; font-variant-numeric: tabular-nums; flex: none; }
+
+/* 看门狗清单行补充:会话名 + 次数徽 + 提示（owner 2026-12-12 保安牌口径） */
+.fct-doglist .th { font-weight: 700; color: var(--fct-ink); flex: none; }
+.fct-doglist .cnt {
+  flex: none; padding: 0 6px; border-radius: 9px; font-size: 10px; font-weight: 800;
+  background: var(--fct-red); color: #fff; border: 1.5px solid var(--fct-ink); line-height: 15px;
+}
+.fct-doglist .hint { color: var(--fct-dim); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 文件态全屏接管（ReferencedFilePane full）:fixed 层 z 40 低于弹层 120 会被裁——
+   工厂卡片里把它抬到卡片之上;退出文件回到会话,卡片不动。 */
+.fct-threadcard .pn-inbox .ib-view.ib-full { z-index: 130; }
+
+
+
+/* ── 工头留言 · 游戏公告板（owner 2026-12-12 第三轮：跳出原思路,像游戏画面,
+   去掉小字提示）── 大计数牌 + 按需求挂的公告卡;印章红「!」=等你,蓝「·」=知会。 */
+.fct-mail { display: flex; flex-direction: column; gap: 14px; }
+.fct-mail-head {
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 16px; border-radius: 14px;
+  background: color-mix(in srgb, var(--fct-amber) 16%, var(--card));
+  border: 2px solid color-mix(in srgb, var(--foreground) 72%, transparent);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--foreground) 72%, transparent);
+}
+.fct-mail-head .mail-icon { font-size: 30px; line-height: 1; }
+.fct-mail-head .mail-tallies { display: flex; gap: 22px; align-items: center; flex: 1; }
+.fct-mail-head .tally { display: flex; align-items: baseline; gap: 6px; }
+.fct-mail-head .tally b { font-size: 26px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.fct-mail-head .tally i { font-style: normal; font-size: 12px; font-weight: 800; }
+.fct-mail-head .tally.waiting b { color: #b45309; }
+.fct-mail-head .tally.waiting i { color: #b45309; }
+.fct-mail-head .tally.info b { color: #2e6fbf; }
+.fct-mail-head .tally.info i { color: #2e6fbf; }
+.fct-mail-head .mail-clear {
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 45%, transparent);
+  background: transparent; color: var(--muted-foreground);
+  border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 11px; font-weight: 700;
+}
+.fct-mail-head .mail-clear:hover { color: var(--foreground); }
+.mail-empty { color: var(--muted-foreground); font-size: 12px; padding: 18px 4px; }
+.mail-grp { display: flex; flex-direction: column; gap: 8px; }
+.mail-grp-h {
+  align-self: flex-start;
+  padding: 4px 14px;
+  border-radius: 8px 8px 8px 2px;
+  background: color-mix(in srgb, var(--fct-amber) 26%, var(--card));
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 55%, transparent);
+  font-size: 12px; color: var(--fct-ink); font-weight: 800;
+}
+.mail-card {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px 14px 12px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--card) 92%, var(--fct-paper));
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 28%, transparent);
+  box-shadow: 0 1.5px 0 color-mix(in srgb, var(--foreground) 22%, transparent);
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.mail-card:hover { border-color: color-mix(in srgb, var(--foreground) 55%, transparent); }
+.mail-card .seal {
+  width: 34px; height: 34px; flex: none; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  font-size: 20px; font-weight: 900; line-height: 1;
+  border: 2px solid color-mix(in srgb, var(--foreground) 75%, transparent);
+  background: #e8eef8; color: #2e6fbf;
+}
+.mail-card.waiting .seal { background: #ffd9c2; color: #b45309; border-color: #b45309; }
+.mail-card.waiting { border-color: color-mix(in srgb, #b45309 55%, transparent); }
+.mail-main { flex: 1; min-width: 0; }
+.mail-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.mail-meta time { font-size: 11px; color: var(--fct-dim); font-variant-numeric: tabular-nums; }
+.mail-tag {
+  font-size: 11px; font-weight: 800; color: #8a3b00;
+  background: color-mix(in srgb, var(--fct-amber) 30%, #fff);
+  border: 1px solid color-mix(in srgb, #b45309 40%, transparent);
+  border-radius: 6px; padding: 1px 7px;
+}
+.mail-meta .spark {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--fct-amber); border: 1.5px solid color-mix(in srgb, var(--foreground) 70%, transparent);
+  margin-left: auto;
+}
+.mail-body { font-size: 13.5px; line-height: 1.75; color: var(--foreground); }
+.mail-body > :first-child { margin-top: 0; }
+.mail-body > :last-child { margin-bottom: 0; }
+.mail-card:not(.open) .mail-body { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mail-reply { display: flex; gap: 8px; margin-top: 10px; }
+.mail-reply input {
+  flex: 1; min-width: 0;
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 35%, transparent);
+  border-radius: 10px; padding: 7px 11px;
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  font: inherit; font-size: 12.5px; color: var(--foreground);
+}
+.mail-reply input:focus { outline: 2px solid color-mix(in srgb, var(--fct-amber) 50%, transparent); }
+.mail-reply button {
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 60%, transparent);
+  border-radius: 10px; padding: 0 14px;
+  background: var(--fct-amber); color: var(--fct-ink); font-weight: 800; cursor: pointer;
+}
+.mail-reply button:disabled { opacity: 0.45; cursor: default; }
+
+/* 留言板过滤开关（owner 2026-12-12「快速过滤等你」） */
+.fct-mail-head .mail-filter {
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 45%, transparent);
+  background: transparent; color: var(--muted-foreground);
+  border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 11px; font-weight: 700;
+}
+.fct-mail-head .mail-filter:hover { color: var(--foreground); }
+.fct-mail-head .mail-filter.on { background: #ffd9c2; color: #8a3b00; border-color: #b45309; }
+
+/* ── 仓库 · 游戏物品栏（owner 2026-12-12「弹框充满游戏元素」）──
+   木牌招牌 + 两层木货架;每件工单是一枚带封条的木箱。 */
+.fct-ware { display: flex; flex-direction: column; gap: 8px; }
+.ware-sign {
+  display: flex; align-items: baseline; justify-content: center; gap: 12px;
+  padding: 12px 18px; margin: 0 auto 4px;
+  border-radius: 10px 10px 10px 10px;
+  background: linear-gradient(180deg, #c9a27a, #b08a5e);
+  border: 2.5px solid #2b3440;
+  box-shadow: 0 3px 0 #2b3440, inset 0 2px 0 rgba(255, 253, 245, 0.35);
+  position: relative;
+}
+.ware-sign i { position: absolute; left: 12px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: #2b3440; opacity: 0.7; }
+.ware-sign i::after { content: ""; position: absolute; left: 66vw; top: 0; width: 7px; height: 7px; border-radius: 50%; background: #2b3440; }
+.ware-sign b { font-size: 20px; letter-spacing: 0.3em; color: #2b3440; font-weight: 900; text-indent: 0.3em; }
+.ware-sign-sub { font-size: 9px; letter-spacing: 0.4em; color: #5c4630; font-weight: 800; }
+.ware-zone { display: flex; flex-direction: column; gap: 8px; }
+.ware-zone-h { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.ware-zone-chip {
+  padding: 3px 12px; border-radius: 7px 7px 7px 2px;
+  font-size: 12px; font-weight: 900; letter-spacing: 0.12em;
+  border: 2px solid #2b3440; color: #2b3440;
+}
+.ware-zone-chip.ship { background: var(--fct-amber); box-shadow: 0 2px 0 #2b3440; }
+.ware-zone-chip.store { background: #d7d2c4; box-shadow: 0 2px 0 #2b3440; }
+.ware-zone-n {
+  margin-left: auto; min-width: 26px; height: 24px; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 12px; font-size: 12.5px; font-weight: 900;
+  background: #fffdf5; border: 2px solid #2b3440; box-shadow: 0 2px 0 #2b3440; color: #2b3440;
+}
+/* 货架:木框 + 底层横木 */
+.ware-rack {
+  border-radius: 12px;
+  background: color-mix(in srgb, #c9a27a 16%, var(--card));
+  border: 2px solid color-mix(in srgb, #2b3440 65%, transparent);
+  padding: 10px 12px 0;
+}
+.ware-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; padding-bottom: 10px; }
+.ware-crate {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 6px 10px; border: 0; background: transparent; cursor: pointer;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+.ware-crate:hover { transform: translateY(-4px); filter: brightness(1.06); }
+.ware-crate:active { transform: translateY(-1px); }
+.ware-tag {
+  max-width: 100%; font-size: 11px; font-weight: 800; color: #2b3440;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 1px 8px; border-radius: 5px;
+  background: #fffdf5; border: 1.5px solid #2b3440;
+}
+.ware-stamp {
+  position: absolute; top: 2px; right: 10px;
+  font-size: 9px; font-weight: 900; letter-spacing: 0.1em;
+  padding: 1px 5px; border-radius: 4px; transform: rotate(8deg);
+  border: 1.5px solid #2b3440;
+}
+.ware-stamp.ship { background: var(--fct-amber); color: #2b3440; }
+.ware-stamp.store { background: #d7d2c4; color: #5c5646; transform: rotate(-6deg); }
+.ware-rack.store .ware-crate { filter: saturate(0.55) brightness(0.96); }
+.ware-rack.store .ware-crate:hover { filter: saturate(0.85) brightness(1.04); }
+.ware-plank {
+  height: 12px; margin: 0 -12px; border-radius: 0 0 10px 10px;
+  background: linear-gradient(180deg, #c9a27a, #a8835a);
+  border-top: 2px solid #2b3440;
+  box-shadow: inset 0 2px 0 rgba(255, 253, 245, 0.25);
+}
+.ware-empty {
+  grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 16px 0 8px; color: var(--muted-foreground);
+}
+.ware-empty span { font-size: 26px; opacity: 0.8; }
+.ware-empty p { margin: 0; font-size: 12px; }

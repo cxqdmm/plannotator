@@ -65,6 +65,7 @@ export function EmbeddedThread({ threadId, fileId = null, artifacts: artifactsFi
         void inboxApi.thread(threadId).then((read) => putThread(client, threadId, read));
       }}
       file={openFile}
+      fileStacked
       namedFile={namedRef}
       onOpenNamedFile={(ref) => { if (!ref) setOpenFile(null); setNamedRef(ref); }}
       artifacts={artifactsOn}

@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
-import { ButlerNoticeRail, type NoticeTurn } from '../components/ButlerNoticeRail';
+import { cardIdOf, relayTierOf, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { ACTION_LABEL } from '../components/ButlerApprovals';
 import { DeliverableMaterial } from '../components/DeliverableMaterial';
 import { ReviewWorkbench } from '../components/ReviewWorkbench';
@@ -85,6 +85,9 @@ export interface ChatTurn {
   role: 'you' | 'butler';
   text: string;
   process?: FctProcess;
+  /** 事件驱动的开口（留言签的卡）:热线不渲染（owner 2026-12-12「工头留言不该进热线,
+   *  学管家台分流」）——热线只留主人主动问的对话;event 开口走 ✉ 留言签。 */
+  origin?: string;
 }
 
 /** 工具输入的一行摘要（管家台同款规则）：常见字段优先,否则 JSON 截断。 */
@@ -173,8 +176,10 @@ export function ChatPanel({
   };
   const logRef = useRef<HTMLDivElement | null>(null);
   // 默认只渲染最近 10 条（owner 2026-12-09「打开别从顶滚到底」）;展开看全量。
-  const earlier = Math.max(0, turns.length - 10);
-  const visible = expanded ? turns : turns.slice(-10);
+  // 分流（owner 2026-12-12,管家台同款）:事件驱动的开口不进热线——留言签的卡才是它的家。
+  const spoken = turns.filter((turn) => !(turn.role === 'butler' && turn.origin === 'event'));
+  const earlier = Math.max(0, spoken.length - 10);
+  const visible = expanded ? spoken : spoken.slice(-10);
   // 每次开板、每条新消息、流式增量都钉在底部。
   useEffect(() => {
     const el = logRef.current;
@@ -306,21 +311,116 @@ export function NoticesPanel({
   dismissedIds: string[];
   onDismissRead: () => void;
 }) {
+  /* 游戏式公告板（owner 2026-12-12 第三轮「跳出原思路,像游戏画面,去掉小字提示」）：
+   * 顶部一块大计数牌（等你/知会像分数），下面按需求挂公告卡——左侧一枚印章：
+   * 红色「!」= 等你拍板，蓝色「·」= 知会。卡上只有时间、正文、【等你】徽；
+   * 没有来源小签、没有说明小字。点卡展开；展开后可直接回话。 */
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  /** 快速过滤「只看等你」（owner 2026-12-12）。 */
+  const [waitingOnly, setWaitingOnly] = useState(false);
+  const events = turns
+    .filter((turn) => turn.role === 'butler' && turn.origin === 'event')
+    .filter((turn) => !dismissedIds.includes(cardIdOf(turn)))
+    .reverse();
+  const tally = { waiting: 0, info: 0 };
+  for (const turn of events) {
+    if (!readIds.includes(cardIdOf(turn))) tally[relayTierOf(turn.text).tier === 'waiting' ? 'waiting' : 'info'] += 1;
+  }
+  const clearable = events.filter((turn) => readIds.includes(cardIdOf(turn))).map(cardIdOf);
+  const groups: { key: string; name: string; turns: NoticeTurn[] }[] = [];
+  const byKey = new Map<string, { key: string; name: string; turns: NoticeTurn[] }>();
+  for (const turn of events) {
+    // 过滤（owner 2026-12-12「支持快速过滤等你」）:只看等你档。
+    if (waitingOnly && relayTierOf(turn.text).tier !== 'waiting') continue;
+    const key = turn.req ?? '';
+    let group = byKey.get(key);
+    if (!group) {
+      group = { key, name: turn.reqTitle || turn.req || '全厂', turns: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.turns.push(turn);
+  }
+  // 排序（owner 2026-12-12「等你排序尽量靠前」）:有等你的组提到最前;
+  // 组内等你档在前,同档按时间新在前。
+  const tierOf = (turn: NoticeTurn) => (relayTierOf(turn.text).tier === 'waiting' ? 0 : 1);
+  for (const group of groups) group.turns.sort((a, b) => tierOf(a) - tierOf(b) || (a.at < b.at ? 1 : -1));
+  groups.sort((a, b) => {
+    const aw = a.turns.some((turn) => tierOf(turn) === 0) ? 0 : 1;
+    const bw = b.turns.some((turn) => tierOf(turn) === 0) ? 0 : 1;
+    return aw - bw;
+  });
+  const toggle = (id: string) => {
+    setOpenId((cur) => (cur === id ? null : id));
+    if (!readIds.includes(id)) onMarkRead(id);
+  };
   return (
-    <>
-      <span className="fct-fntag">承载：消息卡片栏（ButlerNoticeRail 原件——按需求分组/未读点/快捷回复/清除已读）</span>
-      <p className="fct-fnnote">工头开口找你的事都在这：事件驱动的出卡片，主人问话走热线不走签。快捷回复带卡片摘要直接回。</p>
-      <div className="fct-noticeswrap">
-        <ButlerNoticeRail
-          turns={turns}
-          readIds={readIds}
-          onMarkRead={onMarkRead}
-          onQuickSend={onQuickSend}
-          dismissedIds={dismissedIds}
-          onDismissRead={onDismissRead}
-        />
-      </div>
-    </>
+    <div className="fct-mail">
+      <header className="fct-mail-head">
+        <span className="mail-icon" aria-hidden="true">📮</span>
+        <div className="mail-tallies">
+          <span className="tally waiting"><b>{tally.waiting}</b><i>等你</i></span>
+          <span className="tally info"><b>{tally.info}</b><i>知会</i></span>
+        </div>
+        <button
+          type="button"
+          className={`mail-filter${waitingOnly ? ' on' : ''}`}
+          aria-pressed={waitingOnly}
+          onClick={() => setWaitingOnly((on) => !on)}
+        >
+          只看等你
+        </button>
+        {clearable.length > 0 && (
+          <button type="button" className="mail-clear" onClick={() => onDismissRead()}>清已读</button>
+        )}
+      </header>
+      {events.length === 0 && <p className="mail-empty">{waitingOnly ? '没有等你的事，板上都是知会。' : '板上空着——有事工头会钉上来。'}</p>}
+      {groups.map((group) => (
+        <section key={group.key} className="mail-grp">
+          <header className="mail-grp-h"><b>{group.name}</b></header>
+          {group.turns.map((turn) => {
+            const id = cardIdOf(turn);
+            const open = openId === id;
+            const unread = !readIds.includes(id);
+            const { tier, body } = relayTierOf(turn.text);
+            return (
+              <article
+                key={id}
+                className={`mail-card ${tier}${open ? ' open' : ''}${unread ? ' unread' : ''}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => toggle(id)}
+                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}
+              >
+                <span className="seal" aria-hidden="true">{tier === 'waiting' ? '!' : '·'}</span>
+                <div className="mail-main">
+                  <div className="mail-meta">
+                    {tier === 'waiting' && <span className="mail-tag">等你拍板</span>}
+                    <time>{timeWord(turn.at)}</time>
+                    {unread && <i className="spark" aria-label="新" />}
+                  </div>
+                  <div className="mail-body" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(body) }} />
+                  {open && (
+                    <div className="mail-reply" onClick={(event) => event.stopPropagation()}>
+                      <input
+                        value={draft}
+                        placeholder="回工头一句…"
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && draft.trim()) { onQuickSend(turn.text, draft.trim()); setDraft(''); }
+                        }}
+                      />
+                      <button type="button" disabled={!draft.trim()} onClick={() => { if (draft.trim()) { onQuickSend(turn.text, draft.trim()); setDraft(''); } }}>发送</button>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -681,6 +781,32 @@ export function DlvPanel({ entries, onToast }: { entries: DlvEntry[]; onToast: (
 
 /* ═══ 出货口 & 仓库 ═══ */
 
+/* 游戏物品栏式的木箱图标（owner 2026-12-12「仓库要充满游戏元素」）:
+   2.5D 木箱,墨边,Q 版;待入仓带琥珀封条,已入仓灰调。 */
+function CrateIcon({ tone }: { tone: 'ship' | 'store' }) {
+  const front = tone === 'ship' ? '#c9a27a' : '#a8a08f';
+  const side = tone === 'ship' ? '#a8835a' : '#8b8578';
+  const top = tone === 'ship' ? '#e0c096' : '#c4bcaa';
+  const seal = tone === 'ship' ? '#ffb020' : '#7c8794';
+  return (
+    <svg viewBox="0 0 64 52" width="58" height="48" aria-hidden="true">
+      <g stroke="#2b3440" strokeWidth="2.4" strokeLinejoin="round">
+        <polygon points="10,18 24,10 54,10 40,18" fill={top} />
+        <rect x="10" y="18" width="30" height="26" fill={front} />
+        <polygon points="40,18 54,10 54,36 40,44" fill={side} />
+        <path d="M12 26 H38 M12 34 H38" stroke="#8a6a4a" strokeWidth="1.4" opacity="0.7" />
+        <path d="M12 18 L38 44" stroke="#8a6a4a" strokeWidth="1.6" opacity="0.55" />
+        <circle cx="14" cy="20.5" r="1.3" fill="#2b3440" stroke="none" />
+        <circle cx="36" cy="20.5" r="1.3" fill="#2b3440" stroke="none" />
+        <circle cx="14" cy="41.5" r="1.3" fill="#2b3440" stroke="none" />
+        <circle cx="36" cy="41.5" r="1.3" fill="#2b3440" stroke="none" />
+        {/* 封条 */}
+        <rect x="22" y="26" width="14" height="8" rx="2" fill={seal} />
+      </g>
+    </svg>
+  );
+}
+
 export function ShipPanel({
   done, archived, onDossier,
 }: {
@@ -688,44 +814,96 @@ export function ShipPanel({
   archived: { req: string; title: string; stage: string }[];
   onDossier: (req: string) => void;
 }) {
+  /* 游戏物品栏仓库（owner 2026-12-12「弹框充满游戏元素」）:
+   * 一块木牌招牌 + 两层货架;每件工单是一枚木箱,箱上贴着封条(待收/封存),
+   * 点箱子开档案。空架的角落趴着一只打盹的看门狗。 */
+  const rack = (rows: { req: string; title: string; stage: string }[], tone: 'ship' | 'store') => (
+    <div className={`ware-rack ${tone}`}>
+      <div className="ware-items">
+        {rows.map((row) => (
+          <button key={row.req} type="button" className="ware-crate" onClick={() => onDossier(row.req)} title={row.title}>
+            <CrateIcon tone={tone} />
+            <span className="ware-tag">{row.title}</span>
+            <span className={`ware-stamp ${tone}`}>{tone === 'ship' ? '待收' : '封存'}</span>
+          </button>
+        ))}
+        {rows.length === 0 && (
+          <div className="ware-empty">
+            <span aria-hidden="true">{tone === 'ship' ? '🏷' : '🐕'}</span>
+            <p>{tone === 'ship' ? '货架空着' : '仓库空着——狗在这儿打盹'}</p>
+          </div>
+        )}
+      </div>
+      <div className="ware-plank" aria-hidden="true" />
+    </div>
+  );
   return (
-    <>
-      <span className="fct-fntag">承载：需求列表三视图（进行中=广场桌上 / 已完成=桌上完工 / 已归档=仓库）</span>
-      <div className="fct-msec">已完成 · 等入仓（{done.length}）</div>
-      {done.length === 0 && <p className="fct-fnnote">还没有完工的单。</p>}
-      {done.map((row) => (
-        <div key={row.req} className="fct-mrow">
-          <span className="grow">{row.title} <small>· {requirementStageLabel(row.stage as never)}</small></span>
-          <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => onDossier(row.req)} onKeyDown={(e) => { if (e.key === 'Enter') onDossier(row.req); }}>档案</i>
-        </div>
-      ))}
-      <div className="fct-msec">仓库 · 已归档（{archived.length}）</div>
-      {archived.length === 0 && <p className="fct-fnnote">仓库空着。</p>}
-      {archived.map((row) => (
-        <div key={row.req} className="fct-mrow" style={{ opacity: 0.65 }}>
-          <span className="grow">{row.title}</span>
-          <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => onDossier(row.req)} onKeyDown={(e) => { if (e.key === 'Enter') onDossier(row.req); }}>档案</i>
-        </div>
-      ))}
-      <p className="fct-fnnote">恢复入仓的工单回到线上：在管家页的需求卡里操作（工厂只看不碰私权）。</p>
-    </>
+    <div className="fct-ware">
+      <section className="ware-zone">
+        <header className="ware-zone-h">
+          <span className="ware-zone-chip ship">待入仓</span>
+          <span className="ware-zone-n">{done.length}</span>
+        </header>
+        {rack(done, 'ship')}
+      </section>
+      <section className="ware-zone">
+        <header className="ware-zone-h">
+          <span className="ware-zone-chip store">已入仓</span>
+          <span className="ware-zone-n">{archived.length}</span>
+        </header>
+        {rack(archived, 'store')}
+      </section>
+    </div>
   );
 }
 
 /* ═══ 投递看门狗 ═══ */
 
 export function WatchdogPanel({ entries }: { entries: InboxButlerTraceEntry[] }) {
-  const hits = entries.filter((entry) => entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted');
+  /* 保安牌回归保安牌（owner 2026-12-12「看门狗和电报的区别」）:只答「现在有没有会话
+   * 没接住转达」——按会话聚合、只看最近 24 小时;同一会话连环吠算一处,带次数徽。
+   * 历史账在电报里,这里不翻。 */
+  const DAY_MS = 24 * 60 * 60_000;
+  const recent = entries.filter((entry) => Date.now() - Date.parse(entry.at) < DAY_MS);
+  const hits = recent.filter((entry) => entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted');
+  // 按会话聚合:summary 里「thread msg_xxx」即吠的对象。
+  const byThread = new Map<string, { thread: string; last: InboxButlerTraceEntry; count: number }>();
+  for (const entry of hits) {
+    const m = /thread (msg_[A-Za-z0-9]+)/.exec(entry.summary);
+    const thread = m?.[1] ?? 'unknown';
+    const found = byThread.get(thread);
+    if (found) {
+      found.count += 1;
+      if (entry.at > found.last.at) found.last = entry;
+    } else {
+      byThread.set(thread, { thread, last: entry, count: 1 });
+    }
+  }
+  const sessions = [...byThread.values()].sort((a, b) => (a.last.at < b.last.at ? 1 : -1));
   return (
     <>
-      <span className="fct-fntag">承载：投递看门狗（DELIVERY_WATCH_MS = 5 分钟）</span>
-      <p className="fct-fnnote">工单派给工人后 <b>5 分钟没开机</b>，工头自动递卡上报——工厂里不允许有悄悄停了的机器。</p>
-      {hits.length === 0 && <p className="fct-fnnote">巡线正常：没有超时的派单。</p>}
-      <div className="fct-tl">
-        {hits.slice(0, 12).map((entry) => (
-          <p key={entry.id}><span className="tm">{timeWord(entry.at)}</span>{entry.summary}</p>
-        ))}
+      <div className={`fct-dogstate${sessions.length > 0 ? ' bark' : ''}`}>
+        <span className="dog" aria-hidden="true">{sessions.length > 0 ? '🐕' : '😴'}</span>
+        <div className="tx">
+          <b>{sessions.length > 0 ? `汪！${sessions.length} 个会话没接住转达` : '巡线一切正常'}</b>
+          <small>{sessions.length > 0 ? '最近 24 小时内派话 5 分钟没开工的会话——下面按会话列出,最近一次的吠在前' : '最近 24 小时每张派话 5 分钟内都有人开工,没有悄悄停下的机器'}</small>
+        </div>
       </div>
+      <p className="fct-fnnote">工单派给工人后 <b>5 分钟没开机</b>，工头自动递卡上报。这里只看最近 24 小时、按会话聚合；历史记录在📜电报里翻。</p>
+      {sessions.length === 0 && <p className="fct-fnnote" style={{ marginTop: 4 }}>今天没有超时 🎉</p>}
+      {sessions.length > 0 && (
+        <div className="fct-doglist">
+          {sessions.map(({ thread, last, count }) => (
+            <p key={thread}>
+              <span className="paw" aria-hidden="true">🐾</span>
+              <span className="tm">{timeWord(last.at)}</span>
+              <span className="th">会话 {thread.slice(0, 14)}…</span>
+              {count > 1 && <span className="cnt">×{count}</span>}
+              <span className="hint">{timeWord(last.at)} 吠的,话还没被接住</span>
+            </p>
+          ))}
+        </div>
+      )}
     </>
   );
 }
