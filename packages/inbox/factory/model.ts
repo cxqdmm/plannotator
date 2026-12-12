@@ -95,7 +95,9 @@ export interface FactoryView {
   pending: number;
   /** 工头最近一句话（没有就空串）。 */
   foremanText: string;
-  foremanUnread: number;
+  /** 留言未读分档（owner 2026-12-12）:waiting=【等你】,info=【知会】。 */
+  foremanWaiting: number;
+  foremanInfo: number;
   foremanBusy: boolean;
   telegram: TelegramView[];
   /** 看门狗超时件数（狗叫不叫）。 */
@@ -118,7 +120,9 @@ export interface FactoryInput {
   /** 会话 id → 列表行（取会话名）。 */
   rowsByThread: Map<string, { subject?: string | null }>;
   foremanText: string;
-  foremanUnread: number;
+  /** 留言未读分档（owner 2026-12-12）:waiting=【等你】,info=【知会】。 */
+  foremanWaiting: number;
+  foremanInfo: number;
   foremanBusy: boolean;
 }
 
@@ -216,7 +220,8 @@ export function buildView(input: FactoryInput): FactoryView | null {
     workers,
     pending: pending.length,
     foremanText: shortName(input.foremanText, 40),
-    foremanUnread: input.foremanUnread,
+    foremanWaiting: input.foremanWaiting,
+    foremanInfo: input.foremanInfo,
     foremanBusy: input.foremanBusy,
     telegram,
     watchdog: telegram.filter((entry) => entry.hot).length,

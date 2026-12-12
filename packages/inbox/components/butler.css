@@ -1213,3 +1213,9 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
 .ib-bmsg p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--foreground); white-space: pre-wrap; word-break: break-word; }
 /* 数字化工厂入口（owner 2026-12-10）：管家台工具条的链接钮。 */
 a.ib-desk-tool { display: inline-flex; align-items: center; color: var(--foreground); text-decoration: none; }
+
+/* 转达判档（owner 2026-12-12 留言签分档）:【等你】=球在主人手里——琥珀描边卡+「等你」签;
+   【知会】=普通卡,不染。前缀在渲染时剥掉,不进正文。 */
+.ib-notice-rail .ncard.is-waiting { box-shadow: 0 0 0 1.5px color-mix(in oklab, #b45309 55%, transparent), var(--ib-pane-shadow-soft, 0 8px 22px -12px rgba(58,54,44,0.2)); }
+.ib-notice-rail .ncard.is-waiting .k.wait { color: #b45309; background: color-mix(in oklab, #b45309 10%, #fff); }
+.ib-notice-h .n.wait { color: #b45309; font-weight: 650; margin-left: 6px; }

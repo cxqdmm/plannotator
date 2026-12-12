@@ -230,7 +230,7 @@ export async function createFactoryWorld(
     buildings.setPending(view.pending);
     buildings.setStoreCount(store);
     buildings.setWatchdog(view.watchdog);
-    owl.setState({ unread: view.foremanUnread, busy: view.foremanBusy });
+    owl.setState({ unread: view.foremanWaiting, busy: view.foremanBusy });
   };
 
   // 演出落点：箱子所在桌的桌前（仓库里的箱子落在仓库门口）。

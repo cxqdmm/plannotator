@@ -17,7 +17,7 @@ import { putThread } from '../data/queries/thread';
 import { useRequirements } from '../requirements/useRequirements';
 import { subscribeRequirementFrames } from '../requirements/frames';
 import { EmbeddedThread } from '../requirements/EmbeddedThread';
-import { noticeUnreadCount, type NoticeTurn } from '../components/ButlerNoticeRail';
+import { relayCount, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { archiveRequirement, startCodeReview } from '../requirements/api';
 import { FactoryScene } from './FactoryScene';
 import { ActionModal, FactoryHud, OrdersPanel, ProgressPanel, type ActionBucket, type Banner } from './FactoryHud';
@@ -171,7 +171,7 @@ function FactoryPage() {
     setNoticeRead([]);
     writeJson('ib-butler-cards-read', []);
   };
-  const noticeUnread = noticeUnreadCount(noticeTurns, noticeRead, noticeDismissed);
+  const tiers = relayCount(noticeTurns, noticeRead, noticeDismissed);
 
   /* ── 视图：原始数据 → 场景画什么；两次视图的差 → 演出 ── */
   const foremanText = useMemo(() => chatTurns.filter((turn) => turn.role === 'butler').at(-1)?.text.trim() ?? '', [chatTurns]);
@@ -187,10 +187,11 @@ function FactoryPage() {
         requirements,
         rowsByThread,
         foremanText,
-        foremanUnread: noticeUnread,
+        foremanWaiting: tiers.waiting,
+        foremanInfo: tiers.info,
         foremanBusy: chatBusy,
       }),
-    [data, requirements, rowsByThread, foremanText, noticeUnread, chatBusy],
+    [data, requirements, rowsByThread, foremanText, noticeTurns, noticeRead, noticeDismissed, chatBusy],
   );
   const prevView = useRef<FactoryView | null>(null);
   useEffect(() => {
@@ -445,7 +446,7 @@ function FactoryPage() {
               <button type="button" className="fct-popclose" onClick={() => setPanel(null)}>收起 ESC</button>
             </div>
             <div className="fct-popbody">
-              {panel === 'foreman' && <ChatPanel turns={chatTurns} live={chatLive} busy={chatBusy} onSend={chatSend} onStop={chatStop} />}
+              {panel === 'foreman' && <ChatPanel turns={chatTurns} live={chatLive} busy={chatBusy} onSend={chatSend} onStop={chatStop} mentions={(view?.crates ?? []).filter((crate) => crate.station !== 'store').map((crate) => ({ id: crate.req, title: crate.title }))} />}
               {panel === 'notices' && (
                 <NoticesPanel
                   turns={noticeTurns}

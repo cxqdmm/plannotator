@@ -96,10 +96,12 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, ban
       <div className="fct-callrow">
         <button
           type="button"
-          className={`fct-call notices${view && view.foremanUnread > 0 ? ' hot' : ''}`}
+          className={`fct-call notices${view && view.foremanWaiting > 0 ? ' hot' : ''}`}
           onClick={() => onOpen('notices')}
         >
-          ✉ 工头留言{view && view.foremanUnread > 0 ? ` · ${view.foremanUnread} 条未读` : ' · 无未读'}
+          {view && view.foremanWaiting > 0
+            ? `✉ 等你 ${view.foremanWaiting}`
+            : `✉ 工头留言${view && view.foremanInfo > 0 ? ` · ${view.foremanInfo} 知会` : ' · 无未读'}`}
         </button>
         {view && view.pending > 0 && (
           <button type="button" className="fct-call" onClick={() => onOpen('review')}>✍ 厂长呼叫 · {view.pending} 件等签字</button>

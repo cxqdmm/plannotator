@@ -32,6 +32,32 @@ export function noticeUnreadCount(turns: NoticeTurn[], readIds: string[], dismis
 
 /** 来源签：唤醒 / 组处理 / 回顾——卡片上的小签词。 */
 const CHANNEL_WORD: Record<string, string> = { wake: '唤醒', group: '组处理', review: '回顾' };
+
+/** 转达判档（owner 2026-12-12 留言签分档「哪些话需要主人介入」）:管家开口第一行带
+ *  【等你】/【知会】前缀（butler-relay 技能判）。前端只认前缀渲染:等你=红(球在主人
+ *  手里)、知会=蓝(看一眼即可);无前缀的旧消息/漏标按知会——不误报红。
+ *  解析工具导出,管家页与数字工厂页共用一份。 */
+export type RelayTier = 'waiting' | 'info';
+export function relayTierOf(text: string): { tier: RelayTier; body: string } {
+  const m = /^[\s\S]*?【(等你|知会)】\s*/.exec(text);
+  if (!m) return { tier: 'info', body: text };
+  // 前缀只认开头第一处（回顾回合是「【对主人说】【等你】…」形态——两种都剥）。
+  const head = text.replace(/^【对主人说】\s*/, '');
+  const m2 = /^【(等你|知会)】\s*/.exec(head);
+  if (!m2) return { tier: 'info', body: text };
+  return { tier: m2[1] === '等你' ? 'waiting' : 'info', body: head.slice(m2[0].length) };
+}
+export function relayCount(turns: NoticeTurn[], readIds: string[], dismissedIds: string[] = []): { waiting: number; info: number } {
+  let waiting = 0;
+  let info = 0;
+  for (const turn of turns) {
+    if (turn.role !== 'butler' || turn.origin !== 'event') continue;
+    if (dismissedIds.includes(cardIdOf(turn)) || readIds.includes(cardIdOf(turn))) continue;
+    if (relayTierOf(turn.text).tier === 'waiting') waiting += 1;
+    else info += 1;
+  }
+  return { waiting, info };
+}
 const CHANNEL_CLASS: Record<string, string> = { wake: '', group: 'group', review: 'review' };
 
 function timeOf(at: string): string {
@@ -63,6 +89,8 @@ export function ButlerNoticeRail({
     .reverse(); // 最新在上
   const clearable = events.filter((turn) => readIds.includes(cardIdOf(turn))).map(cardIdOf);
   const unread = events.filter((turn) => !readIds.includes(cardIdOf(turn))).length;
+  // 分档计数（owner 2026-12-12）:红的是等主人的,蓝的是知会——主人先处理红。
+  const tiers = relayCount(turns, readIds, dismissedIds);
   /** 展开的卡（本组件内的展开态;已读持久化归调用方）。展开时整栏变宽（owner 2026-12-06
    *  「点击消息后应该变宽一点,不然主人没法读」）。 */
   const [openId, setOpenId] = useState<string | null>(null);
@@ -93,6 +121,7 @@ export function ButlerNoticeRail({
       <div className="ib-notice-h">
         <b>管家消息</b>
         <span className="n" data-count>{unread > 0 ? `${unread} 未读` : '都读过了'}</span>
+        {tiers.waiting > 0 && <span className="n wait" data-wait>🔴 等你 {tiers.waiting}</span>}
         {clearable.length > 0 && onDismissRead && (
           <button
             type="button"
@@ -122,7 +151,7 @@ export function ButlerNoticeRail({
           return (
             <div
               key={id}
-              className={`ncard${isUnread ? ' unread' : ''}${open ? ' open' : ''}`}
+              className={`ncard${isUnread ? ' unread' : ''}${open ? ' open' : ''}${relayTierOf(turn.text).tier === 'waiting' ? ' is-waiting' : ''}`}
               role="button"
               tabIndex={0}
               onClick={() => toggle(id)}
@@ -130,12 +159,13 @@ export function ButlerNoticeRail({
             >
               <div className="top">
                 <span className={`k ${CHANNEL_CLASS[turn.channel ?? ''] ?? ''}`}>{CHANNEL_WORD[turn.channel ?? ''] ?? '消息'}</span>
+                {(() => { const { tier } = relayTierOf(turn.text); return tier === 'waiting' ? <span className="k wait" data-tier="waiting">等你</span> : null; })()}
                 <span className="t">{timeOf(turn.at)}</span>
                 {isUnread && <span className="dot" />}
               </div>
               {/* 正文走 markdown 渲染器（owner 2026-12-06「消息内容也要用 markdown 渲染器」）:
                   与对话同款 chatMarkdownHtml 净化渲染,粗体/列表/链接就地成型。 */}
-              <div className="txt" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(turn.text) }} />
+              <div className="txt" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(relayTierOf(turn.text).body) }} />
               {open && onQuickSend && (
                 <div className="quick-reply" data-quick onClick={(event) => event.stopPropagation()}>
                   <input

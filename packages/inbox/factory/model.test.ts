@@ -28,7 +28,8 @@ const input = (over: Partial<FactoryInput> = {}): FactoryInput => ({
   requirements: [],
   rowsByThread: new Map(),
   foremanText: '',
-  foremanUnread: 0,
+  foremanWaiting: 0,
+  foremanInfo: 0,
   foremanBusy: false,
   ...over,
 });

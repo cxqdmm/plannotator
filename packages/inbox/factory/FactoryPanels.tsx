@@ -130,7 +130,7 @@ function FctProc({ process, streaming, answered }: { process: FctProcess; stream
 }
 
 export function ChatPanel({
-  turns, live, busy, onSend, onStop,
+  turns, live, busy, onSend, onStop, mentions,
 }: {
   turns: ChatTurn[];
   /** 最后一轮正在流式时的过程（思考/工具帧实时落进来）。 */
@@ -138,10 +138,39 @@ export function ChatPanel({
   busy: boolean;
   onSend: (text: string, files: { name: string; mime: string; data: string }[]) => void;
   onStop: () => void;
+  /** @ 候选（owner 2026-12-12「@后出需求选择下拉」）:在線需求 { id, title }。 */
+  mentions: { id: string; title: string }[];
 }) {
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<{ name: string; mime: string; data: string }[]>([]);
   const [expanded, setExpanded] = useState(false);
+  /* @提及:输入里的光标前最后一个「@词」;有候选项时上下键选、Enter/点选回填「《标题》」、Esc 关。 */
+  const [mentionPick, setMentionPick] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const mentionState = (() => {
+    const el = inputRef.current;
+    const at = el ? el.selectionStart ?? draft.length : draft.length;
+    const upto = draft.slice(0, at);
+    const m = /@([^@\s]{0,24})$/.exec(upto);
+    if (!m) return null;
+    const query = m[1] ?? '';
+    const hits = mentions.filter((entry) => entry.title.toLowerCase().includes(query.toLowerCase())).slice(0, 6);
+    return hits.length > 0 ? { query, start: at - query.length - 1, hits } : null;
+  })();
+  const applyMention = (entry: { id: string; title: string }) => {
+    const el = inputRef.current;
+    const at = el ? el.selectionStart ?? draft.length : draft.length;
+    const upto = draft.slice(0, at);
+    const m = /@([^@\s]{0,24})$/.exec(upto);
+    if (!m) return;
+    const insert = `《${entry.title}》`;
+    setDraft(draft.slice(0, at - (m[1]?.length ?? 0) - 1) + insert + draft.slice(at));
+    requestAnimationFrame(() => {
+      const pos = at - (m[1]?.length ?? 0) - 1 + insert.length;
+      el?.focus();
+      el?.setSelectionRange(pos, pos);
+    });
+  };
   const logRef = useRef<HTMLDivElement | null>(null);
   // 默认只渲染最近 10 条（owner 2026-12-09「打开别从顶滚到底」）;展开看全量。
   const earlier = Math.max(0, turns.length - 10);
@@ -196,11 +225,37 @@ export function ChatPanel({
         </div>
       )}
       <div className="fct-chatinput">
+        {mentionState && (
+          <div className="fct-mention" role="listbox" aria-label="提到需求">
+            {mentionState.hits.map((entry, index) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="option"
+                aria-selected={index === mentionPick}
+                className={index === mentionPick ? 'on' : ''}
+                onMouseDown={(event) => { event.preventDefault(); applyMention(entry); }}
+                onMouseEnter={() => setMentionPick(index)}
+              >
+                <b>《{entry.title}》</b>
+              </button>
+            ))}
+          </div>
+        )}
         <input
+          ref={inputRef}
           value={draft}
-          placeholder="对工头说…（Enter 发送）"
-          onChange={(event) => setDraft(event.target.value)}
+          placeholder="对工头说…（@ 提需求，Enter 发送）"
+          onChange={(event) => { setDraft(event.target.value); setMentionPick(0); }}
+          onScroll={() => {/* 光标移动不改 selectionStart 的读取 */}}
+          onClick={() => setMentionPick(0)}
           onKeyDown={(event) => {
+            if (mentionState) {
+              if (event.key === 'ArrowDown') { event.preventDefault(); setMentionPick((pick) => (pick + 1) % mentionState.hits.length); return; }
+              if (event.key === 'ArrowUp') { event.preventDefault(); setMentionPick((pick) => (pick - 1 + mentionState.hits.length) % mentionState.hits.length); return; }
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); applyMention(mentionState.hits[mentionPick]!); return; }
+              if (event.key === 'Escape') { event.preventDefault(); setDraft(draft + ' '); return; }
+            }
             if (event.key === 'Enter' && !event.nativeEvent.isComposing) send();
           }}
         />

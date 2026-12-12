@@ -750,3 +750,42 @@ body.fct-bench-open .ib-workbench-rail { border-right: 2px dashed var(--fct-line
 @media (max-width: 1180px) {
   .fct-boardchip > b { display: none; }
 }
+
+/* ── @提及下拉（owner 2026-12-12「@后出需求选择下拉,方便指定需求」）──
+   输入框上方浮出贴纸面板;↑↓选、Enter/点选回填《标题》、Esc 关。 */
+.fct-chatinput { position: relative; }
+.fct-mention {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  min-width: 240px;
+  max-width: 100%;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--fct-paper, #fffdf5);
+  border: 2px solid var(--fct-ink, #2b3440);
+  box-shadow: 0 3px 0 var(--fct-ink, #2b3440), 0 10px 24px rgba(31, 41, 51, 0.18);
+}
+.fct-mention button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--fct-ink, #2b3440);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fct-mention button.on { background: color-mix(in srgb, var(--fct-amber, #ffb020) 22%, #fffdf5); }
+.fct-mention button:hover { background: color-mix(in srgb, var(--fct-amber, #ffb020) 14%, #fffdf5); }
