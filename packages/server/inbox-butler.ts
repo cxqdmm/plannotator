@@ -597,6 +597,7 @@ export class Butler {
       "",
       `台账（存量——还站着的球与待办）：${join(this.dir, "ledger", `${input.req}.md`)}——先读它再动手。`,
       "请处理这一组事件：该答的答（tell-session）、该转达的转达、该送审的送审（request-review）；做完即可，这组事件随即视为已消费。",
+      "对主人开口的第一行按 butler-relay 技能判档开场：【等你】（球在主人手里）或【知会】（看一眼即可）；审批走签字台不要在留言里重复报。",
     ].join("\n");
     this.running += 1;
     try {

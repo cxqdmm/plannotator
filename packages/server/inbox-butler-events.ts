@@ -701,16 +701,16 @@ function butlerDirectiveOf(event: ButlerEvent): string | null {
       return "调 request-review 挂上审批，等主人裁决";
     }
     case "thread.agent_question":
-      return "把问题转达主人（自己能答则先答），等主人答复";
+      return "把问题转达主人（自己能答则先答），等主人答复——转达按 butler-relay 技能判档开场（【等你】/【知会】）";
     case "session.failed":
-      return "向主人报告失败原因与重试建议";
+      return "向主人报告失败原因与重试建议——转达按 butler-relay 技能判档开场";
     case "butler.action.approved":
-      return "按结果回复主人并提下一步（如启动执行会话）";
+      return "按结果回复主人并提下一步（如启动执行会话）——回复按 butler-relay 技能判档开场";
     case "butler.action.denied":
     case "butler.action.failed":
-      return "把主人的决定/失败原因如实转告，并提出修正路径";
+      return "把主人的决定/失败原因如实转告，并提出修正路径——转告按 butler-relay 技能判档开场";
     case "thread.agent_action":
-      return "把需要主人动手的事转达主人，等主人做完再继续";
+      return "把需要主人动手的事转达主人，等主人做完再继续——转达按 butler-relay 技能判档开场（多半是【等你】）";
     case "requirement.expecting":
       return event.nag?.stalled ? "不再催，向主人上报会话可能卡住" : "用 tell-session 提醒会话交付 spec";
     default:
