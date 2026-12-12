@@ -21,6 +21,10 @@ interface Desk {
   steam: Graphics;
   /** 完工才现形的「入仓」贴纸按钮。 */
   storeBtn: Container;
+  /** 需求色小旗（完工染绿）。 */
+  flag: Graphics;
+  /** 完工金印章。 */
+  stamp: Graphics;
   working: boolean;
   done: boolean;
   /** 自己占的坑位（读书序）；补洞时换坑。 */
@@ -83,65 +87,93 @@ export function createDesks(hooks: DesksHooks): Desks {
     const g = new Graphics();
     // 坐标：桌面 TOP（顶面）、柜身正面高 DESK_FRONT_H。
     const TOP = -DESK_FRONT_H - 24;
-    // 桌腿先画（压在桌面下面）。
-    for (const x of [-DESK_W / 2 + 12, DESK_W / 2 - 12]) {
-      g.roundRect(x - 5, -10, 10, 12, 3).fill(shade(WOOD, -0.2)).stroke({ width: 2, color: INK });
+    const accent = data.color;
+    // ── 地垫（owner 2026-12-12 美术升级「每桌一个颜色身份」）:需求色低饱和毡垫 ──
+    g.roundRect(-DESK_W / 2 - 16, -4, DESK_W + 32, 22, 11)
+      .fill({ color: accent, alpha: 0.2 })
+      .stroke({ width: 2, color: INK, alpha: 0.28 });
+    // ── 桌腿（前后四条）+ 横撑 ──
+    for (const x of [-DESK_W / 2 + 16, DESK_W / 2 - 16]) {
+      g.roundRect(x - 5, -26, 10, 30, 4).fill(shade(WOOD, -0.28)).stroke({ width: 2.2, color: INK });
     }
-    softShadow(g, 4, 4, DESK_W / 2, 10, 0.2);
-    // 工作台柜体：厚实木台面 + 两只工具箱抽屉。
-    block(g, 0, 0, DESK_W, DESK_FRONT_H, 24, WOOD, WOOD_TOP, 8);
-    for (const dy of [TOP + 7, TOP + 15]) {
-      g.moveTo(-DESK_W / 2 + 10, dy).lineTo(DESK_W / 2 - 10, dy).stroke({ width: 1.5, color: shade(WOOD, 0.2), alpha: 0.9 });
+    g.roundRect(-DESK_W / 2 + 14, -12, DESK_W - 28, 5, 2.5).fill(shade(WOOD, -0.34)).stroke({ width: 1.6, color: INK });
+    softShadow(g, 4, 6, DESK_W / 2 + 8, 10, 0.2);
+    // ── 桌身：圆角柜体 + 出檐台面（厚实感） ──
+    block(g, 0, 0, DESK_W - 18, DESK_FRONT_H + 6, 26, WOOD, WOOD_TOP, 10);
+    // 台面出檐（比柜体宽一圈,影子压在柜体上）。
+    g.roundRect(-DESK_W / 2 - 5, TOP - 7, DESK_W + 10, 11, 5).fill(WOOD_TOP).stroke({ width: 2.6, color: INK });
+    g.roundRect(-DESK_W / 2 - 5, TOP + 1, DESK_W + 10, 3, 1.5).fill(shade(WOOD, -0.22));
+    // 台面木纹。
+    for (const dy of [TOP - 12, TOP - 17]) {
+      g.moveTo(-DESK_W / 2 + 12, dy).lineTo(DESK_W / 2 - 12, dy).stroke({ width: 1.4, color: shade(WOOD_TOP, 0.18), alpha: 0.8 });
     }
-    for (const x of [-DESK_W / 2 + 20, DESK_W / 2 - 76]) {
-      g.roundRect(x, -31, 56, 12, 4).fill(shade(WOOD, -0.15)).stroke({ width: 2, color: INK });
-      g.roundRect(x + 20, -27, 16, 3.5, 1.75).fill(INK);
+    // 正面两只抽屉 + 金属拉手。
+    for (const x of [-DESK_W / 2 + 26, DESK_W / 2 - 86]) {
+      g.roundRect(x, -32, 60, 14, 5).fill(shade(WOOD, -0.12)).stroke({ width: 2, color: INK });
+      g.roundRect(x + 22, -27, 16, 4, 2).fill(0x7c8794).stroke({ width: 1.4, color: INK });
     }
-    // 工具挂板：立在工作台右后方,挂着锤子和扳手。
-    g.roundRect(24, TOP - 64, 92, 64, 6).fill(0xf2e2c4).stroke({ width: 2.5, color: INK });
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 5; c++) g.circle(34 + c * 17, TOP - 57 + r * 10, 1.4).fill({ color: 0x2b3440, alpha: 0.16 });
+    // 抽屉下的圆铆钉。
+    for (const x of [-DESK_W / 2 + 18, DESK_W / 2 - 18]) g.circle(x, -8, 2.2).fill({ color: 0x2b3440, alpha: 0.5 });
+
+    // ── 桌面道具四件套（固定):盆栽 · 纸堆 · 马克杯 · 工具箱 ──
+    // 盆栽（左端）。
+    g.poly([-104, TOP - 2, -88, TOP - 2, -92, TOP - 17, -100, TOP - 17]).fill(0xd98a5a).stroke({ width: 2.2, color: INK, join: 'round' });
+    g.roundRect(-106, TOP - 6, 20, 5, 2).fill(0xc97747).stroke({ width: 2, color: INK });
+    g.circle(-97, TOP - 22, 6).fill(0x5ea24e).stroke({ width: 2, color: INK });
+    g.circle(-101, TOP - 18, 4.5).fill(0x6fbf5a).stroke({ width: 2, color: INK });
+    g.circle(-93, TOP - 18, 4.5).fill(0x5ea24e).stroke({ width: 2, color: INK });
+    // 纸堆。
+    g.roundRect(-72, TOP - 6, 30, 6, 1.5).fill(0xfffdf5).stroke({ width: 1.8, color: INK });
+    g.roundRect(-69, TOP - 11, 28, 6, 1.5).fill(0xf1ead8).stroke({ width: 1.8, color: INK });
+    g.moveTo(-64, TOP - 8).lineTo(-48, TOP - 8).stroke({ width: 1.2, color: 0x9cc9f0 });
+    // 马克杯（出活时冒热气）。
+    g.roundRect(-32, TOP - 14, 14, 14, 3).fill(0xfffdf5).stroke({ width: 2, color: INK });
+    g.circle(-17, TOP - 7, 4).stroke({ width: 2, color: INK });
+    g.moveTo(-29, TOP - 11).lineTo(-21, TOP - 11).stroke({ width: 1.6, color: 0x9cc9f0 });
+    // 工具箱（右端,红顶）。
+    g.roundRect(40, TOP - 18, 56, 18, 4).fill(0xc9705c).stroke({ width: 2.4, color: INK });
+    g.roundRect(40, TOP - 18, 56, 6, 3).fill(0xe08a76).stroke({ width: 2, color: INK });
+    g.roundRect(60, TOP - 26, 16, 9, 3).stroke({ width: 2.2, color: INK });
+    g.roundRect(63, TOP - 12, 10, 4, 1.5).fill(0x7c8794).stroke({ width: 1.4, color: INK });
+    // 地上的小刨花（减少,留两片）。
+    for (const [sx, sy, ss] of [[-72, 10, 1], [58, 11, 0.85]] as const) {
+      g.ellipse(sx, sy, 5 * ss, 1.8 * ss).fill(0xdcb98a).stroke({ width: 1.4, color: INK });
+      g.ellipse(sx + 8 * ss, sy + 2, 3.5 * ss, 1.4 * ss).fill(0xe8cfa5).stroke({ width: 1.4, color: INK });
     }
-    // 挂板上的锤子（左）。
-    g.roundRect(35, TOP - 58, 4, 20, 2).fill(0x8a6a4a).stroke({ width: 1.5, color: INK });
-    g.roundRect(30, TOP - 62, 14, 7, 2).fill(0x7c8794).stroke({ width: 1.5, color: INK });
-    // 挂板上的扳手（右）。
-    g.circle(104, TOP - 52, 5.5).fill(0x7c8794).stroke({ width: 1.5, color: INK });
-    g.circle(104, TOP - 52, 2.2).fill(0xf2e2c4);
-    g.roundRect(102.5, TOP - 47, 3, 17, 1.5).fill(0x7c8794).stroke({ width: 1.5, color: INK });
-    // 台钳：夹在左前桌沿。
-    g.roundRect(-114, TOP - 5, 24, 13, 3).fill(0x59636f).stroke({ width: 2.5, color: INK });
-    g.roundRect(-106, TOP - 16, 11, 12, 2).fill(0x7c8794).stroke({ width: 2, color: INK });
-    g.moveTo(-118, TOP - 1).lineTo(-127, TOP + 6).stroke({ width: 2.5, color: INK, cap: 'round' });
-    // 马克杯（出活时冒热气）,杯把朝右。
-    g.roundRect(-66, TOP - 14, 14, 13, 3).fill(0xfffdf5).stroke({ width: 2, color: INK });
-    g.circle(-51, TOP - 7.5, 4).stroke({ width: 2, color: INK });
-    // 地上的木屑（可爱的小刨花）。
-    for (const [sx, sy, ss] of [[-70, 3, 1], [-26, 5, 0.8], [64, 4, 0.9]] as const) {
-      g.ellipse(sx, sy, 5 * ss, 1.8 * ss).fill(0xdcb98a).stroke({ width: 1.5, color: INK });
-      g.ellipse(sx + 8 * ss, sy + 2, 3.5 * ss, 1.4 * ss).fill(0xe8cfa5).stroke({ width: 1.5, color: INK });
-    }
-    // 挂板上的夹灯（工作时光亮）。
+    // ── 台灯（左后,工作时光亮）──
     const glow = new Graphics();
-    glow.circle(40, TOP - 50, 13).fill({ color: 0xffd166, alpha: 0.35 });
+    glow.circle(-84, TOP - 40, 15).fill({ color: 0xffd166, alpha: 0.32 });
     const lamp = new Graphics();
-    lamp.roundRect(20, TOP - 72, 10, 8, 2).fill(0x59636f).stroke({ width: 2, color: INK });
-    lamp.moveTo(25, TOP - 68).lineTo(38, TOP - 60).stroke({ width: 2.5, color: INK, cap: 'round' });
-    lamp.poly([31, TOP - 62, 47, TOP - 62, 41, TOP - 53, 37, TOP - 53]).fill(0x59636f).stroke({ width: 2, color: INK, join: 'round' });
-    lamp.circle(39, TOP - 54, 4.5).fill(0xfff3b0);
-    // 阶段小牌：钉在挂板中间（完工时整块染绿）。
+    lamp.roundRect(-112, TOP - 4, 12, 5, 2).fill(0x59636f).stroke({ width: 2, color: INK });
+    lamp.moveTo(-106, TOP - 4).lineTo(-98, TOP - 30).stroke({ width: 2.6, color: 0x59636f, cap: 'round' });
+    lamp.moveTo(-98, TOP - 30).lineTo(-86, TOP - 34).stroke({ width: 2.6, color: 0x59636f, cap: 'round' });
+    lamp.poly([-94, TOP - 36, -78, TOP - 36, -82, TOP - 46, -90, TOP - 46]).fill(0x59636f).stroke({ width: 2, color: INK, join: 'round' });
+    lamp.circle(-86, TOP - 34, 4.5).fill(0xfff3b0);
+    // ── 阶段小牌（完工染绿）──
     const sign = new Graphics();
-    sign.roundRect(48, TOP - 58, 46, 19, 4).fill(0xfffdf5).stroke({ width: 2.5, color: INK });
-    sign.circle(71, TOP - 58, 2).fill(0x59636f);
+    sign.roundRect(96, TOP - 46, 52, 20, 4).fill(0xfffdf5).stroke({ width: 2.4, color: INK });
+    sign.circle(122, TOP - 46, 2).fill(0x59636f);
     const stage = centered(requirementStageLabel(data.stage as never), 10, { color: 0x2b3440, weight: '800' });
-    stage.position.set(71, TOP - 48.5);
+    stage.position.set(122, TOP - 36);
+    // ── 小三角旗（需求色;完工变绿飘）──
+    const flag = new Graphics();
+    flag.moveTo(0, 0).lineTo(22, 5).lineTo(0, 12).closePath().fill(0xffffff).stroke({ width: 2, color: INK, join: 'round' });
+    flag.tint = accent;
+    flag.position.set(DESK_W / 2 + 2, TOP - 64);
+    const flagPole = new Graphics();
+    flagPole.roundRect(DESK_W / 2, TOP - 70, 3.5, 70, 1.5).fill(0x59636f).stroke({ width: 1.8, color: INK });
+    // ── 完工金印章（完工才现形）──
+    const stamp = new Graphics();
+    stamp.circle(0, 0, 13).fill(0xffd166).stroke({ width: 2.6, color: INK });
+    stamp.moveTo(-5, 0).lineTo(-1, 5).lineTo(6, -5).stroke({ width: 3, color: 0x2b3440, cap: 'round', join: 'round' });
+    stamp.position.set(-4, TOP - 54);
+    stamp.visible = false;
     // 热气（出活时从杯口升起）。
     const steam = new Graphics();
-    // 入仓按钮（owner 2026-12-11「桌旁加入仓」）:完工才现形的墨边贴纸,挂在挂板右上。
+    // 入仓按钮（完工才现形）。
     const storeBtn = new Container();
     const btnBg = new Graphics();
     btnBg.roundRect(-34, -14, 68, 26, 13).fill(0xffb020).stroke({ width: 2.5, color: INK });
-    // 小箱子图形 + 「入仓」两个字（owner 2026-12-11「箭头里要加入仓两个字」）。
     const btnIcon = new Graphics();
     btnIcon.roundRect(-26, -7, 13, 11, 2.5).fill(0xfffdf5).stroke({ width: 2, color: INK });
     btnIcon.moveTo(-26, -2.5).lineTo(-13, -2.5).stroke({ width: 1.5, color: INK });
@@ -149,7 +181,7 @@ export function createDesks(hooks: DesksHooks): Desks {
     const btnLabel = centered('入仓', 11.5, { color: 0x2b3440, weight: '800' });
     btnLabel.position.set(7, 0);
     storeBtn.addChild(btnBg, btnIcon, btnLabel);
-    storeBtn.position.set(DESK_W / 2 - 6, TOP - 74);
+    storeBtn.position.set(DESK_W / 2 - 6, TOP - 88);
     storeBtn.eventMode = 'static';
     storeBtn.cursor = 'pointer';
     storeBtn.hitArea = new Rectangle(-36, -16, 72, 30);
@@ -158,11 +190,11 @@ export function createDesks(hooks: DesksHooks): Desks {
       if (!hooks.swallowed()) hooks.archive(data.req);
     });
 
-    node.addChild(g, glow, lamp, sign, stage, steam, storeBtn);
+    node.addChild(g, glow, lamp, flagPole, flag, sign, stage, stamp, steam, storeBtn);
     node.eventMode = 'static';
     node.cursor = 'pointer';
-    // hitArea 必须把挂板上的入仓按钮（TOP-74）整个包进来:Pixi 的 hitArea 不含子节点坐标会被剪掉点击。
-    node.hitArea = new Rectangle(-DESK_W / 2 - 10, -DESK_FRONT_H - 24 - 92, DESK_W + 20, DESK_FRONT_H + 24 + 106);
+    // 命中区盖住旗杆与入仓钮（TOP-88）：Pixi hitArea 外的子树收不到点击。
+    node.hitArea = new Rectangle(-DESK_W / 2 - 18, -DESK_FRONT_H - 24 - 124, DESK_W + 36, DESK_FRONT_H + 24 + 148);
     node.on('pointertap', () => {
       if (!hooks.swallowed()) hooks.openDossier(data.req);
     });
@@ -176,6 +208,8 @@ export function createDesks(hooks: DesksHooks): Desks {
       glow,
       steam,
       storeBtn,
+      flag,
+      stamp,
       working: data.working,
       done: data.done,
       slot,
@@ -212,6 +246,8 @@ export function createDesks(hooks: DesksHooks): Desks {
       // 完工：立牌染绿，台灯常亮，入仓按钮现形。
       desk.done = data.done;
       desk.sign.tint = data.done ? 0xbfe8b0 : 0xffffff;
+      desk.flag.tint = data.done ? 0x2fd576 : data.color;
+      desk.stamp.visible = data.done;
       desk.storeBtn.visible = data.done;
       // 状态灯：在出活就亮。
       desk.lamp.alpha = data.working ? 1 : 0.4;
@@ -249,6 +285,8 @@ export function createDesks(hooks: DesksHooks): Desks {
               .fill({ color: 0xffffff, alpha: (1 - p) * 0.55 });
           }
         }
+        // 小旗迎风轻摆。
+        desk.flag.rotation = Math.sin(t * 2.6 + (desk.slot % 4)) * 0.09;
         // 入仓按钮:完工桌专属,轻轻呼吸引人点。
         if (desk.storeBtn.visible) {
           desk.storeBtn.scale.set(1 + Math.sin(t * 2.2) * 0.05);
