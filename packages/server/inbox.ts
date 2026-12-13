@@ -5193,9 +5193,9 @@ data: {}\n\n`)) : () => {};
     },
     recordEvent: (event) => butlerEvents.record(event),
   });
-  // 投递看门狗（owner 2026-12-06 管家反馈①「投递≠开工,我睁眼瞎几分钟到几小时」）:
-  // 转达成功后挂 5 分钟核验——到点该需求名下没有 working 会话 → 给事件面递一张
-  // 「投递未开工」卡（进组处理,管家立刻能分辨「该重开会话」还是「继续等」）。
+  // 投递看门狗（owner 2026-12-06 管家反馈①「投递≠开工,我睁眼瞎几分钟到几小时」;
+  // owner 2026-12-13「要记录准确:在干活就是在干活」——不搞宽限,5 分钟到点如实快照:
+  // 名下有 busy 会话=开工,静默;没有=立即记「投递未开工」递卡,管家分辨重开还是继续等）。
   const DELIVERY_WATCH_MS = 5 * 60_000;
   const deliveryWatches = new Map<string, ReturnType<typeof setTimeout>>();
   const watchDelivery = (thread: string, requirement: string | undefined): void => {

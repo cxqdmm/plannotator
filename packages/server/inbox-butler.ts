@@ -604,7 +604,13 @@ export class Butler {
       trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》让路：回合进行中`, outcome: "deferred", detail: input.req });
       return false;
     }
-    const lines = input.events.map((event) => `- [${event.at.slice(11, 16)}] ${event.summary}`);
+    // 事件行时间转本地时（owner 2026-12-13「14:21?现在都22:25了」）:at 是 UTC ISO,
+    // 直接 slice 出来是 UTC——主人看的包要本地 HH:MM。
+    const hhmmLocal = (at: string): string => {
+      const d = new Date(at);
+      return Number.isNaN(d.getTime()) ? at.slice(11, 16) : d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+    };
+    const lines = input.events.map((event) => `- [${hhmmLocal(event.at)}] ${event.summary}`);
     const text = [
       `【需求组批处理】《${input.title}》（${input.req}）`,
       `未处理事件 ${input.events.length} 条（时间序，旧的在前）：`,
