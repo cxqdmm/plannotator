@@ -25,7 +25,7 @@ import { buildView, diffViews, type FactoryView, type FxEvent } from './model';
 import { PANEL_META, type PanelKey } from './panels';
 import { computeProgress, type Progress } from './progress';
 import { useFactoryData } from './useFactoryData';
-import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, NoticesPanel, PowerPanel, ReviewPanel, ShipPanel, TracePanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
+import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, MailboxPanel, NoticesPanel, PowerPanel, ReviewPanel, ShipPanel, TracePanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
 import type { FactoryWorld } from './scene/world';
 import './factory.css';
 
@@ -105,18 +105,52 @@ function FactoryPage() {
     chatLiveRef.current = chatLive;
   }, [chatLive]);
   const chatLoaded = useRef(false);
+  // 历史指纹（末条时间 + 条数）:截尾 60 条后长度不再变,轮询合并必须按指纹判新——
+  // 旧的「长度变长才更新」在长历史下永不触发,等你卡转了信箱也不显示（owner 2026-12-13 现场修）。
+  const lastHistoryFp = useRef('');
+  const applyHistory = useCallback((history: NoticeTurn[]) => {
+    lastHistoryFp.current = `${history.length}|${history.at(-1)?.at ?? ''}`;
+    setNoticeTurns(history);
+    setChatTurns(history.map((h) => ({ role: h.role, text: h.text, origin: h.origin })));
+  }, []);
   const loadChat = useCallback(() => {
     if (chatLoaded.current) return;
     chatLoaded.current = true;
     void inboxApi.butlerHistory().then((answer) => {
-      const history = (answer?.history ?? []).slice(-60);
-      setNoticeTurns(history);
-      setChatTurns(history.map((h) => ({ role: h.role, text: h.text, origin: h.origin })));
+      applyHistory((answer?.history ?? []).slice(-60));
     }).catch(() => {});
-  }, []);
+  }, [applyHistory]);
   useEffect(() => {
     loadChat();
   }, [loadChat]);
+  // 与管家工作台同一节奏的历史对齐:每 5 秒对一次,按指纹判新;正在流式的不动。
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (chatBusy) return;
+      void inboxApi.butlerHistory().then((answer) => {
+        const history = (answer?.history ?? []).slice(-60);
+        const fp = `${history.length}|${history.at(-1)?.at ?? ''}`;
+        if (fp === lastHistoryFp.current) return;
+        applyHistory(history);
+      }).catch(() => {});
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [chatBusy, applyHistory]);
+  // 空闲滴答:每 30 秒重估一次猫头鹰形态（工作台同款:闲满 10 分钟打盹）。
+  const [presenceTick, setPresenceTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setPresenceTick((v) => v + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  // 管家实时忙碌（owner 2026-12-13「任务在处理猫头鹰还在睡」）:轮询服务端真信号——
+  // 别的页面/终端发起的回合本页 chatBusy 看不见,猫头鹰会一直装睡。
+  const [butlerBusyLive, setButlerBusyLive] = useState(false);
+  useEffect(() => {
+    const tick = () => void inboxApi.butlerBusy().then((answer) => setButlerBusyLive(answer?.busy === true)).catch(() => {});
+    tick();
+    const timer = setInterval(tick, 3000);
+    return () => clearInterval(timer);
+  }, []);
   const chatSend = (text: string, files: { name: string; mime: string; data: string }[] = [], quote?: string) => {
     const message = text.trim();
     if (!message || chatBusy) return;
@@ -169,6 +203,14 @@ function FactoryPage() {
       writeJson('ib-butler-cards-read', next);
       return next;
     });
+  // 单卡移除（信箱用,owner 2026-12-13「等你留言要等主人回复才能消失」）:已读只消红点,
+  // 回复完/点了不用回才把这张卡从信箱移走。
+  const dismissNoticeCard = (id: string) =>
+    setNoticeDismissed((cur) => {
+      const next = [...cur, id].slice(-400);
+      writeJson('ib-butler-cards-dismissed', next);
+      return next;
+    });
   const dismissNoticeRead = () => {
     const dismissedNext = [...noticeDismissed, ...noticeRead].slice(-400);
     setNoticeDismissed(dismissedNext);
@@ -180,6 +222,13 @@ function FactoryPage() {
 
   /* ── 视图：原始数据 → 场景画什么；两次视图的差 → 演出 ── */
   const foremanText = useMemo(() => chatTurns.filter((turn) => turn.role === 'butler').at(-1)?.text.trim() ?? '', [chatTurns]);
+  // 猫头鹰形态的数据源（管家工作台同款口径 owner 2026-11-28）:最后一轮对话的时间戳,
+  // 闲满 10 分钟=打盹。presenceTick 只是让这个 useMemo 每 30 秒重算一次 Date.now()。
+  const lastTurnAt = noticeTurns.at(-1)?.at ?? null;
+  const idleForMs = lastTurnAt ? Date.now() - Date.parse(lastTurnAt) : 0;
+  // 忙碌口径换成服务端真信号（本页 chatBusy || 管家回合在跑）,打盹只在真闲时出现。
+  const foremanBusyLive = chatBusy || butlerBusyLive;
+  const foremanSleeping = !foremanBusyLive && lastTurnAt !== null && idleForMs > 10 * 60_000;
   const view = useMemo(
     () =>
       buildView({
@@ -194,9 +243,10 @@ function FactoryPage() {
         foremanText,
         foremanWaiting: tiers.waiting,
         foremanInfo: tiers.info,
-        foremanBusy: chatBusy,
+        foremanBusy: foremanBusyLive,
+        foremanSleeping,
       }),
-    [data, requirements, rowsByThread, foremanText, noticeTurns, noticeRead, noticeDismissed, chatBusy],
+    [data, requirements, rowsByThread, foremanText, noticeTurns, noticeRead, noticeDismissed, foremanBusyLive, foremanSleeping, presenceTick],
   );
   const prevView = useRef<FactoryView | null>(null);
   useEffect(() => {
@@ -443,7 +493,7 @@ function FactoryPage() {
       {/* 功能面板弹层 */}
       {panel && createPortal(
         <div className="fct-pop" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
-          <div className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'notices' ? ' mailwide' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
+          <div className={`fct-popcard pn-inbox${panel === 'review' || panel === 'mailbox' ? ' wide' : ''}${panel === 'notices' ? ' mailwide' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
             <div className="fct-pophead">
               <span className="pop-plaque">
                 <i className="pop-ico" aria-hidden="true">{POP_ICON[panel] ?? '📋'}</i>
@@ -483,6 +533,26 @@ function FactoryPage() {
                   busy={approvalBusy}
                   onDecide={(id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note)}
                   onRefresh={reloadCore}
+                />
+              )}
+              {panel === 'mailbox' && (
+                <MailboxPanel
+                  review={{
+                    model: data.approvals,
+                    error: data.approvalsError,
+                    busy: approvalBusy,
+                    onDecide: (id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note),
+                    onRefresh: reloadCore,
+                  }}
+                  turns={noticeTurns}
+                  readIds={noticeRead}
+                  onMarkRead={markNoticeRead}
+                  onDismissCard={dismissNoticeCard}
+                  onQuickSend={(quote, words) => {
+                    chatSend(words, [], quote);
+                    setPanel('foreman');
+                  }}
+                  dismissedIds={noticeDismissed}
                 />
               )}
               {panel === 'dossier' && panelReq && (

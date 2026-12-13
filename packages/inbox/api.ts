@@ -2361,6 +2361,8 @@ export const inboxApi = {
     post<{ auto: Record<string, boolean> }>(inboxUrl('/butler/approvals/settings'), { action, mode }),
   /** 管家会话的终端入口：会话 id 与可直接粘贴的命令（首次调用会先把会话起好）。 */
   butlerSession: () => get<{ sessionId: string; dir: string; command: string }>(inboxUrl('/butler/session')),
+  /** 管家实时忙碌（回合在跑/大脑活跃）——工厂猫头鹰的叫醒信号（owner 2026-12-13）。 */
+  butlerBusy: () => get<{ busy: boolean }>(inboxUrl('/butler/busy')),
   askSend: (threadId: string, turnId: string, question: string, showMe?: InboxShowMeAsk, source?: string) =>
     post<InboxAskPosted>(inboxUrl(`/threads/${threadId}/ask`), { turn_id: turnId, question, ...(showMe ?? {}), ...(source ? { source } : {}) }),
   askSeen: (threadId: string, seenAt: string) => post<unknown>(inboxUrl(`/threads/${threadId}/ask/seen`), { seen_at: seenAt }),

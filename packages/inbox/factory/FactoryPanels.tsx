@@ -617,6 +617,106 @@ function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval
   );
 }
 
+/**
+ * 信箱（owner 2026-12-13「主人要主动介入的事收归信箱」）:上半待批示（ReviewPanel 原样）,
+ * 下半【等你】未读留言卡——展开就地快捷回复（与留言签同一套 quick-send 管线）,
+ * 已读账本共用 ib-butler-cards-*（信箱读了留言签就不闪,反过来也一样）。
+ * 知会卡不进信箱:信箱是行动收件箱,知会留在留言签看一眼即可。
+ */
+export function MailboxPanel({
+  review, turns, readIds, onMarkRead, onDismissCard, onQuickSend, dismissedIds,
+}: {
+  review: ReviewPanelProps;
+  turns: NoticeTurn[];
+  readIds: string[];
+  onMarkRead: (id: string) => void;
+  /** 单卡移除:回复完/点了「不用回」才从信箱消失（已读只消红点,owner 2026-12-13）。 */
+  onDismissCard: (id: string) => void;
+  onQuickSend: (quote: string, words: string) => void;
+  dismissedIds: string[];
+}) {
+  // 已读不消失——要等主人回复（发送）或明确点「不用回」才移卡（owner 2026-12-13）。
+  const waiting = turns
+    .filter((turn) => turn.role === 'butler' && turn.origin === 'event')
+    .filter((turn) => !dismissedIds.includes(cardIdOf(turn)))
+    .filter((turn) => relayTierOf(turn.text).tier === 'waiting')
+    .reverse();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const replyAndClear = (turn: NoticeTurn) => {
+    const id = cardIdOf(turn);
+    onMarkRead(id);
+    onDismissCard(id);
+    onQuickSend(turn.text, draft.trim());
+    setDraft('');
+    setOpenId(null);
+  };
+  return (
+    <div className="fct-mailbox">
+      <div className="fct-mb-sec">
+        <div className="fct-mb-h">✍ 待批示 · 要厂长批准/裁决的</div>
+        <ReviewPanel {...review} />
+      </div>
+      <div className="fct-mb-sec">
+        <div className="fct-mb-h">📮 等你留言 · 要厂长答复/拍板的（{waiting.length}）</div>
+        {waiting.length === 0 && <div className="fct-mb-empty">没有等你的留言——球都不在你手里。</div>}
+        {waiting.map((turn) => {
+          const id = cardIdOf(turn);
+          const open = openId === id;
+          const unread = !readIds.includes(id);
+          const { body } = relayTierOf(turn.text);
+          const time = Number.isNaN(Date.parse(turn.at)) ? '' : new Date(turn.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+          return (
+            <div
+              key={id}
+              className={`fct-mb-card${open ? ' open' : ''}${unread ? ' unread' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => { setOpenId(open ? null : id); if (unread) onMarkRead(id); }}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpenId(open ? null : id); if (unread) onMarkRead(id); } }}
+            >
+              <div className="fct-mb-top">
+                <span className="wait">等你</span>
+                {turn.reqTitle ? <span className="req">{turn.reqTitle}</span> : null}
+                <span className="t">{time}</span>
+                {unread && <span className="dot" />}
+              </div>
+              <div className="txt" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(body) }} />
+              {open && (
+                <div className="fct-mb-reply" onClick={(event) => event.stopPropagation()}>
+                  <input
+                    value={draft}
+                    placeholder="就这条回复管家…（自动带上卡片引用）"
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && draft.trim()) replyAndClear(turn);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!draft.trim()}
+                    onClick={() => { if (draft.trim()) replyAndClear(turn); }}
+                  >
+                    发送
+                  </button>
+                  <button
+                    type="button"
+                    className="noreply"
+                    title="看完不用回:把这条从信箱移走"
+                    onClick={() => { onMarkRead(id); onDismissCard(id); setOpenId(null); }}
+                  >
+                    不用回
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export interface ReviewPanelProps {
   model: InboxButlerApprovalsModel | null;
   error: string | null;
@@ -913,14 +1013,32 @@ export function WatchdogPanel({ entries }: { entries: InboxButlerTraceEntry[] })
 export function TracePanel({ entries }: { entries: InboxButlerTraceEntry[] }) {
   const hits = entries.filter((entry) => entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted');
   const hot = new Set(hits.map((entry) => entry.id));
+  // 条目可展开（owner 2026-12-13「批处理/消费看不到是哪 3 件事件」）:有 detail 的电报
+  // 点击展开全文——组处理的 detail 里就是那几行事件原文。
+  const [openId, setOpenId] = useState<string | null>(null);
   return (
     <>
       <span className="fct-fntag">承载：行为轨迹（butlerTrace）——事件入账 / 唤醒 / 开口 / 动作 / 熔断，最新在最前</span>
-      <p className="fct-fnnote">工头在厂里做的每件事都发一封电报。看门狗超时的条目标成橙色。</p>
+      <p className="fct-fnnote">工头在厂里做的每件事都发一封电报。看门狗超时的条目标成橙色；带 ▸ 的点击可展开详情。</p>
       <div className="fct-tl">
-        {entries.slice().reverse().slice(0, 80).map((entry) => (
-          <p key={entry.id} className={hot.has(entry.id) ? 'hot' : ''}><span className="tm">{timeWord(entry.at)}</span>{entry.summary}</p>
-        ))}
+        {entries.slice().reverse().slice(0, 80).map((entry) => {
+          const open = openId === entry.id;
+          const hasDetail = Boolean(entry.detail && entry.detail.trim());
+          return (
+            <div key={entry.id} className={hot.has(entry.id) ? 'hot' : ''}>
+              <p
+                role={hasDetail ? 'button' : undefined}
+                tabIndex={hasDetail ? 0 : undefined}
+                style={hasDetail ? { cursor: 'pointer' } : undefined}
+                onClick={hasDetail ? () => setOpenId(open ? null : entry.id) : undefined}
+                onKeyDown={hasDetail ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpenId(open ? null : entry.id); } } : undefined}
+              >
+                <span className="tm">{timeWord(entry.at)}</span>{entry.summary}{hasDetail ? ' ▸' : ''}
+              </p>
+              {open && hasDetail && <pre className="fct-tl-detail">{entry.detail}</pre>}
+            </div>
+          );
+        })}
         {entries.length === 0 && <p><span className="tm">—</span>还没有电报。</p>}
       </div>
     </>
