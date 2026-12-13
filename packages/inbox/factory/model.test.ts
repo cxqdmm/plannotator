@@ -73,10 +73,11 @@ test('视图：站位、完工标记、工人、欠活角标、待签气泡、�
   // c 完工没会话 → 停在投放口坑；d 归档 → 仓库。
   expect(view.crates.map((crate) => crate.station)).toEqual(['design', 'build', 'intake', 'store']);
   expect(view.crates.map((crate) => crate.done)).toEqual([false, false, true, true]);
-  // a：事件组 1 件欠活 + 名下有张待批单。
+  // a：事件组 1 件欠活 + 名下有张待批单（真审批→待签）。
   expect(view.crates[0]).toMatchObject({ working: true, flag: 1, signing: true, step: 1 });
-  // b：未闭环里有 approve，欠活 1 件且等签字；没有待批单时也算待签。
-  expect(view.crates[1]).toMatchObject({ working: false, flag: 1, signing: true, step: 3 });
+  // b：队列 approve 只算欠活,不亮待签（owner 2026-12-13「点待签进签字台是空的」——
+  // 球还在管家手里的审阅待办,等 request-review 挂上才亮待签）。
+  expect(view.crates[1]).toMatchObject({ working: false, flag: 1, signing: false, step: 3 });
   expect(view.crates[2]).toMatchObject({ working: false, flag: 0, signing: false, step: 6 });
   // 工人是会话粒度（owner 2026-12-10「一个单两个会话只有一个在干,两个小人都在跳舞」）:
   // t1 行上有 busy＝在出活,跳舞;t2/t3 没在出活,站着打瞌睡——需求级 live.working 不共享。

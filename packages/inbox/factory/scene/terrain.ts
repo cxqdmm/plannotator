@@ -1,6 +1,6 @@
 /**
- * 数字化工厂 · 地面：草地、厂区地坪、池塘、树，以及飘过的云影。
- * 出货带与卡车装车位随「完工留桌」退役（owner 2026-12-11）：地面只剩广场布景。
+ * 园圃 · 地面（owner 2026-12-12「整个背景换成园圃风格」）：草地、木围栏、田間步道、
+ * 池塘、树，以及飘过的云影。原厂区地坪（水泥砖）随园圃化退役：整片就是一座园子。
  * 地面是静态的（画一次缓存成贴图），只有云影在动。
  */
 import { Container, Graphics } from 'pixi.js';
@@ -31,11 +31,21 @@ export function drawTerrain(): Graphics {
     g.ellipse(x, y, 5 + rand() * 10, 2.5 + rand() * 3).fill({ color: rand() > 0.5 ? 0x8cc063 : 0xabd681, alpha: 0.55 });
   }
 
-  // 厂区地坪：路沿 + 地坪 + 地砖缝。
-  g.roundRect(38, 84, 1524, 676, 42).fill(0xd3c49c);
-  g.roundRect(48, 94, 1504, 656, 34).fill(0xf2e8d0);
-  for (let x = 112; x < 1520; x += 64) g.moveTo(x, 108).lineTo(x, 736).stroke({ width: 2, color: 0xe7dbbf, alpha: 0.85 });
-  for (let y = 158; y < 730; y += 64) g.moveTo(62, y).lineTo(1538, y).stroke({ width: 2, color: 0xe7dbbf, alpha: 0.85 });
+  // 园圃木围栏（顶上一排，压在基础设施区身后）。
+  g.roundRect(24, 74, 1552, 5, 2.5).fill(0xd9b98a).stroke({ width: 1.8, color: 0x8a6a4a, alpha: 0.9 });
+  g.roundRect(24, 88, 1552, 5, 2.5).fill(0xd9b98a).stroke({ width: 1.8, color: 0x8a6a4a, alpha: 0.9 });
+  for (let x = 40; x < 1576; x += 88) {
+    g.roundRect(x, 64, 8, 36, 3).fill(0xc9a27a).stroke({ width: 2, color: INK });
+    g.circle(x + 4, 62, 3).fill(0xe8cfa5).stroke({ width: 1.6, color: INK });
+  }
+
+  // 圃间小径：两排错缝的青石板（owner 2026-12-13「两排之间改小石板」）。
+  // 上方的土路随「小狗改在草地巡检」退役（owner 2026-12-13）——基础设施区前就是草地。
+  for (let i = 0; i < 26; i++) {
+    const sx = 96 + i * 56 + (i % 2 === 0 ? 0 : 14);
+    const sy = 566 + (i % 2 === 0 ? 0 : 8);
+    g.roundRect(sx, sy, 40, 16, 7).fill(i % 2 === 0 ? 0xc4cad1 : 0xb2bac2).stroke({ width: 2, color: 0x8f98a3, alpha: 0.9 });
+  }
 
   // 池塘（广场左下，给第三排坑让开位置）。
   softShadow(g, 628, 851, 108, 36, 0.12);
@@ -53,11 +63,11 @@ export function drawTerrain(): Graphics {
   ];
   for (const [x, y, s] of trees) tree(g, x, y, s);
   for (const [x, y, s] of [[164, 776, 1], [860, 780, 1.1], [904, 776, 0.9], [1262, 780, 1], [-60, 420, 1.1], [-70, 620, 0.9]] as [number, number, number][]) bush(g, x, y, s);
-  // 小花。
+  // 小花（园子里到处撒一点，压在步道与树圃下层）。
   const petals = [0xffffff, 0xffd166, 0xff9fb2, 0xfff3b0];
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 90; i++) {
     const x = -200 + rand() * (WORLD_W + 400);
-    const y = rand() > 0.5 ? 762 + rand() * 110 : -40 + rand() * 100;
+    const y = -60 + rand() * (WORLD_H + 140);
     g.circle(x, y, 3.2).fill(petals[i % petals.length]);
     g.circle(x, y, 1.2).fill(0xf2a23a);
   }

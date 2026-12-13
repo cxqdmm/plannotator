@@ -1,6 +1,8 @@
 /**
- * 数字化工厂 · 工头猫头鹰（管家）：坐在监控室的玻璃房里，戴安全帽。
- * 平时东张西望、眨眼；有未读留言举「!」，正在回话就冒「…」，有新话就飘气泡。
+ * 园圃 · 工头猫头鹰（管家）：立在看台上,形态即状态（与管家工作台同款口径,
+ * owner 2026-11-28「用猫头鹰的形态来描述,别用绿点」→ 2026-12-12 园圃看台版）:
+ * 工作（busy）= 在台上来回踱步,头顶冒「…」;打盹（闲满 10 分钟,工作台同一数据口径）=
+ * 溜达回台中闭眼打盹 zZ;在线（其余）= 睁眼站定;有新话就飘气泡。
  */
 import { Container, Graphics } from 'pixi.js';
 import { INK, bubble, centered, type Bubble } from './art';
@@ -9,13 +11,18 @@ import { TOWER } from './layout';
 export interface Owl {
   view: Container;
   tick: (dt: number, t: number) => void;
-  setState: (state: { unread: number; busy: boolean }) => void;
+  setState: (state: { busy: boolean; sleeping: boolean }) => void;
   say: (text: string) => void;
 }
 
+/** 踱步范围（右界让位给台角的信箱）与步速。 */
+const WALK_MIN = -52;
+const WALK_MAX = 16;
+const WALK_SPEED = 44;
+
 export function createOwl(): Owl {
   const view = new Container();
-  const home = { x: TOWER.cx, y: 136 };
+  const home = { x: TOWER.cx, y: 158 };
   const bird = new Container();
   bird.position.set(home.x, home.y);
   bird.scale.set(0.9);
@@ -54,48 +61,74 @@ export function createOwl(): Owl {
   wing.ellipse(0, 10, 7, 13).fill(0x7a5c3e).stroke({ width: 2.5, color: INK });
   wing.position.set(25, -26);
 
-  bird.addChild(g, pupils, lids, wing);
+  // 休息打盹时从头顶飘的 z（bird 子级,跟着走台位置）
+  const zzz = centered('z', 13, { color: 0x5d6a7a, weight: '800' });
+  zzz.visible = false;
+
+  bird.addChild(g, pupils, lids, wing, zzz);
 
   const speech: Bubble = bubble('', 12);
-  speech.view.position.set(home.x, 50);
+  speech.view.position.set(home.x, 80);
   speech.view.visible = false;
   const typing: Bubble = bubble('·', 14);
-  typing.view.position.set(home.x + 84, 62);
+  typing.view.position.set(home.x + 62, 76);
   typing.view.visible = false;
-  const badge = new Container();
-  const badgeBg = new Graphics();
-  badgeBg.circle(0, 0, 11).fill(0xe05d75).stroke({ width: 2.5, color: INK });
-  const mark = centered('!', 14, { color: 0xffffff, weight: '800' });
-  badge.addChild(badgeBg, mark);
-  // 未读徽标（红圈!）挂在屋顶正上方,不被屋顶/玻璃遮住（owner 2026-12-11「左侧闪的圆圈被遮住」）。
-  badge.position.set(home.x, 30);
-  badge.visible = false;
 
-  view.addChild(bird, speech.view, typing.view, badge);
+  view.addChild(bird, speech.view, typing.view);
 
   let speechLeft = 0;
-  let unread = 0;
+  let sleeping = false;
   let busy = false;
+  let walkX = 0;
+  let walkDir = 1;
 
   return {
     view,
     tick: (dt, t) => {
       speechLeft = Math.max(0, speechLeft - dt);
-      bird.rotation = Math.sin(t * 1.3) * 0.04;
-      bird.y = home.y + Math.sin(t * 2) * 1;
+      const dozing = sleeping && !busy;
+      if (busy) {
+        // 工作:在台上来回踱步（工作台同款「走来走去」）,步子带一点颠
+        walkX += walkDir * WALK_SPEED * dt;
+        if (walkX > WALK_MAX) {
+          walkX = WALK_MAX;
+          walkDir = -1;
+        }
+        if (walkX < WALK_MIN) {
+          walkX = WALK_MIN;
+          walkDir = 1;
+        }
+        bird.x = home.x + walkX;
+        bird.y = home.y - Math.abs(Math.sin(t * 9)) * 1.6;
+        bird.rotation = Math.sin(t * 9) * 0.05;
+        wing.rotation = Math.sin(t * 9) * 0.08;
+      } else {
+        // 休息/等主人:溜达回台中站定,呼吸起伏
+        bird.x += (home.x - bird.x) * (1 - Math.exp(-2.5 * dt));
+        bird.y = home.y + Math.sin(t * 2) * 1;
+        bird.rotation = Math.sin(t * 1.3) * 0.04;
+        wing.rotation = 0;
+      }
+      // 休息闭眼打盹;其余睁眼偶尔眨
+      lids.scale.y = dozing ? 1 : (t * 0.23 + 0.4) % 1 < 0.035 ? 1 : 0;
       pupils.position.set(Math.sin(t * 0.7) * 3, -30 + Math.cos(t * 0.9) * 1.5);
-      lids.scale.y = (t * 0.23 + 0.4) % 1 < 0.035 ? 1 : 0;
-      wing.rotation = busy ? -2.2 + Math.sin(t * 9) * 0.4 : 0;
+      // zZ:只在休息时从头顶飘
+      zzz.visible = dozing;
+      if (dozing) {
+        const cycle = (t * 0.5) % 1;
+        zzz.position.set(16 + cycle * 6, -56 - cycle * 16);
+        zzz.alpha = Math.sin(cycle * Math.PI) * 0.9;
+      }
 
       typing.view.visible = busy;
+      typing.view.position.set(bird.x, 76);
       if (busy) typing.setText('·'.repeat(1 + (Math.floor(t * 3) % 3)));
       speech.view.visible = !busy && speechLeft > 0;
       speech.view.alpha = Math.min(1, speechLeft / 0.4);
-      badge.visible = unread > 0;
-      badge.scale.set(1 + Math.abs(Math.sin(t * 5)) * 0.12);
+      speech.view.position.set(bird.x, 80);
     },
     setState: (state) => {
-      unread = state.unread;
+      sleeping = state.sleeping;
       busy = state.busy;
     },
     say: (text) => {

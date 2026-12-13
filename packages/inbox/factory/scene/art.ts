@@ -9,6 +9,8 @@ import { Container, Graphics, Text } from 'pixi.js';
 /** 描边墨色（全厂统一）。 */
 export const INK = 0x2b3440;
 export const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
+/** 艺术字（毛笔楷书,木牌/招牌上用）。 */
+export const KAITI = '"KaiTi", "STKaiti", "Kaiti SC", "DFKai-SB", "SimKai", serif';
 
 /** 调亮（amount>0，往白走）或调暗（amount<0，往黑走）。 */
 export function shade(color: number, amount: number): number {
@@ -67,6 +69,8 @@ export interface LabelOpts {
   /** 描边色（压在彩色底上的白字用）。 */
   stroke?: number;
   strokeWidth?: number;
+  /** 换字体（艺术字木牌用 KAITI）。 */
+  font?: string;
 }
 
 /** 文字（中文用系统字体；resolution 固定 2 倍，缩放后不糊）。 */
@@ -74,7 +78,7 @@ export function label(text: string, size: number, opts: LabelOpts = {}): Text {
   const view = new Text({
     text,
     style: {
-      fontFamily: FONT,
+      fontFamily: opts.font ?? FONT,
       fontSize: size,
       fontWeight: opts.weight ?? '700',
       fill: opts.color ?? INK,

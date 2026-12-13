@@ -1,21 +1,25 @@
 /**
- * 数字化工厂 · 工单箱：每张需求一只箱子，摆在自己那张办公桌的桌面上。
+ * 园圃 · 需求宽木牌（owner 2026-12-12「牌子放园圃下方,长度和圃差不多宽」）：每张需求
+ * 一块横木牌，躺在自己那棵树的圃前——左段需求名、右段阶段进度点，顶沿需求色条。
+ * （旗子/阶段牌/状态灯笼在 desks 层的独立旗杆上，圃右后方。）
  *
- * 新工单从投放口掉下来落到自己坑位的桌上；桌阵补洞时跳去新桌位；完工留在桌上
- * 蹦一下庆祝；归档的飞进仓库。身上带阶段进度点、欠活角标、待签气泡，桌角还堆着
- * 这张单的交付物小箱子（裁决上色，点箱子开这张单的交付物）。
+ * 新工单（一包种子）从天上撒下来落到自己圃前；圃阵补洞时跳去新坑位；完工留在原地
+ * 蹦一下庆祝；归档原地淡出（谷仓只挂计数招牌,不堆需求卡,owner 2026-12-13）。
+ * 牌上带阶段进度点、欠活角标、待签气泡与交付物数量字（点字开交付物面板）。
  */
 import { Container, Graphics, Rectangle, type Text } from 'pixi.js';
-import { INK, block, bubble, centered, clamp, lerp, shade, type Bubble } from './art';
-import { CRATE_D, CRATE_H, CRATE_W, INTAKE, atDesk, deskCrateAt, pitAt, storeSlot } from './layout';
+import { INK, KAITI, bubble, centered, clamp, lerp, type Bubble } from './art';
+import { atDesk, deskCrateAt, pitAt } from './layout';
 import type { CrateView, StationId } from '../model';
 
 export interface CrateHooks {
   select: (req: string) => void;
-  /** 点桌角的交付物小箱子：开这张单的交付物。 */
+  /** 点牌上的交付物数量字：开这张单的交付物。 */
   openDlv: (req: string) => void;
-  /** 点箱子上的「待签」气泡：开签字台（owner 2026-12-11「出现待签后,点待签打开签字台」）。 */
+  /** 点「待签」气泡：开签字台（owner 2026-12-11「出现待签后,点待签打开签字台」）。 */
   openSign: (req: string) => void;
+  /** 悬浮层（world 最顶）：hover 名牌与待签气泡挂这里,不被工人/树冠挡（owner 2026-12-13）。 */
+  overlay: Container;
   /** 这次点击是否被镜头拖拽吃掉。 */
   swallowed: () => boolean;
   /** 箱子落稳（尘土）。 */
@@ -60,9 +64,8 @@ interface Crate {
   seed: number;
   step: number;
   flag: number;
-  /** 桌角交付物小箱堆（画过的 dlvs 指纹，变了才重画）。 */
-  stack: Container;
-  dlvsKey: string;
+  /** 第二行右段的交付物数量字（paint 随数据更新）。 */
+  dlvText: Text;
   /** 自己那张桌的桌前锚点（工人围桌站位用）。 */
   seat: { x: number; y: number };
 }
@@ -77,18 +80,9 @@ export interface Crates {
   cheer: (req: string) => void;
 }
 
-const CHUTE = { x: INTAKE.cx, y: INTAKE.by - 66 };
 const AMBER = 0xffb020;
-const STORE_CAP = 6;
-/** 命中区：普通箱；带交付物的箱加宽到桌角箱堆（Pixi 的 hitArea 不含点会剪掉整棵子树，箱堆必须包进来）。 */
-const CRATE_HIT = new Rectangle(-27, -80, 54, 84);
-const CRATE_HIT_WIDE = new Rectangle(-27, -80, 116, 90);
-
-/** 仓库里的摞位（广场之外唯一的别处）。 */
-function storeAt(index: number): { x: number; y: number; scale: number } {
-  const slot = storeSlot(index);
-  return { x: slot.x, y: slot.y, scale: 0.8 };
-}
+/** 命中区：整块宽木牌（两行版高 48）;待签/hover 名牌挂在 world 悬浮层,不占这区。 */
+const CRATE_HIT = new Rectangle(-97, -50, 194, 52);
 
 
 export function createCrates(hooks: CrateHooks): Crates {
@@ -102,20 +96,40 @@ export function createCrates(hooks: CrateHooks): Crates {
     const node = new Container();
     const body = new Container();
     const g = new Graphics();
-    g.ellipse(2, 1, 28, 7).fill({ color: 0x1f2933, alpha: 0.22 });
-    const geo = block(g, 0, 0, CRATE_W, CRATE_H, CRATE_D, data.color, shade(data.color, 0.28), 6);
-    g.rect(-4, geo.yTop + 1.5, 8, CRATE_D - 1.5).fill({ color: 0xfff3d6, alpha: 0.9 });
+    g.ellipse(2, 1, 92, 7).fill({ color: 0x1f2933, alpha: 0.2 });
+    // 圃前木牌两行版（owner 2026-12-13「改成木牌;左边的红色去掉;文字改艺术字;
+    // 左右边距 20px,名字尽量展示长」）:暖木色拼板 + 板缝木纹 + 四角钉子,
+    // 第一行楷体艺术字全名,第二行左进度点右「果 ×N」。
+    g.roundRect(-95, -48, 190, 48, 6).fill(0xc9a27a).stroke({ width: 2.6, color: INK });
+    // 拼板缝 + 木纹
+    for (const sy of [-32, -16]) g.moveTo(-93, sy).lineTo(93, sy).stroke({ width: 1.8, color: 0xa0784e, alpha: 0.85 });
+    for (const [gy, gx0, gx1] of [[-40, -70, -20], [-24, 20, 60], [-9, -60, 30]] as const) {
+      g.moveTo(gx0, gy).lineTo(gx1, gy).stroke({ width: 1.2, color: 0xd9b98a, alpha: 0.8 });
+    }
+    // 四角钉子
+    for (const [nx, ny] of [[-80, -42], [80, -42], [-80, -6], [80, -6]] as const) {
+      g.circle(nx, ny, 1.8).fill(0x5b3f24);
+    }
     const dots = new Graphics();
-    const title = centered(data.title.slice(0, 4), 11.5, { color: 0xffffff, stroke: INK, strokeWidth: 2.5 });
-    title.position.set(0, -19);
-    body.addChild(g, dots, title);
+    // 字用奶油白 + 深棕描边（画招牌的彩绘感,在木板上最清楚）
+    const title = centered(data.title.slice(0, 12), 13, { color: 0xfff8ec, stroke: 0x5b3f24, strokeWidth: 3.5, weight: '800', font: KAITI });
+    title.position.set(0, -33);
+    // 交付物数量（文字;点击开交付物面板,接替退役的果子图标）
+    const dlvTag = new Container();
+    const dlvText = centered('果 ×0', 11, { color: 0xfff8ec, stroke: 0x5b3f24, strokeWidth: 3, weight: '800', font: KAITI });
+    dlvTag.addChild(dlvText);
+    dlvTag.position.set(56, -13);
+    dlvTag.eventMode = 'static';
+    dlvTag.cursor = 'pointer';
+    dlvTag.hitArea = new Rectangle(-30, -11, 60, 20);
+    body.addChild(g, dots, title, dlvTag);
 
     const badge = new Container();
     const badgeBg = new Graphics();
     badgeBg.circle(0, 0, 9.5).fill(0xe05d75).stroke({ width: 2.5, color: INK });
     const badgeText = centered('', 10.5, { color: 0xffffff, weight: '800' });
     badge.addChild(badgeBg, badgeText);
-    badge.position.set(22, -45);
+    badge.position.set(86, -32);
 
     const sign = bubble('待签', 10, { bg: AMBER }).view;
     // 待签气泡自己可点:开签字台（static + stopPropagation,同箱堆小箱的作法;
@@ -138,7 +152,6 @@ export function createCrates(hooks: CrateHooks): Crates {
       if (!hooks.swallowed()) hooks.openSign(crate.req);
     });
     const name = bubble(data.title, 11);
-    name.view.position.set(0, -64);
     name.view.visible = false;
 
     const ring = new Graphics();
@@ -149,12 +162,7 @@ export function createCrates(hooks: CrateHooks): Crates {
     marker.poly([-9, -13, 9, -13, 0, 0]).fill(AMBER).stroke({ width: 2.5, color: INK, join: 'round' });
     marker.visible = false;
 
-    const stack = new Container();
-    stack.position.set(46, -6);
-    // 箱堆自己可交互（子箱子各自带命中区）；否则点箱子会落到桌子的命中区上。
-    stack.eventMode = 'static';
-
-    node.addChild(ring, body, badge, sign, name.view, marker, stack);
+    node.addChild(ring, body, badge, marker);
     node.eventMode = 'static';
     node.cursor = 'pointer';
     node.hitArea = CRATE_HIT;
@@ -194,8 +202,7 @@ export function createCrates(hooks: CrateHooks): Crates {
       seed: (data.req.charCodeAt(data.req.length - 1) % 17) * 0.37,
       step: -1,
       flag: -1,
-      stack,
-      dlvsKey: '',
+      dlvText,
       seat: { x: 0, y: 0 },
     };
     node.on('pointertap', () => {
@@ -206,6 +213,11 @@ export function createCrates(hooks: CrateHooks): Crates {
     });
     node.on('pointerout', () => {
       crate.hover = false;
+    });
+    // 点交付物数量字开交付物面板（果子图标退役后接棒,owner 2026-12-13）。
+    dlvTag.on('pointertap', (e) => {
+      e.stopPropagation();
+      if (!hooks.swallowed()) hooks.openDlv(crate.req);
     });
     return crate;
   };
@@ -219,7 +231,7 @@ export function createCrates(hooks: CrateHooks): Crates {
       crate.step = data.step;
       crate.dots.clear();
       for (let i = 0; i < 6; i++) {
-        crate.dots.circle(-20 + i * 8, -6, 2.4).fill(i < data.step ? 0xffffff : { color: 0x1f2933, alpha: 0.35 });
+        crate.dots.circle(-80 + i * 9, -14, 2.6).fill(i < data.step ? data.color : { color: 0x5b3f24, alpha: 0.35 });
       }
     }
     if (crate.flag !== data.flag) {
@@ -229,42 +241,14 @@ export function createCrates(hooks: CrateHooks): Crates {
       if (crate.badgeText.text !== next) crate.badgeText.text = next;
     }
     crate.sign.visible = data.signing;
-    const key = data.dlvs.map((d) => `${d.id}:${d.verdict ?? ''}`).join('|');
-    if (crate.dlvsKey !== key) {
-      crate.dlvsKey = key;
-      crate.view.hitArea = data.dlvs.length > 0 ? CRATE_HIT_WIDE : CRATE_HIT;
-      for (const child of crate.stack.removeChildren()) child.destroy({ children: true });
-      // 桌角堆小箱子（owner 2026-12-11「交付物都应该关联到需求上,在需求桌上体现」）:
-      // 最多四只 + 数字角标;裁决上色——绿=已批准,橙=已退回,灰=还没审。点箱子开这张单的交付物。
-      const shown = data.dlvs.slice(0, 4);
-      shown.forEach((dlv, i) => {
-        const box = new Graphics();
-        const color = dlv.verdict === 'approved' ? 0x8fd18a : dlv.verdict === 'annotated' ? 0xf2b25c : 0xd9b88a;
-        box.roundRect(0, 0, 17, 13, 3).fill(color).stroke({ width: 2, color: INK });
-        if (dlv.verdict === 'approved') {
-          box.moveTo(4, 6.5).lineTo(7.5, 10).lineTo(13, 3.5).stroke({ width: 2, color: 0xffffff, cap: 'round', join: 'round' });
-        } else if (dlv.verdict === 'annotated') {
-          box.moveTo(12.5, 9.5).lineTo(12.5, 5.5).lineTo(5, 5.5).stroke({ width: 1.8, color: 0xffffff, cap: 'round', join: 'round' });
-          box.moveTo(7.5, 3).lineTo(5, 5.5).lineTo(7.5, 8).stroke({ width: 1.8, color: 0xffffff, cap: 'round', join: 'round' });
-        } else {
-          box.circle(8.5, 6.5, 2).fill(0xffffff);
-        }
-        box.position.set((i % 2) * 20, -Math.floor(i / 2) * 16);
-        box.eventMode = 'static';
-        box.cursor = 'pointer';
-        box.hitArea = new Rectangle(-3, -3, 23, 19);
-        box.on('pointertap', (e) => {
-          e.stopPropagation();
-          if (!hooks.swallowed()) hooks.openDlv(crate.req);
-        });
-        crate.stack.addChild(box);
-      });
-      if (data.dlvs.length > 4) {
-        const more = centered(`×${data.dlvs.length}`, 10, { color: 0xffffff, stroke: INK, strokeWidth: 2.5, weight: '800' });
-        more.position.set(38, -24);
-        crate.stack.addChild(more);
-      }
-    }
+    // 第一行:需求名——字号保持可读（13/11 两档）,超过 12 字才截断;
+    // 第二行右段:交付物数量（文字）。
+    const shown = data.title.length > 12 ? `${data.title.slice(0, 12)}…` : data.title;
+    if (crate.title.text !== shown) crate.title.text = shown;
+    const size = data.title.length > 12 ? 11 : 13;
+    if (crate.title.style.fontSize !== size) crate.title.style.fontSize = size;
+    const dlvLabel = `果 ×${data.dlvs.length}`;
+    if (crate.dlvText.text !== dlvLabel) crate.dlvText.text = dlvLabel;
   };
 
   const startHop = (crate: Crate, x: number, y: number, scale: number, dur: number, height: number): void => {
@@ -282,29 +266,23 @@ export function createCrates(hooks: CrateHooks): Crates {
   };
 
   const setCrates = (list: CrateView[]): void => {
-    const storeUsed = { n: 0 };
     let deskIndex = -1;
     const seen = new Set<string>();
 
     for (const data of list) {
       seen.add(data.req);
-      const isDesk = atDesk(data.station);
-      let index = 0;
-      let shown = true;
-      if (isDesk) {
-        deskIndex += 1;
-        index = deskIndex;
-      } else {
-        index = storeUsed.n;
-        storeUsed.n += 1;
-        shown = index < STORE_CAP;
+      // 归档（owner 2026-12-13「仓库不需要展示需求卡」）:谷仓只挂计数招牌,
+      // 木牌原地淡出收场,不再飞进仓库堆着。
+      if (!atDesk(data.station)) {
+        const gone = live.get(data.req);
+        if (gone && gone.dying < 0) gone.dying = 0.35;
+        continue;
       }
-      // 坑位固定：第 deskIndex 张桌落第 deskIndex 个坑（读书序，离场自动补洞）。
-      const desk = pitAt(Math.max(0, deskIndex));
+      deskIndex += 1;
+      // 坑位固定：第 deskIndex 块牌落第 deskIndex 个坑（读书序，离场自动补洞）。
+      const desk = pitAt(deskIndex);
       const onDesk = deskCrateAt(desk);
-      const target = isDesk
-        ? { x: onDesk.x, y: onDesk.y, scale: 1, seat: { x: desk.x, y: desk.by + 12 } }
-        : { ...storeAt(index), seat: { x: 0, y: 0 } };
+      const target = { x: onDesk.x, y: onDesk.y, scale: 1, seat: { x: desk.x, y: desk.by + 12 } };
 
       let crate = live.get(data.req);
       if (!crate) {
@@ -318,9 +296,11 @@ export function createCrates(hooks: CrateHooks): Crates {
           crate.scale = target.scale;
           crate.phase = 'idle';
         } else {
-          // 新工单：从投放口掉下来，落到自己桌上。
-          crate.x = CHUTE.x;
-          crate.y = CHUTE.y;
+          // 新工单：从天上撒下来，落到自己圃前（投放口已退役,owner 2026-12-12）。
+          crate.x = target.x;
+          crate.y = target.y - 320;
+          crate.fx = target.x;
+          crate.fy = target.y - 320;
           crate.scale = 0.55;
           crate.phase = 'drop';
           crate.clock = 0;
@@ -330,17 +310,16 @@ export function createCrates(hooks: CrateHooks): Crates {
         crate.seat = target.seat;
       } else {
         if (data.station !== crate.station) {
-          // 换站位（进/出货、归档恢复）：跳过去。阶段推进不换桌——桌子只按单走。
+          // 换站位（进/出货、归档恢复）：跳过去。阶段推进不换圃——圃只按单走。
           startHop(crate, target.x, target.y, target.scale, 0.8, 90);
           crate.station = data.station;
         } else if (crate.phase === 'idle' && (Math.abs(target.x - crate.x) > 1 || Math.abs(target.y - crate.y) > 1)) {
-          // 桌位重排（有新单进来把网格挤了）：跳去新桌位。
+          // 圃位重排（有新单进来把网格挤了）：跳去新圃位。
           startHop(crate, target.x, target.y, target.scale, 0.3, 14);
         }
         crate.seat = target.seat;
       }
       crate.data = data;
-      crate.view.visible = shown;
       paint(crate);
     }
 
@@ -359,6 +338,9 @@ export function createCrates(hooks: CrateHooks): Crates {
         node.alpha = p;
         node.scale.set(0.6 + 0.4 * p);
         if (crate.dying <= 0) {
+          // 挂在悬浮层的名牌/待签气泡一起收走（destroy 会自动脱离 parent）。
+          crate.name.view.destroy({ children: true });
+          crate.sign.destroy({ children: true });
           view.removeChild(node);
           node.destroy({ children: true });
           live.delete(req);
@@ -381,8 +363,8 @@ export function createCrates(hooks: CrateHooks): Crates {
       } else if (crate.phase === 'drop') {
         crate.clock += dt / 0.45;
         const p = Math.min(1, crate.clock);
-        crate.x = lerp(CHUTE.x, crate.tx, p);
-        crate.y = lerp(CHUTE.y, crate.ty, p * p);
+        crate.x = lerp(crate.fx, crate.tx, p);
+        crate.y = lerp(crate.fy, crate.ty, p * p);
         crate.scale = lerp(0.55, 1, p);
         if (p >= 1) {
           crate.phase = 'idle';
@@ -423,9 +405,18 @@ export function createCrates(hooks: CrateHooks): Crates {
       crate.ring.visible = isSelected;
       crate.ring.alpha = 0.65 + Math.sin(t * 5) * 0.3;
       crate.marker.visible = isSelected;
-      crate.marker.y = -82 - Math.abs(Math.sin(t * 4)) * 5;
+      crate.marker.y = -52 - Math.abs(Math.sin(t * 4)) * 5;
+      // hover 名牌与待签气泡挂到 world 最顶的悬浮层（owner 2026-12-13「顶部弹框层级放最上」）:
+      // workers 层画在 crates 之后,不挪层就会被路过的园丁挡住。
       crate.name.view.visible = isSelected || crate.hover;
-      if (crate.sign.visible) crate.sign.y = -51 - Math.abs(Math.sin(t * 3 + crate.seed)) * 3;
+      if (crate.name.view.visible) {
+        if (crate.name.view.parent !== hooks.overlay) hooks.overlay.addChild(crate.name.view);
+        crate.name.view.position.set(crate.x, crate.y - 64);
+      }
+      if (crate.sign.visible) {
+        if (crate.sign.parent !== hooks.overlay) hooks.overlay.addChild(crate.sign);
+        crate.sign.position.set(crate.x, crate.y - 62 - Math.abs(Math.sin(t * 3 + crate.seed)) * 3);
+      }
 
       node.position.set(crate.x, crate.y);
       node.scale.set(crate.scale);

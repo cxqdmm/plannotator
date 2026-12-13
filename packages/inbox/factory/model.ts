@@ -93,12 +93,16 @@ export interface FactoryView {
   workers: WorkerView[];
   /** 签字台上等厂长的件数。 */
   pending: number;
+  /** 信箱总数（owner 2026-12-13「主人要动手的事收归信箱」）:待批示 + 【等你】未读留言。 */
+  mailboxTotal: number;
   /** 工头最近一句话（没有就空串）。 */
   foremanText: string;
   /** 留言未读分档（owner 2026-12-12）:waiting=【等你】,info=【知会】。 */
   foremanWaiting: number;
   foremanInfo: number;
   foremanBusy: boolean;
+  /** 管家闲满 10 分钟（工作台同款口径）→ 看台上的猫头鹰打盹。 */
+  foremanSleeping: boolean;
   telegram: TelegramView[];
   /** 看门狗超时件数（狗叫不叫）。 */
   watchdog: number;
@@ -124,6 +128,8 @@ export interface FactoryInput {
   foremanWaiting: number;
   foremanInfo: number;
   foremanBusy: boolean;
+  /** 管家闲满 10 分钟（工作台同款,可选:缺省不打盹）。 */
+  foremanSleeping?: boolean;
 }
 
 const MAX_WORKERS = 24;
@@ -148,13 +154,15 @@ export function buildView(input: FactoryInput): FactoryView | null {
   if (!rows) return null;
   const reqById = new Map((input.requirements ?? []).map((r) => [r.id, r]));
   const pending = input.approvals?.approvals.pending ?? [];
+  // 待签口径（owner 2026-12-13「点待签进签字台是空的」）:只认已挂审批（approvals）——
+  // 队列里的 review/approve 事件是球还在管家手里的审阅待办（管家去 request-review 挂上）,
+  // 只算欠活角标,不亮待签;待签亮 = 签字台必有件,点进去不会扑空。
   const signingReqs = new Set(pending.map((entry) => entry.detail.requirement).filter((id): id is string => !!id));
 
-  // 欠活按需求分桶（与管家台同一口径：未闭环 + 事件组）。
+  // 欠活按需求分桶（与管家台同一口径：未闭环 + 事件组）;队列 review/approve 只算欠活,不亮待签。
   const flags = new Map<string, number>();
   for (const item of input.queue) {
     if (item.req) flags.set(item.req, (flags.get(item.req) ?? 0) + 1);
-    if (item.req && (item.kind === 'approve' || item.kind === 'review')) signingReqs.add(item.req);
   }
   for (const group of input.groups) flags.set(group.req, (flags.get(group.req) ?? 0) + 1);
 
@@ -219,10 +227,12 @@ export function buildView(input: FactoryInput): FactoryView | null {
     crates,
     workers,
     pending: pending.length,
+    mailboxTotal: pending.length + input.foremanWaiting,
     foremanText: shortName(input.foremanText, 40),
     foremanWaiting: input.foremanWaiting,
     foremanInfo: input.foremanInfo,
     foremanBusy: input.foremanBusy,
+    foremanSleeping: input.foremanSleeping === true,
     telegram,
     watchdog: telegram.filter((entry) => entry.hot).length,
     tokens: {

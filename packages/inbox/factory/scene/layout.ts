@@ -3,11 +3,11 @@
  * 画图、摆位、命中都从这里取数，改布局只动这一个文件。
  *
  *   y≈60–262  基础设施区（owner 2026-12-11「分两区:基础设施在上,工作区在下」）:
- *              从左到右 监控室(含电报喇叭) · 投放口 · 看门狗(中间) · 签字台 · 仓库。
- *              全厂看板与配电箱从场景退役——它们在页面顶部各是一个圆角模块/图标。
- *   y≈400–800  工作区：需求桌广场（坑位制，标准 2×4=8 坑常驻，第 9 张起第三排）。
- *              一张桌子 = 一张在線工单，桌子按读书序落坑、离场补洞；
- *              位置不承载含义，阶段看桌上立牌。
+ *              从左到右 看台(含信箱) · 电报风铃 · …… · 仓库（红谷仓）。
+ *              投放口与签字台随园圃化退役（新工单从天而降,审批在看台信箱）。
+ *   y≈400–800  工作区：需求树圃（坑位制，标准 2×4=8 坑常驻，第 9 棵起第三排）。
+ *              一棵树 = 一张在線工单，树圃按读书序落坑、离场补洞；
+ *              位置不承载含义，阶段看旗杆上的小牌。
  *   右下 出货口+卡车（完成单跳上去）· 出货带
  */
 import type { StationId } from '../model';
@@ -19,33 +19,24 @@ export const WORLD_H = 900;
 export const ROW_Y = 262;
 
 /* ── 基础设施区一排（y = ROW_Y 基线，从左到右）── */
-/** 监控室（工头猫头鹰在玻璃房里，点它开厂长热线）。 */
+/** 看台（工头猫头鹰在台上踱步，点它开厂长热线；台右角立信箱=签字台）。 */
 export const TOWER = { cx: 185, by: ROW_Y } as const;
-/** 电报喇叭（紧挨监控室右侧）。 */
+/** 电报风铃（紧挨看台右侧）。 */
 export const SPEAKER = { cx: 372, by: ROW_Y } as const;
-/** 投放口（新工单从这里掉下来落到自己桌上）。 */
-export const INTAKE = { cx: 580, by: ROW_Y } as const;
-/** 看门狗（基础设施区正中间）。 */
-export const DOGHOUSE = { cx: 772, by: ROW_Y } as const;
-/** 签字台（质检站）。 */
-export const BOOTH = { cx: 1010, by: ROW_Y } as const;
-/** 仓库（归档的箱子飞进来）。 */
+/** 信箱（=签字台+等你留言的收发点:立在看台台面右角，主人要动手的事都点这里）。 */
+export const MAILBOX = { cx: TOWER.cx + 58, by: 170 } as const;
+/** 仓库（红谷仓,归档的箱子飞进来）。 */
 export const STORE = { cx: 1290, by: ROW_Y } as const;
 
-/** 工作区：需求桌广场坑位网格（坑固定，桌落坑）。
- *  左右边距相等：首桌左缘 172 = 末桌右缘到 1600 的 172（owner 2026-12-11「桌子到边左右一样」）。 */
-export const DESKS = { x0: 120, x1: 1480, row0: 470, rowGap: 152, cols: 4, pitRows: 2 } as const;
-/** 桌面宽：格子 340，桌间缝 104 保持一致；长方形（236×64）。 */
+/** 工作区：需求树圃坑位网格（坑固定，树圃落坑；owner 2026-12-12 桌阵改园圃种树）。
+ *  左右边距相等：首圃左缘 = 末圃右缘到 1600 的边距一致（owner 2026-12-11「桌子到边左右一样」）。 */
+export const DESKS = { x0: 120, x1: 1480, row0: 470, rowGap: 190, cols: 4, pitRows: 2 } as const;
+/** 圃面宽：格子 340，圃间缝保持一致（土堆半径 84 + 色圈）。 */
 export const DESK_W = 236;
-/** 桌子：正面高 / 顶面进深（桌面在 by - 64）。 */
-export const DESK_FRONT_H = 40;
-export const DESK_DEPTH = 24;
-/** 桌上工单箱的落点（桌面再往上抬一点点）。 */
-export const DESK_CRATE_LIFT = 70;
-/** 桌阵容量：标准 2×4=8 坑常驻，第 9 张起加第三排，3×4=12 封顶。 */
+/** 圃阵容量：标准 2×4=8 坑常驻，第 9 棵起加第三排，3×4=12 封顶。 */
 export const MAX_DESKS = 12;
 
-/** 工单箱：宽 / 正面高 / 顶面进深。 */
+/** 工单箱：宽 / 正面高 / 顶面进深（历史尺寸,工单卡已退役）。 */
 export const CRATE_W = 50;
 export const CRATE_H = 30;
 export const CRATE_D = 16;
@@ -61,31 +52,28 @@ export function pitAt(index: number): { x: number; by: number } {
   return { x: DESKS.x0 + cellW * (col + 0.5), by: DESKS.row0 + row * DESKS.rowGap };
 }
 
-/** 桌上工单箱的落点（桌面 y ≈ by - 70）。 */
+/** 圃前需求宽木牌的落点（owner 2026-12-13「牌子再下来一点,不要遮住园圃」）：
+ *  土堆正前方更远处的地上（牌上沿 by+18,土堆轮廓到 by+16,完全不遮）;牌宽 190 ≈ 花圃色圈。 */
 export function deskCrateAt(desk: { x: number; by: number }): { x: number; y: number } {
-  return { x: desk.x, y: desk.by - DESK_FRONT_H - 24 };
+  return { x: desk.x, y: desk.by + 66 };
 }
 
-/** 工人围着桌子的站位：前排四人、两侧各一（最多八位，多出的并排挤一挤）。 */
+/** 园丁围着树圃的站位（owner 2026-12-12「不挡树苗,又能点开直播」）：
+ *  全部站两翼——|dx|≥36 让开树干/树冠中轴（树苗在 ±10 内），脚搭在土堆两肩上；
+ *  人数多时先向外（±72、±104），再往更靠后的第二排补（dy=-58,横向错开树冠）；
+ *  左翼最远 -104，给需求牌（-158,牌宽±30）留出通道。 */
 export const DESK_SEATS: readonly { dx: number; dy: number }[] = [
-  { dx: -70, dy: 12 },
-  { dx: -23, dy: 12 },
-  { dx: 23, dy: 12 },
-  { dx: 70, dy: 12 },
-  { dx: -122, dy: 16 },
-  { dx: 122, dy: 16 },
-  { dx: -104, dy: 12 },
-  { dx: 104, dy: 12 },
+  { dx: -36, dy: -26 },
+  { dx: 36, dy: -26 },
+  { dx: -72, dy: -30 },
+  { dx: 72, dy: -30 },
+  { dx: -104, dy: -24 },
+  { dx: 104, dy: -24 },
+  { dx: -68, dy: -58 },
+  { dx: 68, dy: -58 },
 ];
 
-/** 仓库门里的摞位。 */
-export function storeSlot(index: number): { x: number; y: number } {
-  const col = index % 3;
-  const row = Math.floor(index / 3) % 2;
-  return { x: STORE.cx - 44 + col * 44, y: STORE.by - 4 - row * 26 };
-}
-
-/** 站位 → 是否还在广场桌上（仓库里的不在）。 */
+/** 站位 → 是否还在广场树圃上（仓库里的不在）。 */
 export function atDesk(station: StationId): boolean {
   return station === 'intake' || station === 'design' || station === 'build';
 }

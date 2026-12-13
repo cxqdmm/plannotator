@@ -1,8 +1,7 @@
 /**
- * 数字化工厂 · 厂房总装：把地面建筑（ground.ts）和厂房一排（yard.ts）装进一个套件（kit.ts），
- * 对外只给 scene/world.ts 用的那几个动作。画法各自在 ground / yard 里，这里只做接线。
+ * 园圃 · 基础设施总装：把基础设施一排（yard.ts）装进一个套件（kit.ts），
+ * 对外只给 scene/world.ts 用的那几个动作。画法在 yard 里，这里只做接线。
  */
-import { createGround } from './ground';
 import { createKit, type BuildingHooks, type Buildings } from './kit';
 import { buildYard } from './yard';
 
@@ -10,7 +9,6 @@ export type { BuildingHooks, Buildings, OpenKey } from './kit';
 
 export function createBuildings(hooks: BuildingHooks): Buildings {
   const kit = createKit(hooks);
-  createGround(kit);
   buildYard(kit);
   const { set } = kit;
   return {
@@ -25,6 +23,5 @@ export function createBuildings(hooks: BuildingHooks): Buildings {
     setStoreCount: (count) => set.setStoreCount(count),
     pulseSpeaker: () => set.pulseSpeaker(),
     slamStamp: () => set.slamStamp(),
-    dropIntake: () => set.dropIntake(),
   };
 }

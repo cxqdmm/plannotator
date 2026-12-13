@@ -14,7 +14,7 @@ import { createBuildings, type OpenKey } from './buildings';
 import { createCrates } from './crates';
 import { createDesks } from './desks';
 import { createFx } from './fx';
-import { BOOTH, INTAKE, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
+import { MAILBOX, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
 import { createOwl } from './owl';
 import { createCloudShadows, drawTerrain } from './terrain';
 import { createWorkers } from './workers';
@@ -109,8 +109,11 @@ export async function createFactoryWorld(
       say('click');
       handlers.open('archive', req);
     },
+    puff: (x, y, count) => fx.puff(x, y, count),
     swallowed,
   });
+  // 悬浮层：hover 名牌 / 待签气泡等「必须在最顶」的浮动件（world 最后一个孩子）。
+  const overlay = new Container();
   const crates = createCrates({
     select: (req) => {
       say('select');
@@ -124,6 +127,7 @@ export async function createFactoryWorld(
       say('click');
       handlers.open('dlv', req);
     },
+    overlay,
     swallowed,
     land: (x, y) => fx.puff(x, y, 3),
   });
@@ -140,7 +144,9 @@ export async function createFactoryWorld(
   const terrain = drawTerrain();
   terrain.cacheAsTexture(true);
   const cloud = createCloudShadows();
-  world.addChild(terrain, cloud.view, desks.view, buildings.view, crates.view, buildings.over, workers.view, fx.view);
+  // 园丁站位居已后撤到土堆后沿之外（dy=-26），与土堆几乎无像素重叠，
+  // 图层保持原始顺序（园丁最上）——点击判定「后画的优先」，园丁才能点到开直播（owner 2026-12-12）。
+  world.addChild(terrain, cloud.view, desks.view, buildings.view, crates.view, buildings.over, workers.view, fx.view, overlay);
   app.stage.addChild(world);
 
   /* ── 镜头 ── */
@@ -227,10 +233,11 @@ export async function createFactoryWorld(
     for (const crate of view.crates) {
       if (crate.station === 'store') store++;
     }
-    buildings.setPending(view.pending);
+    // 信箱旗/徽章 = 要主人动手的事总数（待批示 + 等你留言,owner 2026-12-13）。
+    buildings.setPending(view.mailboxTotal);
     buildings.setStoreCount(store);
     buildings.setWatchdog(view.watchdog);
-    owl.setState({ unread: view.foremanWaiting, busy: view.foremanBusy });
+    owl.setState({ busy: view.foremanBusy, sleeping: view.foremanSleeping });
   };
 
   // 演出落点：箱子所在桌的桌前（仓库里的箱子落在仓库门口）。
@@ -242,25 +249,26 @@ export async function createFactoryWorld(
   const play = (events: FxEvent[]): void => {
     for (const event of events) {
       switch (event.kind) {
-        case 'new-order':
-          buildings.dropIntake();
+        case 'new-order': {
           say('pop');
-          fx.floatText(INTAKE.cx, INTAKE.by - 130, xpWord(event.xp, '新工单'), 0xfff3b0);
+          const at = place(event.req, { x: WORLD_W / 2, y: 430 });
+          fx.floatText(at.x, at.y - 130, xpWord(event.xp, '新工单'), 0xfff3b0);
           break;
+        }
         case 'advance': {
           say('advance');
-          const at = place(event.req, { x: INTAKE.cx, y: INTAKE.by });
+          const at = place(event.req, { x: WORLD_W / 2, y: 430 });
           fx.floatText(at.x, at.y - 66, xpWord(event.xp, event.label), 0x7ee2a8);
           break;
         }
         case 'ship': {
-          // 完工留在桌上（owner 2026-12-11）：桌上盖章庆祝，不再有卡车与出货平台。
+          // 完工留在圃里（owner 2026-12-11 定稿,2026-12-12 园圃化）：树上结金果庆祝，归档才走。
           say('ship');
           crates.cheer(event.req);
           workers.cheer(event.req);
-          const at = place(event.req, { x: INTAKE.cx, y: INTAKE.by });
+          const at = place(event.req, { x: WORLD_W / 2, y: 430 });
           fx.confetti(at.x, at.y - 60, 46);
-          fx.floatText(at.x, at.y - 130, xpWord(event.xp, '完工'), 0xffd166);
+          fx.floatText(at.x, at.y - 210, xpWord(event.xp, '完工'), 0xffd166);
           break;
         }
         case 'store':
@@ -269,20 +277,20 @@ export async function createFactoryWorld(
           break;
         case 'start': {
           say('click');
-          const at = place(event.req, { x: INTAKE.cx, y: INTAKE.by });
+          const at = place(event.req, { x: WORLD_W / 2, y: 430 });
           fx.floatText(at.x, at.y - 66, '开工!', 0x7ee2a8);
           break;
         }
         case 'alarm':
           say('alarm');
-          fx.floatText(BOOTH.cx, BOOTH.by - 170, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
+          fx.floatText(MAILBOX.cx, MAILBOX.by - 70, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
           break;
         case 'stamp':
           say('stamp');
           buildings.slamStamp();
           fx.shake(5);
-          fx.confetti(BOOTH.cx - 20, BOOTH.by - 80, 30);
-          fx.floatText(BOOTH.cx, BOOTH.by - 170, '✓ 已签字', 0x7ee2a8);
+          fx.confetti(MAILBOX.cx, MAILBOX.by - 60, 30);
+          fx.floatText(MAILBOX.cx, MAILBOX.by - 70, '✓ 已签字', 0x7ee2a8);
           break;
         case 'deliver': {
           say('ding');
