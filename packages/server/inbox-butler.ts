@@ -393,7 +393,22 @@ export class Butler {
     this.appendHistory({ at, role: "you", text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) });
     const reply = await this.askButler(quote ? `（就「${quote}」卡）\n${message}` : message, files);
     this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "asked" });
+    this.relayCardIfWaiting(reply);
     return reply;
+  }
+
+  /** 对话回复 → 留言卡（owner 2026-12-13「主人不盯对话框,等主人的事收归信箱」）:
+   *  判档是 butler-relay 技能的活（回复第一行【等你】= 球在主人手里）;服务端只机械转发——
+   *  同文补一张 origin=event 的卡进留言签/信箱,对话原文保持 origin=asked 不动。 */
+  private relayCardIfWaiting(reply: string): void {
+    if (!/^(?:【对主人说】\s*)?【等你】/.test(reply.trim())) return;
+    this.appendHistory({
+      at: new Date().toISOString(),
+      role: "butler",
+      text: reply,
+      origin: "event",
+      channel: "chat",
+    });
   }
 
   private appendHistory(turn: ButlerTurn): void {
@@ -612,7 +627,9 @@ export class Butler {
         req: input.req,
         reqTitle: input.title,
       });
-      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 300) });
+      // detail 带全量注入文本（含那几行事件原文,owner 2026-12-13「电报看不到是哪 3 件事件」）:
+      // 电报面板可展开,300 字会截掉事件行,放大到 1200。
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 1200) });
       return true;
     } catch (error) {
       trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》失败`, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
@@ -905,12 +922,22 @@ export class Butler {
     // 管家会话的终端入口（窗口右上角按钮）：会话 id + 可直接粘贴的命令。
     if (url.pathname === "/api/inbox/butler/session" && req.method === "GET") {
       try {
-        return Response.json(await this.session());
+        return Response.json({ ...(await this.session()), busy: this.butlerBusy });
       } catch (error) {
         return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
       }
     }
+    // 管家实时忙碌（owner 2026-12-13「任务在处理猫头鹰还在睡」）:回合在跑或大脑会话
+    // 活跃即 busy——工厂页轮询这个信号叫醒猫头鹰,不再依赖本页 chatBusy。
+    if (url.pathname === "/api/inbox/butler/busy" && req.method === "GET") {
+      return Response.json({ busy: this.butlerBusy });
+    }
     return null;
+  }
+
+  /** 管家此刻是否在处理（回合在跑或大脑会话活跃）——跨页面真实状态。 */
+  private get butlerBusy(): boolean {
+    return this.running > 0 || (this.brainSession?.isActive ?? false);
   }
 
   private async chatRoute(req: Request): Promise<Response> {
@@ -961,6 +988,7 @@ export class Butler {
             },
           );
           this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "asked" });
+          this.relayCardIfWaiting(reply);
           send({ done: true, reply });
         } catch (error) {
           const why = error instanceof Error ? error.message : String(error);
