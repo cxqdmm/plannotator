@@ -11,6 +11,11 @@ function tree(g: Graphics, x: number, y: number, s: number): void {
   softShadow(g, x + 5 * s, y + 2 * s, 27 * s, 9 * s, 0.2);
   g.roundRect(x - 5 * s, y - 22 * s, 10 * s, 24 * s, 3).fill(0x8a6a4a).stroke({ width: 2.5, color: INK });
   blob(g, [[x - 14 * s, y - 34 * s, 17 * s], [x + 13 * s, y - 36 * s, 18 * s], [x, y - 53 * s, 20 * s]], 0x5ea24e);
+  // 果树：红苹果点缀在树冠上（农场信号,owner 2026-12-14）
+  for (const [fx, fy] of [[-8, -40], [5, -44], [12, -36], [-3, -36], [8, -48]] as const) {
+    g.circle(x + fx * s, y + fy * s, 3.2 * s).fill(0xd4553a);
+    g.circle(x + fx * s - 0.8, y + fy * s - 0.8, 0.8 * s).fill(0xf0a080);
+  }
 }
 
 function bush(g: Graphics, x: number, y: number, s: number): void {
@@ -56,20 +61,21 @@ export function drawTerrain(): Graphics {
     g.ellipse(x, y, 9, 4.5).fill(0x6fbf5a).stroke({ width: 2, color: INK });
   }
 
-  // 树与灌木（围在厂区外圈）。
+  // 树与灌木（围在厂区外圈,果树带红苹果点）。
   const trees: [number, number, number][] = [
     [-24, 66, 1.2], [66, 34, 1], [330, 38, 0.9], [700, 30, 1.1], [1090, 36, 0.9], [1420, 42, 1.1], [1586, 74, 1.2],
     [36, 806, 1.2], [236, 842, 1], [430, 816, 0.9], [986, 830, 1.1], [1184, 810, 0.9], [1384, 846, 1.1], [1596, 806, 1.2],
   ];
   for (const [x, y, s] of trees) tree(g, x, y, s);
   for (const [x, y, s] of [[164, 776, 1], [860, 780, 1.1], [904, 776, 0.9], [1262, 780, 1], [-60, 420, 1.1], [-70, 620, 0.9]] as [number, number, number][]) bush(g, x, y, s);
-  // 小花（园子里到处撒一点，压在步道与树圃下层）。
-  const petals = [0xffffff, 0xffd166, 0xff9fb2, 0xfff3b0];
+
+  // 小花（园子里到处撒一点,压在步道与树圃下层;农场风淡雅色系）。
+  const petals = [0xfff8ec, 0xe8d5b0, 0xd4a87a, 0xe0c4a0];
   for (let i = 0; i < 90; i++) {
     const x = -200 + rand() * (WORLD_W + 400);
     const y = -60 + rand() * (WORLD_H + 140);
     g.circle(x, y, 3.2).fill(petals[i % petals.length]);
-    g.circle(x, y, 1.2).fill(0xf2a23a);
+    g.circle(x, y, 1.2).fill(0xd4a87a);
   }
   return g;
 }
