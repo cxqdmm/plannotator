@@ -8,7 +8,7 @@ import { proxyBox, type Ctx } from './ctx';
 import { Kit, flatMesh, glowMesh, shade, triGeometry, type RGB, type Tri } from './geo';
 import { glowSprite } from './glow';
 import type { Label } from './labels';
-import { BARN, CHIME, GRANDSTAND, MAILBOX, PATROL } from './layout3d';
+import { BARN, CHIME, GRANDSTAND, MAILBOX, PATROL, YAW } from './layout3d';
 
 export interface Props {
   group: THREE.Group;
@@ -102,10 +102,10 @@ export function createProps(ctx: Ctx): Props {
     k.ico(1.9, CREAM, { at: [0, 2.15, 1.2], scale: [1, 1.1, 0.72], jitter: 0.04 }, 1);
     k.cone(0.42, 0.95, ORANGE, { at: [0, 2.75, 2.7], rot: [Math.PI * 0.62, 0, 0] }, 4);
     for (const sx of [-1, 1]) {
-      k.cone(0.55, 1.6, FUR_DARK, { at: [sx * 1.5, 5.05, 0.1], rot: [0, 0, -sx * 0.35] }, 4);
+      k.cone(0.62, 2.1, FUR_DARK, { at: [sx * 2.65, 5.5, -0.3], rot: [0, 0, -sx * 0.55] }, 4);
       k.box(0.9, 0.35, 1.2, ORANGE, { at: [sx * 0.95, 0.18, 0.55], jitter: 0 });
       k.ico(1.3, FUR_DARK, { at: [sx * 2.6, 2.5, -0.1], scale: [0.36, 1.25, 0.85], jitter: 0.06 });
-      k.ico(1.0, 0xffffff, { at: [sx * 1.05, 3.55, 1.9], jitter: 0 }, 1);
+      k.ico(0.95, 0xffffff, { at: [sx * 1.05, 3.55, 2.02], jitter: 0, scale: [0.85, 0.85, 0.3] }, 1);
     }
     k.ico(2.3, 0xffb020, { at: [0, 4.9, 0], scale: [1, 0.6, 1], jitter: 0.05 }, 1);
     k.cyl(2.6, 2.6, 0.24, 0xffb020, { at: [0, 4.75, 0.35], jitter: 0.03 }, 8);
@@ -115,14 +115,15 @@ export function createProps(ctx: Ctx): Props {
   const lidGeo = new Kit().ico(1.08, FUR, { jitter: 0.04 }, 1).build();
   const pupils = [-1, 1].map((sx) => {
     const mesh = flatMesh(pupilGeo.clone());
-    mesh.position.set(sx * 1.05, 3.55, 2.72);
+    mesh.position.set(sx * 1.05, 3.55, 2.12);
+    mesh.scale.set(1.2, 1.2, 0.35);
     owl.add(mesh);
     return mesh;
   });
   const lids = [-1, 1].map((sx) => {
     const mesh = flatMesh(lidGeo.clone());
-    mesh.position.set(sx * 1.05, 3.55, 1.92);
-    mesh.scale.y = 0.02;
+    mesh.position.set(sx * 1.05, 3.55, 1.98);
+    mesh.scale.set(1.2, 0.02, 0.5);
     owl.add(mesh);
     return mesh;
   });
@@ -133,8 +134,6 @@ export function createProps(ctx: Ctx): Props {
   let speechLeft = 0;
   let busy = false;
   let sleeping = false;
-  let walkX = 0;
-  let walkDir = 1;
 
   /* ── 信箱（签字台）：待批件越多，口里探出的信封越多、投递旗立起、徽章计数 ── */
   const mailbox = new THREE.Group();
@@ -283,29 +282,22 @@ export function createProps(ctx: Ctx): Props {
   tail.rotation.z = 0.7;
   dog.add(tail);
   dog.scale.setScalar(1.2);
-  let paused = false;
+  // 面朝镜头前方（观众方向）:本地 +x（狗头朝向）转到「近景」方向（owner 2026-12-14「面朝前方」）
+  dog.rotation.y = YAW - Math.PI / 2;
   {
     const proxy = proxyBox(6.6, 5.6, 3.2, [0.8, 2.8, 0]);
     dog.add(proxy);
-    ctx.pick.add({
-      proxy,
-      onClick: click('watchdog'),
-      tip: '看门狗 · 投递超时',
-      onHover: (over) => {
-        paused = over;
-      },
-    });
+    ctx.pick.add({ proxy, onClick: click('watchdog'), tip: '看门狗 · 投递超时' });
   }
   group.add(dog);
   const woof: Label = ctx.labels.create('fct3-bubble', '汪!');
   woof.visible = false;
-  let px = (PATROL.x0 + PATROL.x1) / 2;
-  let dir = 1;
   let hits = 0;
   let bark = 0;
 
   const setFacing = (rad: number): void => {
     owl.rotation.y = rad;
+    dog.rotation.y = rad - Math.PI / 2; // 狗永远面朝观众方向（本地 +x = 近景,owner 2026-12-14）
     mailbox.rotation.y = rad;
     chime.rotation.y = rad;
   };
@@ -348,24 +340,10 @@ export function createProps(ctx: Ctx): Props {
       /* 猫头鹰 */
       speechLeft = Math.max(0, speechLeft - dt);
       const dozing = sleeping && !busy;
-      if (busy) {
-        walkX += walkDir * 3.4 * dt;
-        if (walkX > 2.6) {
-          walkX = 2.6;
-          walkDir = -1;
-        }
-        if (walkX < -6.4) {
-          walkX = -6.4;
-          walkDir = 1;
-        }
-        owl.position.x = walkX;
-        owl.position.y = GRANDSTAND.top + Math.abs(Math.sin(t * 7)) * 0.28;
-        owl.rotation.z = Math.sin(t * 7) * 0.05;
-      } else {
-        owl.position.x += (0 - owl.position.x) * (1 - Math.exp(-2.5 * dt));
-        owl.position.y = GRANDSTAND.top + (dozing ? Math.sin(t * 1.1) * 0.08 : Math.sin(t * 2) * 0.06);
-        owl.rotation.z = Math.sin(t * (dozing ? 0.9 : 1.3)) * (dozing ? 0.05 : 0.03);
-      }
+      // 思考不再踱步（owner 2026-12-14「走的心慌慌」）:立在台前原地,忙碌时呼吸略快
+      owl.position.x += (0 - owl.position.x) * (1 - Math.exp(-2.5 * dt));
+      owl.position.y = GRANDSTAND.top + (dozing ? Math.sin(t * 1.1) * 0.08 : Math.sin(t * (busy ? 3.2 : 2)) * 0.06);
+      owl.rotation.z = Math.sin(t * (dozing ? 0.9 : busy ? 2.4 : 1.3)) * (dozing ? 0.05 : 0.03);
       owl.scale.y = dozing ? 0.94 + Math.sin(t * 1.1) * 0.015 : 1;
       const blink = (t * 0.23 + 0.4) % 1 < 0.035;
       for (const lid of lids) lid.scale.y = dozing || blink ? 1 : 0.02;
@@ -422,31 +400,20 @@ export function createProps(ctx: Ctx): Props {
       for (const win of windows) (win.material as THREE.MeshLambertMaterial).emissiveIntensity = night * 1.5;
       (barnGlow.material as THREE.SpriteMaterial).opacity = night * 0.5;
 
-      /* 看门狗 */
+      /* 看门狗:定桩站立（owner 2026-12-14「别走了,站在中间」）——呼吸微沉+摇尾+告警蹦跳 */
       const alert = hits > 0;
-      if (!paused) {
-        px += dir * 7.5 * dt;
-        if (px > PATROL.x1) {
-          px = PATROL.x1;
-          dir = -1;
-        }
-        if (px < PATROL.x0) {
-          px = PATROL.x0;
-          dir = 1;
-        }
-      }
       bark = alert ? (bark + dt) % 2.6 : 0;
       const jumping = alert && bark < 0.5;
-      dog.position.set(px, jumping ? Math.abs(Math.sin(bark * Math.PI * 4)) * 1.3 : 0, PATROL.z);
-      dog.rotation.y = dir > 0 ? 0 : Math.PI;
-      const stride = paused ? 0 : Math.sin(t * 10);
-      legs[0].rotation.z = stride * 0.55;
-      legs[3].rotation.z = stride * 0.55;
-      legs[1].rotation.z = -stride * 0.55;
-      legs[2].rotation.z = -stride * 0.55;
-      tail.rotation.x = Math.sin(t * (alert ? 16 : 7)) * 0.5;
+      const HOME_X = 0; // 地图顶部正中（owner 2026-12-14「小狗站在地图顶部中间」）
+      dog.position.set(HOME_X, jumping ? Math.abs(Math.sin(bark * Math.PI * 4)) * 1.3 : Math.sin(t * 1.6) * 0.12, PATROL.z);
+      const breathe = Math.sin(t * 1.4) * 0.06;
+      legs[0].rotation.z = breathe;
+      legs[3].rotation.z = breathe;
+      legs[1].rotation.z = -breathe;
+      legs[2].rotation.z = -breathe;
+      tail.rotation.x = Math.sin(t * (alert ? 14 : 6)) * 0.45;
       woof.visible = alert && bark < 1.3;
-      if (woof.visible) woof.anchor.set(px + dir * 2.4, 6.6 + (jumping ? 1 : 0), PATROL.z);
+      if (woof.visible) woof.anchor.set(HOME_X + 2.6, 6.6 + (jumping ? 1 : 0), PATROL.z);
     },
   };
 }

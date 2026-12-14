@@ -1,8 +1,8 @@
 /**
  * 园圃 · 工头猫头鹰（管家）：立在看台上,形态即状态（与管家工作台同款口径,
  * owner 2026-11-28「用猫头鹰的形态来描述,别用绿点」→ 2026-12-12 园圃看台版）:
- * 工作（busy）= 在台上来回踱步,头顶冒「…」;打盹（闲满 10 分钟,工作台同一数据口径）=
- * 溜达回台中闭眼打盹 zZ;在线（其余）= 睁眼站定;有新话就飘气泡。
+ * 工作（busy）= 立在原地轻晃,头顶冒「…」;打盹（闲满 10 分钟,工作台同一数据口径）=
+ * 闭眼打盹 zZ;在线（其余）= 睁眼站定;有新话就飘气泡。（owner 2026-12-14「思考别走动,心慌」）
  */
 import { Container, Graphics } from 'pixi.js';
 import { INK, bubble, centered, type Bubble } from './art';
@@ -14,11 +14,6 @@ export interface Owl {
   setState: (state: { busy: boolean; sleeping: boolean }) => void;
   say: (text: string) => void;
 }
-
-/** 踱步范围（右界让位给台角的信箱）与步速。 */
-const WALK_MIN = -52;
-const WALK_MAX = 16;
-const WALK_SPEED = 44;
 
 export function createOwl(): Owl {
   const view = new Container();
@@ -79,36 +74,17 @@ export function createOwl(): Owl {
   let speechLeft = 0;
   let sleeping = false;
   let busy = false;
-  let walkX = 0;
-  let walkDir = 1;
 
   return {
     view,
     tick: (dt, t) => {
       speechLeft = Math.max(0, speechLeft - dt);
       const dozing = sleeping && !busy;
-      if (busy) {
-        // 工作:在台上来回踱步（工作台同款「走来走去」）,步子带一点颠
-        walkX += walkDir * WALK_SPEED * dt;
-        if (walkX > WALK_MAX) {
-          walkX = WALK_MAX;
-          walkDir = -1;
-        }
-        if (walkX < WALK_MIN) {
-          walkX = WALK_MIN;
-          walkDir = 1;
-        }
-        bird.x = home.x + walkX;
-        bird.y = home.y - Math.abs(Math.sin(t * 9)) * 1.6;
-        bird.rotation = Math.sin(t * 9) * 0.05;
-        wing.rotation = Math.sin(t * 9) * 0.08;
-      } else {
-        // 休息/等主人:溜达回台中站定,呼吸起伏
-        bird.x += (home.x - bird.x) * (1 - Math.exp(-2.5 * dt));
-        bird.y = home.y + Math.sin(t * 2) * 1;
-        bird.rotation = Math.sin(t * 1.3) * 0.04;
-        wing.rotation = 0;
-      }
+      // 思考不再走动（owner 2026-12-14「走的心慌慌」）:立在原地,忙碌时呼吸略快
+      bird.x += (home.x - bird.x) * (1 - Math.exp(-2.5 * dt));
+      bird.y = home.y + Math.sin(t * (busy ? 3.2 : 2)) * 1;
+      bird.rotation = Math.sin(t * (busy ? 2.4 : 1.3)) * 0.04;
+      wing.rotation = 0;
       // 休息闭眼打盹;其余睁眼偶尔眨
       lids.scale.y = dozing ? 1 : (t * 0.23 + 0.4) % 1 < 0.035 ? 1 : 0;
       pupils.position.set(Math.sin(t * 0.7) * 3, -30 + Math.cos(t * 0.9) * 1.5);

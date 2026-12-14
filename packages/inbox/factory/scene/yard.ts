@@ -152,9 +152,8 @@ export function buildYard(kit: Kit): void {
     };
   }
 
-  /* ── 看门狗（owner 2026-12-12「不要在窝中,在场地中走来走去,像在巡检」;
-      2026-12-13「路线与仓库底部同一水平线;画可爱点」）: Q 版小狗沿仓库门前那线来回巡逻,
-      hover 停步,点击开投递超时面板;有超时件就边蹦边吠 ── */
+  /* ── 看门狗（owner 2026-12-14「别走了,就站在中间的位置」）:定立在电报 ↔ 仓库正中间,
+      hover 报名,点击开投递超时面板;有超时件就蹦起来吠 ── */
   {
     const node = new Container();
     const figure = new Container();
@@ -202,57 +201,30 @@ export function buildYard(kit: Kit): void {
     node.eventMode = 'static';
     node.cursor = 'pointer';
     node.hitArea = new Rectangle(-30, -50, 70, 56);
-    let paused = false;
-    node.on('pointerover', () => {
-      paused = true;
-      kit.hooks.tip(node, '看门狗 · 投递超时');
-    });
-    node.on('pointerout', () => {
-      paused = false;
-      kit.hooks.tip(node, null);
-    });
+    node.on('pointerover', () => kit.hooks.tip(node, '看门狗 · 投递超时'));
+    node.on('pointerout', () => kit.hooks.tip(node, null));
     kit.tap(node, 'watchdog');
     kit.view.addChild(node);
-    // 巡逻线:电报风铃 ↔ 仓库之间的草地,水平居中,高度与仓库底部同一水平线（火柴腿脚底贴线）。
-    const PATROL_MIN = SPEAKER.cx + 30;
-    const PATROL_MAX = STORE.cx - 30;
-    const PATROL_Y = STORE.by - 3;
-    let px = (PATROL_MIN + PATROL_MAX) / 2;
-    let dir = 1;
+    // 站立定桩（owner 2026-12-14「小狗别走了,就站在中间的位置」）:
+    // 定立在电报 ↔ 仓库正中间的草地上,脚底与仓库底部同线;只剩呼吸微沉/眨眼/告警蹦跳。
+    const HOME_X = (SPEAKER.cx + STORE.cx) / 2;
+    const HOME_Y = STORE.by - 3;
     let hits = 0;
     let bark = 0;
-    node.position.set(px, PATROL_Y);
+    node.position.set(HOME_X, HOME_Y);
     kit.ticks.push((dt, t) => {
       const alert = hits > 0;
-      if (!paused) {
-        px += dir * 62 * dt;
-        if (px > PATROL_MAX) {
-          px = PATROL_MAX;
-          dir = -1;
-        }
-        if (px < PATROL_MIN) {
-          px = PATROL_MIN;
-          dir = 1;
-        }
-        node.x = px;
-        figure.scale.x = dir;
-        // 佩奇步:火柴腿前后钟摆 + 大头一点一点 + 身子微摇
-        const stride = Math.sin(t * 10);
-        legF.rotation = stride * 0.55;
-        legB.rotation = -stride * 0.55;
-        head.y = Math.abs(stride) * 1.4;
-        figure.rotation = Math.sin(t * 10) * 0.035;
-      }
       bark = alert ? (bark + dt) % 2.6 : 0;
       const jumping = alert && bark < 0.5;
-      node.y = PATROL_Y - (jumping ? Math.abs(Math.sin(bark * Math.PI * 4)) * 10 : 0);
-      woof.view.visible = alert && bark < 1.3;
-      woof.view.scale.set(jumping ? 1.1 : 1);
+      node.y = HOME_Y - (jumping ? Math.abs(Math.sin(bark * Math.PI * 4)) * 10 : Math.sin(t * 1.6) * 0.8);
+      legF.rotation = Math.sin(t * 1.4) * 0.06;
+      legB.rotation = -Math.sin(t * 1.4) * 0.06;
+      head.y = Math.sin(t * 1.6) * 0.8;
       // 灵动眼（owner 2026-12-13「眼睛无神」）:大眼珠+高光,瞟向行进方向,偶尔瞟别处,
       // 定时眨一下;有超时件时瞪大盯着。
       eyes.clear();
       const blink = (t * 0.37 + 0.2) % 1 < 0.055;
-      const gaze = alert ? 1.2 : Math.sin(t * 0.55) * 1.2;
+      const gaze = Math.sin(t * 0.4) * 0.9;
       const r = hits > 0 ? 2.3 : 1.8;
       for (const ex of [13.5, 20.5]) {
         if (blink) {
