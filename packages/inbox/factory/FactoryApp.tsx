@@ -494,6 +494,14 @@ function FactoryPage() {
             if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
           });
         }}
+        onArchive={(req) => {
+          if (!window.confirm('把这张工单归档入库？未完成的也可以归档。')) return;
+          void archiveRequirement(req).finally(() => {
+            reloadCore();
+            toast('已归档入库');
+            setSelectedReq(null);
+          });
+        }}
         onOpenActions={() => {
           if (selectedAction) setActionModal(selectedAction);
         }}

@@ -41,6 +41,8 @@ export interface FactoryHudProps {
   onSelect: (req: string | null) => void;
   /** 选中工单的代码评审（工坊手动代码评审同一条路由）。 */
   onCodeReview: (req: string) => void;
+  /** 归档入库（owner 2026-12-13「未完成的需求也要能手动归档,放在行动区后面」）。 */
+  onArchive: (req: string) => void;
   onOpenActions: () => void;
   onToggleMute: () => void;
   onResetCamera: () => void;
@@ -91,7 +93,7 @@ export const hexOf = (color: number): string => `#${color.toString(16).padStart(
 /** 广场上的桌子（仓库里的不算）。 */
 const onLine = (crate: CrateView): boolean => crate.station !== 'store';
 
-export function FactoryHud({ view, progress, selected, action, clock, muted, yaw, onYaw, banners, onOpen, onSelect, onCodeReview, onOpenActions, onToggleMute, onResetCamera }: FactoryHudProps) {
+export function FactoryHud({ view, progress, selected, action, clock, muted, yaw, onYaw, banners, onOpen, onSelect, onCodeReview, onArchive, onOpenActions, onToggleMute, onResetCamera }: FactoryHudProps) {
   const [yawOpen, setYawOpen] = useState(false);
   // 点菜单外面或按 Esc 收起来。
   useEffect(() => {
@@ -217,6 +219,7 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, yaw
             {selected.dlvs.length > 0 && <button type="button" onClick={() => onOpen('dlv', selected.req)}><Glyph name="box" size={15} />交付物 {selected.dlvs.length}</button>}
             {selected.station !== 'intake' && <button type="button" className="fct-critique" onClick={() => onCodeReview(selected.req)} title="打开这单的代码评审页（和工坊手动代码评审同一条路）"><Glyph name="search" size={15} />代码评审</button>}
             <button type="button" className={actionCount > 0 ? 'warn' : ''} disabled={actionCount === 0} onClick={onOpenActions}><Glyph name="flag" size={15} />行动区{actionCount > 0 ? ` ${actionCount}` : ''}</button>
+            <button type="button" onClick={() => onArchive(selected.req)} title="归档入库（未完成的工单也可以归档）"><Glyph name="box" size={15} />归档入库</button>
           </div>
         </div>
       ) : (
