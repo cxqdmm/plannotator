@@ -148,6 +148,12 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, yaw
           <button type="button" className="fct-round" onClick={() => onOpen('progress')} title="成就" aria-label="成就"><Glyph name="trophy" /><em>{progress.unlocked}/{progress.achievements.length}</em></button>
           <button type="button" className="fct-round" onClick={() => onOpen('config')} title="配电箱" aria-label="配电箱"><Glyph name="gear" /></button>
           <button type="button" className="fct-round" onClick={onToggleMute} title={muted ? '打开声音' : '静音'} aria-label={muted ? '打开声音' : '静音'}><Glyph name={muted ? 'mute' : 'sound'} /></button>
+          <button type="button" className="fct-round" onClick={() => {
+            const url = new URL(window.location.href);
+            const is2D = /[?&#]fct2d\b/.test(url.href);
+            if (is2D) { url.searchParams.delete('fct2d'); } else { url.searchParams.set('fct2d', '1'); }
+            window.location.href = url.href;
+          }} title={/fct2d/.test(window.location.href) ? '切回 3D 工厂' : '切到 2D 园圃'} aria-label="切换 2D/3D"><Glyph name="rotate" /></button>
           <div className="fct-cam">
             <button type="button" className="fct-round" onClick={() => setYawOpen((open) => !open)} title="视角角度" aria-label="视角角度" aria-expanded={yawOpen}><Glyph name="rotate" /></button>
             {yawOpen && (
