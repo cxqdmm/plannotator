@@ -36,6 +36,7 @@ const POP_ICON: Partial<Record<PanelKey, string>> = {
 
 const SEEN_KEY = 'plannotator-factory-seen-achievements';
 const MUTE_KEY = 'plannotator-factory-muted';
+const YAW_KEY = 'plannotator-factory-yaw';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -445,6 +446,13 @@ function FactoryPage() {
   }, []);
   const clockText = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`;
 
+  // 镜头方位角（owner 2026-12-14「支持设置整个牧场的旋转角度，0° 就是水平的」）。
+  const [yawDeg, setYawDeg] = useState(() => readJson<number>(YAW_KEY, 0));
+  const chooseYaw = (deg: number) => {
+    setYawDeg(deg);
+    writeJson(YAW_KEY, deg);
+  };
+
   const [muted, setMuted] = useState(() => readJson<boolean>(MUTE_KEY, false));
   const toggleMute = () =>
     setMuted((cur) => {
@@ -459,6 +467,7 @@ function FactoryPage() {
         view={view}
         selected={selectedReq}
         muted={muted}
+        yaw={yawDeg}
         onSelect={setSelectedReq}
         onOpen={openFromScene}
         onReady={(world) => {
@@ -473,6 +482,8 @@ function FactoryPage() {
         action={selectedAction}
         clock={clockText}
         muted={muted}
+        yaw={yawDeg}
+        onYaw={chooseYaw}
         banners={banners}
         onOpen={openPanel}
         onSelect={setSelectedReq}

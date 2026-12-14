@@ -34,6 +34,8 @@ export interface FactoryWorld {
   focus: (req: string) => void;
   resetCamera: () => void;
   setMuted: (muted: boolean) => void;
+  /** 低多边形场景的镜头方位（度）；2D 回退没有这个动作。 */
+  setYaw?: (deg: number) => void;
   destroy: () => void;
 }
 
@@ -42,7 +44,7 @@ const xpWord = (xp: number, word: string): string => (xp > 0 ? `+${xp} 经验 ·
 export async function createFactoryWorld(
   mount: HTMLElement,
   handlers: WorldHandlers,
-  initial: { view: FactoryView | null; selected: string | null; muted: boolean },
+  initial: { view: FactoryView | null; selected: string | null; muted: boolean; /** 3D 场景才有；2D 忽略。 */ yaw?: number },
 ): Promise<FactoryWorld> {
   const app = new Application();
   await app.init({
