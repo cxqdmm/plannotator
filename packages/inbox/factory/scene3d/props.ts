@@ -12,6 +12,8 @@ import { BARN, CHIME, GRANDSTAND, MAILBOX, PATROL } from './layout3d';
 
 export interface Props {
   group: THREE.Group;
+  /** 朝向镜头的物件（猫头鹰 / 信箱 / 风铃）按当前视角方位转正。 */
+  setFacing: (rad: number) => void;
   /** 信箱：要主人动手的事总数（待批示 + 等你留言）。 */
   setMailbox: (count: number) => void;
   wiggleMailbox: () => void;
@@ -302,8 +304,15 @@ export function createProps(ctx: Ctx): Props {
   let hits = 0;
   let bark = 0;
 
+  const setFacing = (rad: number): void => {
+    owl.rotation.y = rad;
+    mailbox.rotation.y = rad;
+    chime.rotation.y = rad;
+  };
+
   return {
     group,
+    setFacing,
     setMailbox: (count) => {
       if (count === pending) return;
       pending = count;

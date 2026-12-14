@@ -17,7 +17,7 @@ import { createGardeners } from './gardeners';
 import { disposeTree } from './geo';
 import { createIsland } from './island';
 import { createLabels } from './labels';
-import { BARN, CAMERA, GRANDSTAND, ISLAND, MAILBOX, cameraHome, setLayoutYaw } from './layout3d';
+import { BARN, CAMERA, GRANDSTAND, ISLAND, MAILBOX, setLayoutYaw } from './layout3d';
 import { createPits } from './pits';
 import { createProps } from './props';
 import { css, skyAt, type Sky } from './sky';
@@ -129,6 +129,23 @@ export async function createFactoryWorld(
   /** 方位角（度）：0 水平 / 30 斜角 / 90 / 180 / 270，用户可设。 */
   let yawDeg = initial.yaw ?? 30;
 
+  /** 取景（owner 2026-12-14「牧场尽量大」）:按当前角度算牧场的实际投影范围，
+   *  视野贴着它取——每个角度都尽量占满画面，且不裁切。 */
+  const fit: { h: number; w: number; back: number } = { h: CAMERA.viewH, w: CAMERA.viewWMin, back: 0 };
+  const computeFit = (rad: number): void => {
+    const sp = Math.sin(CAMERA.pitch);
+    const cp = Math.cos(CAMERA.pitch);
+    // 岛在屏幕横向的半宽、以及沿「屏幕上下」方向的半深（矩形随角度旋转）。
+    const halfW = ISLAND.halfX * Math.abs(Math.cos(rad)) + ISLAND.halfZ * Math.abs(Math.sin(rad));
+    const halfDepth = ISLAND.halfX * Math.abs(Math.sin(rad)) + ISLAND.halfZ * Math.abs(Math.cos(rad));
+    const above = sp * halfDepth + 18 * cp + 4;   // 顶：建筑最高处（谷仓屋顶）+ 余量
+    const below = sp * halfDepth + 27 * cp + 6;   // 底：岛身下沿深 27 + 余量
+    fit.h = above + below;
+    fit.w = halfW * 2 + 12;
+    // 上下不对称（底下有岛身）：把注视点沿「屏幕下」挪一点，让画面上下留白匀称。
+    fit.back = (above - below) / 2 / sp;
+  };
+
   /** 按当前方位角重算相机基向量与默认注视点（场地布局的「朝镜头」偏移也跟着转）。 */
   const applyOrientation = (): void => {
     const rad = (yawDeg * Math.PI) / 180;
@@ -138,17 +155,18 @@ export async function createFactoryWorld(
     camRight.set(Math.cos(rad), 0, -Math.sin(rad));
     camBack.set(-Math.sin(rad), 0, -Math.cos(rad));
     camUp.crossVectors(camRight, camDir.clone().negate()).normalize();
-    const h = cameraHome();
-    home.set(h.x, 0, h.z);
+    computeFit(rad);
+    props.setFacing(rad);
+    home.set(0, 0, 0);
   };
   applyOrientation();
 
   const applyCamera = (): void => {
     const aspect = width / height;
-    let h = CAMERA.viewH / zoom;
+    let h = fit.h / zoom;
     let w = h * aspect;
-    if (w < CAMERA.viewWMin / zoom) {
-      w = CAMERA.viewWMin / zoom;
+    if (w < fit.w / zoom) {
+      w = fit.w / zoom;
       h = w / aspect;
     }
     camera.left = -w / 2;
@@ -156,7 +174,7 @@ export async function createFactoryWorld(
     camera.top = h / 2;
     camera.bottom = -h / 2;
     // 抖动：相机与注视点一起挪，画面整体抖而不转。
-    look.copy(target).addScaledVector(camRight, fx.offset.x).addScaledVector(camUp, fx.offset.y);
+    look.copy(target).addScaledVector(camBack, fit.back).addScaledVector(camRight, fx.offset.x).addScaledVector(camUp, fx.offset.y);
     camera.position.copy(look).addScaledVector(camDir, 260);
     camera.lookAt(look);
     camera.updateProjectionMatrix();
