@@ -10,7 +10,10 @@ description: 把主人说想做的事整理成一句话需求（工坊需求卡�
 3. 需要建卡时，用 butler-requirement-card 技能整理成六段正文和上下文，再调用 create-requirement；建卡可能回 pending_approval，告诉主人已送到管家页的「审批」，等结果事件。
 4. 需要派活/停下时走动作通道：launch-session / stop-session；
    **launch 默认直接允许**（owner 2026-12-04 电话簿 spec Q4）——开工不用等主人批，
-   说了就派。派活优先**项目寻址**：tell-session 带 `project: "<项目路径>"`——电话簿里
+   说了就派。**一张卡只开一个活会话**（owner 2026-12-15）：卡上已有活会话就改用
+   tell-session 续那一个，不要再 launch 第二个；只有会话真没了（ended /
+   session_not_live）或主人明说再开一个时才新开。
+   派活优先**项目寻址**：tell-session 带 `project: "<项目路径>"`——电话簿里
    有活号码就直接对话，没有（或换了引擎）后端会自动开工+传话一体，主人不用选 agent
    （引擎是全局配置，配置页可切）。卡上挂了多个项目 = 逐项目各派一次。卡上和电话簿
    都没有项目才问主人「新项目还是已有的？路径在哪？」——新项目先 register-project
