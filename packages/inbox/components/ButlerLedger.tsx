@@ -20,6 +20,7 @@ import { inboxApi, type InboxButlerLedgerRow, type InboxDeliverableRef } from '.
 import { annotateDeliverable } from '../requirements/api';
 import { Icon } from '../icons';
 import { ButlerStageIcon, ButlerGlyph, ButlerVerdictIcon } from './butlerIcons';
+import { RequirementContextCard } from './RequirementContextCard';
 import { GROUP_ACTOR_LABEL } from './LiveDuty';
 
 /** 交付物的短时间：今天给钟点，往年月日都给。 */
@@ -239,6 +240,7 @@ export function ButlerLedger({
           <div className="ib-butler-ap-empty">正在读台账…</div>
         ) : detail ? (
           <>
+            <RequirementContextCard req={detail.row.req} showDeliverables={false} />
             <DeliverablesBlock deliverables={detail.deliverables} requirement={detail.row.req} />
             <div className="ib-butler-led-tabs" role="tablist" aria-label="台账分节">
               <button type="button" role="tab" aria-selected={tab === '__all'} data-on={tab === '__all'} onClick={() => setTab('__all')}>全部</button>

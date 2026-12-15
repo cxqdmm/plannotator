@@ -14,7 +14,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { inboxApi, type InboxButlerLedgerRow, type InboxButlerTraceEntry } from '../api';
 
-const TYPE_WORDS: Record<InboxButlerTraceEntry['type'], string> = {
+export const TRACE_TYPE_WORDS: Record<InboxButlerTraceEntry['type'], string> = {
   event: '事件',
   wake: '唤醒',
   turn: '开口',
@@ -70,7 +70,7 @@ const SUBTYPE_WORDS: Record<string, string> = {
   'remind': '提醒',
 };
 
-const subtypeWord = (entry: InboxButlerTraceEntry): string | null => {
+export const traceSubtypeWord = (entry: InboxButlerTraceEntry): string | null => {
   if (!entry.subtype) return null;
   if (SUBTYPE_WORDS[entry.subtype]) return SUBTYPE_WORDS[entry.subtype];
   // 前缀兜底（butler.action.* 的新键等）:取点号后的部分,不至于整串英文砸脸
@@ -89,7 +89,7 @@ const OUTCOME_WORDS: Record<string, { word: string; mood: 'ok' | 'warn' | 'mute'
   'no-op': { word: '无事', mood: 'mute' },
 };
 
-function outcomeOf(entry: InboxButlerTraceEntry): { word: string; mood: 'ok' | 'warn' | 'mute' } | null {
+export function traceOutcomeOf(entry: InboxButlerTraceEntry): { word: string; mood: 'ok' | 'warn' | 'mute' } | null {
   if (!entry.outcome) return null;
   if (entry.outcome.startsWith('error')) {
     return { word: `失败 · ${entry.outcome.slice(6) || '出错'}`, mood: 'warn' };
@@ -268,7 +268,7 @@ export function ButlerTrace({ open, rows, limit, only }: { open: boolean; rows: 
                     const y = geom.y.get(entry.id);
                     if (y === undefined) return null;
                     const index = laneIndexOf(laneKeyOf(entry));
-                    const mood = outcomeOf(entry)?.mood ?? (entry.type === 'fuse' ? 'warn' : 'mute');
+                    const mood = traceOutcomeOf(entry)?.mood ?? (entry.type === 'fuse' ? 'warn' : 'mute');
                     const fill = mood === 'warn' ? 'var(--warning, oklch(0.75 0.15 85))' : laneColor(index, lanes[index]?.kind ?? 'main');
                     return <circle key={entry.id} cx={laneX(index)} cy={y} r={mood === 'mute' ? 4 : 4.6} fill={fill} stroke="var(--card)" strokeWidth={1.4} />;
                   })}
@@ -282,11 +282,11 @@ export function ButlerTrace({ open, rows, limit, only }: { open: boolean; rows: 
                 <div className="ib-butler-trc-day-hh">{group.day}</div>
                 <div className="ib-butler-trc-list">
                   {group.rows.map((entry) => {
-                    const outcome = outcomeOf(entry);
+                    const outcome = traceOutcomeOf(entry);
                     const mood = outcome?.mood ?? (entry.type === 'fuse' ? 'warn' : 'mute');
                     const open = expanded === entry.id;
                     const causeEntry = entry.cause ? byId.get(entry.cause) : undefined;
-                    const sub = subtypeWord(entry);
+                    const sub = traceSubtypeWord(entry);
                     return (
                       <div key={entry.id} className="ib-butler-trc-row" data-mood={mood} data-open={open || undefined}>
                         <button
@@ -301,7 +301,7 @@ export function ButlerTrace({ open, rows, limit, only }: { open: boolean; rows: 
                         >
                           {/* 三栏对齐（owner 2026-12-05「缺对齐,状态靠右」）：左=标记+二级,中=内容,右=状态+时间。 */}
                           <span className="ib-butler-trc-tag">
-                            <span className="ib-butler-trc-type">{TYPE_WORDS[entry.type]}</span>
+                            <span className="ib-butler-trc-type">{TRACE_TYPE_WORDS[entry.type]}</span>
                             {sub && <span className="ib-butler-trc-sub">{sub}</span>}
                           </span>
                           <span className="ib-butler-trc-main">
@@ -319,7 +319,7 @@ export function ButlerTrace({ open, rows, limit, only }: { open: boolean; rows: 
                             {entry.detail && <p>{entry.detail}</p>}
                             {entry.cause && (
                               <p className="ib-butler-trc-cause">
-                                由{causeEntry ? <>「{TYPE_WORDS[causeEntry.type]}：{causeEntry.summary}」引发</> : <>事件 {entry.cause} 引发</>}
+                                由{causeEntry ? <>「{TRACE_TYPE_WORDS[causeEntry.type]}：{causeEntry.summary}」引发</> : <>事件 {entry.cause} 引发</>}
                               </p>
                             )}
                             {entry.refs?.requirement && <p className="ib-butler-trc-ref">泳道「{titleOf.get(entry.refs.requirement) ?? entry.refs.requirement}」</p>}

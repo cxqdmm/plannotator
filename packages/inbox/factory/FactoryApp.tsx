@@ -344,9 +344,11 @@ function FactoryPage() {
   // 交付物面板的「只看一张单」过滤：带 req（点桌角小箱子 / 选中卡的交付物钮）只看那张单，
   // 不带（HUD 的 📦）看全厂。
   const [dlvReq, setDlvReq] = useState<string | null>(null);
+  const [traceFocus, setTraceFocus] = useState<string | null>(null);
   const openPanel = useCallback((key: PanelKey, req?: string) => {
     if (key === 'config') void inboxApi.butlerEngine().then((answer) => setEngine(answer.engine)).catch(() => {});
     if (key === 'dlv') setDlvReq(req ?? null);
+    if (key === 'trace') setTraceFocus(req ?? null);
     setPanelReq(req ?? null);
     setPanel(key);
   }, []);
@@ -575,7 +577,7 @@ function FactoryPage() {
                 />
               )}
               {panel === 'dossier' && panelReq && (
-                <DossierPanel req={panelReq} />
+                <DossierPanel req={panelReq} entries={data.trace} onOpenTrace={(req) => openPanel('trace', req)} />
               )}
               {panel === 'dlv' && (
                 <>
@@ -596,7 +598,14 @@ function FactoryPage() {
                 />
               )}
               {panel === 'watchdog' && <WatchdogPanel entries={data.trace} />}
-              {panel === 'trace' && <TracePanel entries={data.trace} />}
+              {panel === 'trace' && (
+                <TracePanel
+                  entries={data.trace}
+                  rows={data.ledger ?? []}
+                  focusReq={traceFocus}
+                  onOpenDossier={(req) => openPanel('dossier', req)}
+                />
+              )}
               {panel === 'board' && (
                 <>
                   <span className="fct-fntag">承载：台账 + 审批 + 会话实时（GET /butler/*，每次现查）</span>

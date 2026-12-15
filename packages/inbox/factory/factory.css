@@ -1163,3 +1163,59 @@ body.fct-bench-open .ib-workbench-rail { border-right: 1px solid var(--border); 
   70% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* ═══ 事件电报（dev 2026-12-15 可读性重构）：需求筛签 + 类型/来源/结果小签 + 因果展开 + 上下文卡 ═══ */
+.fct-tg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.fct-tg-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 190px; padding: 2px 9px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+  font-size: 11px; font-family: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fct-tg-chip em { font-style: normal; font-size: 9.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.fct-tg-chip:hover { background: color-mix(in oklch, var(--foreground) 5%, transparent); }
+.fct-tg-chip.on { border-color: color-mix(in oklch, var(--primary) 55%, var(--border)); color: var(--foreground); font-weight: 700; background: color-mix(in oklch, var(--primary) 9%, transparent); }
+.fct-tg-chip.on em { color: var(--foreground); }
+.fct-tg { display: flex; flex-direction: column; gap: 3px; }
+.fct-tg-row { border-radius: 8px; }
+.fct-tg-row.hot .fct-tg-line { color: color-mix(in oklch, var(--warning, #b45309) 72%, var(--foreground)); }
+.fct-tg-line {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; padding: 5px 8px;
+  border-radius: 8px; font-size: 11.5px; line-height: 1.6;
+}
+.fct-tg-line.static { padding: 3px 0; }
+.fct-tg-line.clickable { cursor: pointer; }
+.fct-tg-line.clickable:hover { background: color-mix(in oklch, var(--foreground) 4.5%, transparent); }
+.fct-tg-row.open .fct-tg-line { background: color-mix(in oklch, var(--foreground) 4.5%, transparent); }
+.fct-tg-line .tm { flex: none; font-size: 10px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.fct-tg-type {
+  flex: none; padding: 0 6px; border-radius: 999px; font-size: 9.5px; font-weight: 700; line-height: 1.6;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent); color: var(--muted-foreground);
+}
+.fct-tg-type.t-group, .fct-tg-type.t-action { background: color-mix(in oklch, var(--primary, #3b6ef6) 11%, transparent); color: color-mix(in oklch, var(--primary, #3b6ef6) 72%, var(--foreground)); }
+.fct-tg-type.t-review { background: color-mix(in oklch, var(--warning, #b45309) 12%, transparent); color: color-mix(in oklch, var(--warning, #b45309) 74%, var(--foreground)); }
+.fct-tg-type.t-fuse { background: color-mix(in oklch, var(--destructive, #c04a3a) 12%, transparent); color: var(--destructive, #c04a3a); }
+.fct-tg-sub { flex: none; font-size: 9.5px; color: var(--muted-foreground); opacity: 0.9; }
+.fct-tg-sum { flex: 1; min-width: 140px; word-break: break-word; }
+.fct-tg-out { flex: none; padding: 0 6px; border-radius: 999px; font-size: 9.5px; font-weight: 650; }
+.fct-tg-out.ok { color: color-mix(in oklch, var(--success, #2f7d4f) 72%, var(--foreground)); background: color-mix(in oklch, var(--success, #2f7d4f) 11%, transparent); }
+.fct-tg-out.warn { color: color-mix(in oklch, var(--warning, #b45309) 74%, var(--foreground)); background: color-mix(in oklch, var(--warning, #b45309) 12%, transparent); }
+.fct-tg-out.mute { color: var(--muted-foreground); background: color-mix(in oklch, var(--foreground) 5%, transparent); }
+.fct-tg-req {
+  flex: none; max-width: 140px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: var(--muted-foreground); font-size: 9.5px; font-family: inherit; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fct-tg-req:hover { color: var(--foreground); border-color: color-mix(in oklch, var(--primary) 45%, var(--border)); }
+.fct-tg-caret { flex: none; font-size: 10px; color: var(--muted-foreground); }
+.fct-tg-detail {
+  margin: 0 0 6px 12px; padding: 6px 10px; border-left: 2px solid var(--border);
+  font-size: 11px; line-height: 1.65; color: var(--muted-foreground);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.fct-tg-detail pre {
+  margin: 0; padding: 7px 9px; border-radius: 8px; background: color-mix(in oklch, var(--foreground) 4%, transparent);
+  font-family: inherit; font-size: 10.5px; line-height: 1.7; color: var(--foreground);
+  white-space: pre-wrap; word-break: break-word;
+}
+.fct-tg-cause { margin: 0; font-size: 10.5px; color: var(--foreground); }
+.fct-tg.mini .fct-tg-line { font-size: 11px; }

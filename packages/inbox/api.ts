@@ -2329,6 +2329,8 @@ export const inboxApi = {
   butlerLedger: () => get<{ ledgers: InboxButlerLedgerRow[]; queue?: InboxButlerQueueItem[]; groups?: InboxButlerGroupItem[] }>(inboxUrl('/butler/ledger')),
   butlerLedgerOf: (req: string) =>
     get<{ ledger: InboxButlerLedgerRow; markdown: string; deliverables: InboxDeliverableRef[]; timeline?: { at: string; summary: string; merged?: number; actor?: 'person' | 'agent' | 'butler' | 'system'; kind?: string }[] }>(inboxUrl(`/butler/ledger/${encodeURIComponent(req)}`)),
+  /** 需求上下文（两层模型 dev 2026-12-15）：需求即上下文容器，现算交付物/审批/会话/待办。 */
+  butlerContext: (req: string) => get<{ context: InboxRequirementContext | null; text: string | null }>(inboxUrl(`/butler/context/${encodeURIComponent(req)}`)),
   /** 交付物直达：系统默认程序打开一个交付物（reveal: 回资源管理器定位）。 */
   butlerOpen: (ref: string, reveal?: boolean, requirement?: string) => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/open'), { ref, ...(reveal ? { reveal: true } : {}), ...(requirement ? { requirement } : {}) }),
   /** 工坊会话详情「在终端打开」：GET 取命令串（terminal），POST 本机开窗（owner 2026-11-29「mac 和 windows 兼容」）。 */
@@ -2495,6 +2497,39 @@ export interface InboxButlerTraceEntry {
   cause?: string;
   outcome?: string;
   refs?: { requirement?: string; thread?: string };
+}
+
+/** 需求上下文（管家两层模型）：一份需求的绑定事实快照——页面读它看清「上下文」。 */
+export interface InboxRequirementContext {
+  req: string;
+  title: string;
+  stage: string;
+  stageLabel: string;
+  priority: string;
+  priorityLabel: string;
+  archived: boolean;
+  cardLocked: boolean;
+  changes: { total: number; open: number; items: { no: number; open: boolean; what: string }[] };
+  deliverables: {
+    id: string;
+    title: string;
+    kind: string;
+    kindLabel: string;
+    ref: string;
+    by: string | null;
+    created_at: string;
+    verdict: 'approved' | 'annotated' | null;
+    thread: string | null;
+    pendingReview: string | null;
+  }[];
+  pendingApprovals: { id: string; action: string; title: string; summary?: string; requested_at: string; requirement?: string | null; deliverable?: string | null }[];
+  sessions: { session: string; host: string; label: string; busy: boolean | null }[];
+  threads: string[];
+  todos: { onPerson: string[]; onSession: string[]; onButler: string[] };
+  derived: { forOwner: string[]; forButler: string[] };
+  timeline: { at: string; summary: string }[];
+  lastReview: { decision: string; why?: string; checkpoint?: string; at: string } | null;
+  duplicates: { key: string; ids: string[] }[];
 }
 
 export interface InboxDeliverableRef {

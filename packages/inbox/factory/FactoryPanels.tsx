@@ -11,8 +11,10 @@ import { ACTION_LABEL } from '../components/ButlerApprovals';
 import { DeliverableMaterial } from '../components/DeliverableMaterial';
 import { ReviewWorkbench } from '../components/ReviewWorkbench';
 import { ButlerActionIcon, ButlerVerdictIcon } from '../components/butlerIcons';
+import { RequirementContextCard } from '../components/RequirementContextCard';
+import { TRACE_TYPE_WORDS, traceOutcomeOf, traceSubtypeWord } from '../components/ButlerTrace';
 import { Icon } from '../icons';
-import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerTraceEntry } from '../api';
+import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerLedgerRow, type InboxButlerTraceEntry } from '../api';
 import type { Usage } from './model';
 import { annotateDeliverable, reviewDeliverable } from '../requirements/api';
 import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type DeliverableKind } from '@plannotator/core/requirements-types';
@@ -391,7 +393,7 @@ export function NoticesPanel({
                 role="button"
                 tabIndex={0}
                 onClick={() => toggle(id)}
-                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}
+                onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); toggle(id); } }}
               >
                 <span className="seal" aria-hidden="true">{tier === 'waiting' ? '!' : '·'}</span>
                 <div className="mail-main">
@@ -673,7 +675,7 @@ export function MailboxPanel({
               role="button"
               tabIndex={0}
               onClick={() => { setOpenId(open ? null : id); if (unread) onMarkRead(id); }}
-              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpenId(open ? null : id); if (unread) onMarkRead(id); } }}
+              onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); setOpenId(open ? null : id); if (unread) onMarkRead(id); } }}
             >
               <div className="fct-mb-top">
                 <span className="wait">等你</span>
@@ -776,7 +778,7 @@ export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewP
 
 /* ═══ 工单档案（纯台账,owner 2026-12-11「交付物/代码评审/归档都撤出档案」）═══ */
 
-export function DossierPanel({ req }: { req: string }) {
+export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; entries?: InboxButlerTraceEntry[]; onOpenTrace?: (req: string) => void }) {
   const [detail, setDetail] = useState<{ markdown: string } | null>(null);
   const [tab, setTab] = useState('__all');
   useEffect(() => {
@@ -794,40 +796,76 @@ export function DossierPanel({ req }: { req: string }) {
     };
   }, [req]);
   const sections = useMemo(() => (detail ? splitSections(detail.markdown) : []), [detail]);
+  // 本需求的最近行为（电报同源）：在档案里就能看到管家对这张单做过什么。
+  const recentBehavior = useMemo(() => entries.filter((entry) => entry.refs?.requirement === req).slice(-8).reverse(), [entries, req]);
   return (
     <>
-      <span className="fct-fntag">承载：台账（ButlerLedger 分节/进展倒序）——只看履历</span>
-      <p className="fct-fnnote">这张工单的完整生产履历：进展<b>最新在最前</b>。</p>
-      <div className="fct-tabs">
-        <span className={`fct-mtab${tab === '__all' ? ' on' : ''}`} onClick={() => setTab('__all')}>全部</span>
-        {sections.map((section) => (
-          <span key={section.title} className={`fct-mtab${tab === section.title ? ' on' : ''}`} onClick={() => setTab(section.title)}>{section.title}</span>
+      <span className="fct-fntag">承载：需求上下文（与管家同源现算）+ 台账（ButlerLedger 分节/进展倒序）+ 本需求行为</span>
+      <p className="fct-fnnote">先看<b>上下文</b>（这张单绑定了什么：交付物、审批、会话、待办），再看<b>履历</b>与<b>行为</b>，对照判断管家做得合不合理。</p>
+      <RequirementContextCard req={req} />
+      <div className="fct-fnblock">
+        <div className="fct-msec">最近行为（这张单的电报）</div>
+        {recentBehavior.length === 0 ? (
+          <p className="fct-fnnote">这张单还没有行为记录。</p>
+        ) : (
+          <div className="fct-tg mini">
+            {recentBehavior.map((entry) => {
+              const sub = traceSubtypeWord(entry);
+              const out = traceOutcomeOf(entry);
+              return (
+                <div key={entry.id} className="fct-tg-row">
+                  <div className="fct-tg-line static">
+                    <span className="tm">{timeWord(entry.at)}</span>
+                    <span className={`fct-tg-type t-${entry.type}`}>{TRACE_TYPE_WORDS[entry.type] ?? entry.type}</span>
+                    {sub && <span className="fct-tg-sub">{sub}</span>}
+                    <span className="fct-tg-sum">{entry.summary}</span>
+                    {out && <span className={`fct-tg-out ${out.mood}`}>{out.word}</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {onOpenTrace && (
+          <div className="fct-mrow" style={{ marginTop: 8 }}>
+            <span className="grow"><small>完整因果链（事件 → 管家处理 → 动作）在事件电报里看。</small></span>
+            <button type="button" className="fct-mbtn" onClick={() => onOpenTrace(req)}>看全部电报</button>
+          </div>
+        )}
+      </div>
+      <div className="fct-fnblock">
+        <div className="fct-msec">生产履历（台账）</div>
+        <div className="fct-tabs">
+          <span className={`fct-mtab${tab === '__all' ? ' on' : ''}`} onClick={() => setTab('__all')}>全部</span>
+          {sections.map((section) => (
+            <span key={section.title} className={`fct-mtab${tab === section.title ? ' on' : ''}`} onClick={() => setTab(section.title)}>{section.title}</span>
+          ))}
+        </div>
+        {!detail && <p className="fct-fnnote">正在读档案…</p>}
+        {detail && sections.length === 0 && <p className="fct-fnnote">这份档案还没有内容。</p>}
+        {detail && sections.filter((section) => tab === '__all' || tab === section.title).map((section) => (
+          <div key={section.title} className="fct-fnblock" style={{ marginTop: 6 }}>
+            <div className="fct-msec" style={{ marginTop: 0 }}>{section.title}</div>
+            {section.title === '进展' ? (
+              <div className="fct-tl">
+                {sectionLines(section.body).map((line, index) => {
+                  const { at, text } = timelineSplit(line.text);
+                  return (
+                    <p key={index}>
+                      {at && <span className="tm">{at}</span>}
+                      <span dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(text) }} />
+                    </p>
+                  );
+                })}
+              </div>
+            ) : (
+              sectionLines(section.body).map((line, index) => (
+                <p key={index} className="fct-mline" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(line.text) }} />
+              ))
+            )}
+          </div>
         ))}
       </div>
-      {!detail && <p className="fct-fnnote">正在读档案…</p>}
-      {detail && sections.length === 0 && <p className="fct-fnnote">这份档案还没有内容。</p>}
-      {detail && sections.filter((section) => tab === '__all' || tab === section.title).map((section) => (
-        <div key={section.title} className="fct-fnblock">
-          <div className="fct-msec">{section.title}</div>
-          {section.title === '进展' ? (
-            <div className="fct-tl">
-              {sectionLines(section.body).map((line, index) => {
-                const { at, text } = timelineSplit(line.text);
-                return (
-                  <p key={index}>
-                    {at && <span className="tm">{at}</span>}
-                    <span dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(text) }} />
-                  </p>
-                );
-              })}
-            </div>
-          ) : (
-            sectionLines(section.body).map((line, index) => (
-              <p key={index} className="fct-mline" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(line.text) }} />
-            ))
-          )}
-        </div>
-      ))}
     </>
   );
 }
@@ -1010,36 +1048,154 @@ export function WatchdogPanel({ entries }: { entries: InboxButlerTraceEntry[] })
 
 /* ═══ 事件电报（全量轨迹，看门狗超时的条目标红）═══ */
 
-export function TracePanel({ entries }: { entries: InboxButlerTraceEntry[] }) {
+export function TracePanel({
+  entries,
+  rows = [],
+  focusReq = null,
+  onOpenDossier,
+}: {
+  entries: InboxButlerTraceEntry[];
+  /** 需求行（标题/归档）：需求签与筛选用。 */
+  rows?: InboxButlerLedgerRow[];
+  /** 从工单档案跳来：直接筛到这张单。 */
+  focusReq?: string | null;
+  onOpenDossier?: (req: string) => void;
+}) {
   const hits = entries.filter((entry) => entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted');
   const hot = new Set(hits.map((entry) => entry.id));
   // 条目可展开（owner 2026-12-13「批处理/消费看不到是哪 3 件事件」）:有 detail 的电报
   // 点击展开全文——组处理的 detail 里就是那几行事件原文。
   const [openId, setOpenId] = useState<string | null>(null);
+  // 需求筛选（dev 2026-12-15）：按需求签只看一张单的电报 + 它的上下文，
+  // 一眼对上「这张单绑定了什么 → 管家收到了什么 → 做了什么 → 结果如何」。
+  const ALL = '__all';
+  const NONE = '__none';
+  const [filterReq, setFilterReq] = useState<string>(focusReq ?? ALL);
+  useEffect(() => {
+    setFilterReq(focusReq ?? ALL);
+  }, [focusReq]);
+
+  const titleOf = useMemo(() => new Map(rows.map((row) => [row.req, row.title])), [rows]);
+  const reqStats = useMemo(() => {
+    const map = new Map<string, { req: string; count: number; lastAt: string }>();
+    for (const entry of entries) {
+      const req = entry.refs?.requirement;
+      if (!req) continue;
+      const known = map.get(req);
+      if (known) {
+        known.count += 1;
+        if (entry.at > known.lastAt) known.lastAt = entry.at;
+      } else {
+        map.set(req, { req, count: 1, lastAt: entry.at });
+      }
+    }
+    return [...map.values()].sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+  }, [entries]);
+  const unowned = useMemo(() => entries.filter((entry) => !entry.refs?.requirement).length, [entries]);
+  const visible = useMemo(() => {
+    if (filterReq === ALL) return entries;
+    if (filterReq === NONE) return entries.filter((entry) => !entry.refs?.requirement);
+    return entries.filter((entry) => entry.refs?.requirement === filterReq);
+  }, [entries, filterReq]);
+  const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
+  const labelOfReq = (req: string) => titleOf.get(req) ?? req;
+
   return (
     <>
-      <span className="fct-fntag">承载：行为轨迹（butlerTrace）——事件入账 / 唤醒 / 开口 / 动作 / 熔断，最新在最前</span>
-      <p className="fct-fnnote">工头在厂里做的每件事都发一封电报。看门狗超时的条目标成橙色；带 ▸ 的点击可展开详情。</p>
-      <div className="fct-tl">
-        {entries.slice().reverse().slice(0, 80).map((entry) => {
+      <span className="fct-fntag">承载：行为轨迹（butlerTrace）+ 需求上下文（与管家同源现算）——事件入账 / 组处理 / 唤醒 / 动作 / 回顾，最新在最前</span>
+      <p className="fct-fnnote">
+        一封电报 = 工头（管家）在厂里做的一件事。<b>组处理</b>展开能看到喂给他的事件与<b>需求上下文原文</b>；
+        橙色 = 看门狗超时；带 ▸ 的点击展开详情；点需求签只看这张单，下面同时给出这张单的上下文。
+      </p>
+
+      <div className="fct-tg-chips" role="tablist" aria-label="按需求筛选电报">
+        <button type="button" role="tab" aria-selected={filterReq === ALL} className={`fct-tg-chip${filterReq === ALL ? ' on' : ''}`} onClick={() => setFilterReq(ALL)}>
+          全部 <em>{entries.length}</em>
+        </button>
+        {reqStats.map((stat) => (
+          <button
+            key={stat.req}
+            type="button"
+            role="tab"
+            aria-selected={filterReq === stat.req}
+            className={`fct-tg-chip${filterReq === stat.req ? ' on' : ''}`}
+            onClick={() => setFilterReq(stat.req)}
+            title={`${stat.req} · ${stat.count} 条`}
+          >
+            {labelOfReq(stat.req)} <em>{stat.count}</em>
+          </button>
+        ))}
+        {unowned > 0 && (
+          <button type="button" role="tab" aria-selected={filterReq === NONE} className={`fct-tg-chip${filterReq === NONE ? ' on' : ''}`} onClick={() => setFilterReq(NONE)}>
+            全局/无归属 <em>{unowned}</em>
+          </button>
+        )}
+      </div>
+
+      {filterReq !== ALL && filterReq !== NONE && (
+        <>
+          {onOpenDossier && (
+            <div className="fct-mrow">
+              <span className="grow">只看《<b>{labelOfReq(filterReq)}</b>》的电报 · 需求 <code>{filterReq}</code></span>
+              <button type="button" className="fct-mbtn" onClick={() => onOpenDossier(filterReq)}>看工单档案</button>
+            </div>
+          )}
+          <RequirementContextCard req={filterReq} collapsible />
+        </>
+      )}
+
+      <div className="fct-tg">
+        {visible.slice().reverse().slice(0, 120).map((entry) => {
           const open = openId === entry.id;
           const hasDetail = Boolean(entry.detail && entry.detail.trim());
+          const causeEntry = entry.cause ? byId.get(entry.cause) : undefined;
+          const expandable = hasDetail || Boolean(entry.cause);
+          const sub = traceSubtypeWord(entry);
+          const outcome = traceOutcomeOf(entry);
+          const req = entry.refs?.requirement;
           return (
-            <div key={entry.id} className={hot.has(entry.id) ? 'hot' : ''}>
-              <p
-                role={hasDetail ? 'button' : undefined}
-                tabIndex={hasDetail ? 0 : undefined}
-                style={hasDetail ? { cursor: 'pointer' } : undefined}
-                onClick={hasDetail ? () => setOpenId(open ? null : entry.id) : undefined}
-                onKeyDown={hasDetail ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpenId(open ? null : entry.id); } } : undefined}
+            <div key={entry.id} className={`fct-tg-row${hot.has(entry.id) ? ' hot' : ''}${open ? ' open' : ''}`}>
+              <div
+                className={`fct-tg-line${expandable ? ' clickable' : ''}`}
+                role={expandable ? 'button' : undefined}
+                tabIndex={expandable ? 0 : undefined}
+                onClick={expandable ? () => setOpenId(open ? null : entry.id) : undefined}
+                onKeyDown={expandable ? (event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); setOpenId(open ? null : entry.id); } } : undefined}
               >
-                <span className="tm">{timeWord(entry.at)}</span>{entry.summary}{hasDetail ? ' ▸' : ''}
-              </p>
-              {open && hasDetail && <pre className="fct-tl-detail">{entry.detail}</pre>}
+                <span className="tm">{timeWord(entry.at)}</span>
+                <span className={`fct-tg-type t-${entry.type}`}>{TRACE_TYPE_WORDS[entry.type] ?? entry.type}</span>
+                {sub && <span className="fct-tg-sub">{sub}</span>}
+                <span className="fct-tg-sum">{entry.summary}</span>
+                {outcome && <span className={`fct-tg-out ${outcome.mood}`}>{outcome.word}</span>}
+                {req && filterReq === ALL && (
+                  <button
+                    type="button"
+                    className="fct-tg-req"
+                    title={`只看《${labelOfReq(req)}》`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setFilterReq(req);
+                    }}
+                  >
+                    {labelOfReq(req)}
+                  </button>
+                )}
+                {expandable && <span className="fct-tg-caret">{open ? '▾' : '▸'}</span>}
+              </div>
+              {open && (
+                <div className="fct-tg-detail">
+                  {hasDetail && <pre>{entry.detail}</pre>}
+                  {entry.cause && (
+                    <p className="fct-tg-cause">
+                      起因：{causeEntry ? `「${TRACE_TYPE_WORDS[causeEntry.type] ?? causeEntry.type} · ${causeEntry.summary}」` : `事件 ${entry.cause}`}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
-        {entries.length === 0 && <p><span className="tm">—</span>还没有电报。</p>}
+        {visible.length === 0 && <p className="fct-fnnote">筛选下还没有电报。</p>}
       </div>
     </>
   );
