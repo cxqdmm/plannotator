@@ -122,7 +122,7 @@ export interface FactoryInput {
   tokens: { count: number; sum: Usage; last: Usage | null };
   requirements: Requirement[] | null;
   /** 会话 id → 列表行（取会话名）。 */
-  rowsByThread: Map<string, { subject?: string | null }>;
+  rowsByThread: Map<string, { subject?: string | null; busy?: boolean | null; run?: string | null }>;
   foremanText: string;
   /** 留言未读分档（owner 2026-12-12）:waiting=【等你】,info=【知会】。 */
   foremanWaiting: number;
@@ -200,14 +200,15 @@ export function buildView(input: FactoryInput): FactoryView | null {
     for (const threadId of threads) {
       if (workers.length >= MAX_WORKERS) break;
       // 会话粒度的工作状态（owner 2026-12-10「一个单两个会话只有一个在干,两个小人都在跳舞」）:
-      // 行上的 busy 才是「这个会话正在出活」;需求的 live.working 只是"单上有人在干",
-      // 不能拿它让全员共舞——闲着的工人要站住。
-      const threadRow = input.rowsByThread.get(threadId) as { busy?: true } | undefined;
+      // 与管家工作台的会话行「工作中」同一口径（RequirementsPanel：run === 'working' || busy === true）——
+      // 行上的 run 字（launch 启动的会话）或 busy（连接的 poll 说有回合在跑）都算在出活;
+      // 需求级 live.working 只是"单上有人在干",不能拿来让全员共舞——闲着的工人要站住。
+      const threadRow = input.rowsByThread.get(threadId);
       workers.push({
         id: threadId,
         req: row.req,
-        label: shortName(input.rowsByThread.get(threadId)?.subject?.trim() || `会话 …${threadId.slice(-6)}`, 14),
-        working: threadRow?.busy === true,
+        label: shortName(threadRow?.subject?.trim() || `会话 …${threadId.slice(-6)}`, 14),
+        working: threadRow?.run === 'working' || threadRow?.busy === true,
         kind: done ? 'done' : station === 'design' ? 'design' : 'build',
       });
     }

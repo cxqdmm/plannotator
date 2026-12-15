@@ -94,6 +94,23 @@ test('视图：站位、完工标记、工人、欠活角标、待签气泡、�
   expect(view.tokens.sessions).toBe(1);
 });
 
+test('工人干活与管家工作台会话行同一口径：run === working 或 busy === true', () => {
+  const view = buildView(input({
+    ledger: [row('a', { stage: 'dev' })],
+    requirements: [requirement('a', { threads: ['t1', 't2', 't3'] })],
+    rowsByThread: new Map([
+      ['t1', { subject: '启动的会话', run: 'working' }],
+      ['t2', { subject: '手动起的会话', busy: true }],
+      ['t3', { subject: '刚启动的会话', run: 'starting' }],
+    ]),
+  }))!;
+  expect(view.workers.map((worker) => [worker.id, worker.working])).toEqual([
+    ['t1', true],
+    ['t2', true],
+    ['t3', false],
+  ]);
+});
+
 test('交付物挂在需求桌上：新在前，带裁决', () => {
   const deliverables = Array.from({ length: 6 }, (_, i) => ({
     id: `d${i}`, kind: 'file' as const, ref: `f${i}.md`, created_at: new Date(Date.UTC(2026, 11, 1 + i)).toISOString(), ...(i === 5 ? { verdict: 'approved' as const } : {}),

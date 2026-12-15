@@ -155,7 +155,7 @@ export function ButlerNoticeRail({
               role="button"
               tabIndex={0}
               onClick={() => toggle(id)}
-              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}
+              onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); toggle(id); } }}
             >
               <div className="top">
                 <span className={`k ${CHANNEL_CLASS[turn.channel ?? ''] ?? ''}`}>{CHANNEL_WORD[turn.channel ?? ''] ?? '消息'}</span>
