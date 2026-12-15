@@ -4562,6 +4562,49 @@ data: {}\n\n`)) : () => {};
   // 手动代码评审的两个幂等登记簿（同设计评审 aliveAnnotateOf 的规矩：重复点击复用，不重开）：
   // 常驻评审页按项目根复用地址；门控评审一个会话同时只跑一个。
   const standingReviews = new Map<string, { url: string; stop: () => void }>();
+  /** 常驻代码评审的一键反馈（dev 2026-12-15「为什么只有复制反馈」）：常驻页过去没有
+   *  收件人（origin 不传 → 页面只给复制），现在每次反馈落需求历史并送达名下会话——
+   *  与门控评审同款通道；退出即收摊，下次点击重新起一份。需求归属现查（常驻页按项目
+   *  复用，启动时的需求可能已不是当前看的人）：先按发起处点名，再按 项目根→需求 匹配。 */
+  const standingReviewFeedback = (
+    projectRoot: string,
+    launchReq: string | undefined,
+    decision: { approved: boolean; feedback: string; annotations: unknown[]; exit?: boolean },
+  ): void => {
+    const entry = standingReviews.get(projectRoot);
+    if (decision.exit) {
+      entry?.stop();
+      standingReviews.delete(projectRoot);
+      return;
+    }
+    const label = decision.approved ? "通过" : "反馈";
+    const words = typeof decision.feedback === "string" ? decision.feedback.trim() : "";
+    const all = [...requirements.store.list(false).requirements, ...requirements.store.list(true).requirements];
+    const record =
+      all.find((candidate) => candidate.id === launchReq) ??
+      all.find((candidate) => (candidate.threads ?? []).some((threadId) => store.thread(threadId)?.project.root === projectRoot)) ??
+      null;
+    if (!record) return;
+    try {
+      requirements.store.say(record.id, `代码评审：${label}${words ? `。反馈：${words.slice(0, 400)}` : ""}`, "代码评审");
+    } catch {
+      return;
+    }
+    // 送达会话：名下最近一条 agent 消息的线程（回复框同款通道，会话被唤醒照办）。
+    let best: { threadId: string; at: string } | null = null;
+    for (const threadId of record.threads ?? []) {
+      const thread = store.thread(threadId);
+      const last = thread ? [...thread.messages].reverse().find((message) => message.author.kind === "agent") : null;
+      if (last && (!best || (last.created_at ?? "") > best.at)) best = { threadId, at: last.created_at ?? "" };
+    }
+    if (best && words) {
+      try {
+        store.sendReply(best.threadId, { words: `【代码评审·${label}】\n${words}`, questions: [], idempotency_key: `standing-review-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
+      } catch {
+        // 历史已落账，送达失败不回头。
+      }
+    }
+  };
   const gatedReviews = new Map<string, { child: Bun.Subprocess; url: string | null }>();
   const requirements = createBunRequirementRoutes({
     dataDir,
@@ -4584,7 +4627,7 @@ data: {}\n\n`)) : () => {};
     // 手动代码评审（工坊入口）：项目根 → 常驻评审页。比较对象（未提交/分支/提交…）页面里随时切。
     // 幂等：同一项目已有活着的常驻评审页就直接复用它的地址，重复点击打开同一个链接。
     startCodeReview: options.reviewHtml
-      ? async (projectRoot) => {
+      ? async (projectRoot, requirementId) => {
           const alive = standingReviews.get(projectRoot);
           if (alive) return { url: alive.url };
           try {
@@ -4596,6 +4639,11 @@ data: {}\n\n`)) : () => {};
               error: prepared.error,
               gitContext: prepared.gitContext,
               diffType: prepared.diffType,
+              // 常驻页也有收件人了（dev 2026-12-15）：页面按会话引擎渲染拍板行，
+              // 每次一键反馈/通过经 standingReviewFeedback 落历史并送会话。
+              origin: butlerEngine(butlerDir()),
+              standing: true,
+              onFeedback: (decision) => standingReviewFeedback(projectRoot, requirementId, decision),
               // 临时端口：常驻服务可多开，不占 PLANNOTATOR_PORT/远程固定端口。
               portEphemeral: true,
               title: `${await detectProjectName(projectRoot) ?? "项目"} · 代码评审`,

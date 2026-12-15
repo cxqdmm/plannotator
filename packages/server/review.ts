@@ -274,6 +274,14 @@ export interface ReviewServerOptions {
   diagramEngine?: DiagramEngineSource;
   /** Origin identifier for UI customization */
   origin?: Origin;
+  /**
+   * 常驻评审（工坊/工厂入口，owner 2026-12-15「为什么只有复制反馈」）：页面不进
+   * 「已裁决」锁——每次一键反馈/拍板都回调 onFeedback 并保持会话可用，退出即收摊。
+   * 缺省（门控评审）：一次性语义，第一个决定落定后页面锁死。
+   */
+  standing?: boolean;
+  /** standing 模式下每次反馈的回调（不接 = 反馈无人收，不要开 standing）。 */
+  onFeedback?: (decision: { approved: boolean; feedback: string; annotations: unknown[]; exit?: boolean }) => void;
   /** Current diff type being displayed */
   diffType?: DiffType | WorkspaceDiffType;
   /** Git context with branch info and available diff options */
@@ -4449,6 +4457,11 @@ export async function startReviewServer(
             if (checkServerSession({ serverSession: url.searchParams.get("serverSession") ?? undefined }, serverSession) === "mismatch") {
               return Response.json(serverSessionMismatchBody(), { status: 409 });
             }
+            // 常驻评审：退出 = 通知收摊（实现方停服务），不进一次性锁。
+            if (options.standing && options.onFeedback) {
+              options.onFeedback({ approved: false, feedback: "", annotations: [], exit: true });
+              return Response.json({ ok: true });
+            }
             if (reviewDecided) return reviewAlreadyDecided();
             // Decision-only line: a dismissal carries no content, and how
             // often reviews are closed without feedback is exactly the
@@ -4495,6 +4508,11 @@ export async function startReviewServer(
                 approved ? (hasContent ? "approved-with-notes" : "lgtm") : "feedback",
               );
               if (durable) reviewDrafts.settle(currentDraftKeys(), readDraftGenerationFromBody(body), url.searchParams.get("client"));
+              // 常驻评审：反馈交给收件人（实现方落历史/送会话），页面不锁、可以继续改了再发。
+              if (options.standing && options.onFeedback) {
+                options.onFeedback({ approved, feedback: feedbackValue, annotations: annotationsValue });
+                return Response.json({ ok: true });
+              }
               resolveDecision({
                 approved,
                 feedback: feedbackValue,
