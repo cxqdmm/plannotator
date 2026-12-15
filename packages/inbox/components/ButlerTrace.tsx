@@ -46,6 +46,7 @@ const SUBTYPE_WORDS: Record<string, string> = {
   'requirement.delivered': '交付',
   'requirement.verdict': '裁决',
   'requirement.changed': '变更',
+  'requirement.note': '说明',
   'requirement.archived': '归档',
   'requirement.unarchived': '恢复',
   'requirement.thread_linked': '挂会话',

@@ -49,7 +49,7 @@ import {
 } from "@plannotator/core/requirements-types";
 import type { RequirementStore } from "./requirements";
 import { butlerTraceOf } from "./inbox-butler-trace";
-import { verdictsOf } from "./inbox-butler-context";
+import { reconcileLedgerTodos, verdictsOf } from "./inbox-butler-context";
 
 // ─────────────────────────────── vocabulary ───────────────────────────────
 
@@ -243,7 +243,7 @@ export interface ButlerEventsOptions {
   /** 事件组快照（实况页事件模块）：台账路由原样带出。 */
   groupsSnapshot?: () => unknown;
   /** 待批审批（在办栈用）：审批面板的 pending 单。缺省 = 栈里没有待批条目。 */
-  approvalsList?: () => { id: string; title: string; requested_at: string; requirement?: string | null }[];
+  approvalsList?: () => { id: string; title: string; requested_at: string; requirement?: string | null; action?: string; deliverable?: string | null }[];
   /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 提交批准/退回后，
    *  对应的待审 request-review 审批单自动销账——verdict 即决定，不再重复点批准。 */
   resolveRequestReview?: (deliverableId: string, approved: boolean, note?: string | null) => void;
@@ -774,7 +774,8 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
   switch (event.kind) {
     case "requirement.delivered":
       addTodo(ledger.todos.on_person, `审阅：${event.summary.replace(/^交付/, "").replace(/，等主人裁决$/, "")}`);
-      addTodo(ledger.todos.on_butler, "盯着这份交付物的裁决；30 分钟没动静就提醒一次");
+      // 新交付 = 上一轮会话已把事交代清楚；旧的「会话结束」提醒退场。
+      dropTodosStarting(ledger.todos.on_butler, "看看会话结束时");
       // 交付物到达（收敛出口之一，v2）：新一轮——催办状态整个清零。
       resetNagRound(ledger);
       break;
@@ -790,6 +791,8 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       break;
     case "requirement.verdict":
       dropTodosStarting(ledger.todos.on_person, "审阅：");
+      // 裁决已落：旧版「盯着这份交付物的裁决」催盯提醒退场（owner 2026-12-15）。
+      dropTodosStarting(ledger.todos.on_butler, "盯着这份交付物的裁决");
       if (event.summary.includes("退回")) addTodo(ledger.todos.on_person, `看批注并决定下一步：${title}`);
       else addTodo(ledger.todos.on_session, `${title}：按批准的方向继续`);
       break;
@@ -829,6 +832,12 @@ export function applyEventToLedger(ledger: ButlerLedger, event: ButlerEvent, mer
       break;
     case "session.started":
     case "session.working":
+      // 会话起来了：启动失败 / 批注待办 / 「按批准方向继续」这些旧待办都已翻篇
+      // （owner 2026-12-15「台账等你会一直存在」现场：处理失败的会话永远不会被清）。
+      dropTodosStarting(ledger.todos.on_person, "处理失败的会话：");
+      dropTodosStarting(ledger.todos.on_person, "看批注并决定下一步：");
+      dropTodosStarting(ledger.todos.on_session, `${title}：按批准的方向继续`);
+      dropTodosStarting(ledger.todos.on_butler, "看看会话结束时");
       // 在跑的来源（owner 2026-11-29「在跑没啥用」现场：会话在干活、在跑却是 0——
       // 此前的规则表没有任何一条往 on_session 加，只有裁决通过才加一次）。文本固定，
       // addTodo 按整串去重，反复的 working 不会刷屏。
@@ -1357,6 +1366,8 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
     if (!ledger) return false;
     const at = iso();
     ledger.review = { decision: input.decision, ...(input.why ? { why: input.why } : {}), ...(input.checkpoint ? { checkpoint: input.checkpoint } : {}), at };
+    // 回顾落账即看过会话结束后的摊子：旧的「看看会话结束时…」提醒退场。
+    dropTodosStarting(ledger.todos.on_butler, "看看会话结束时");
     ledger.timeline.push({ at, summary: `管家回顾：${REVIEW_DECISION[input.decision] ?? input.decision}${input.why ? `——${input.why}` : ""}`, eventIds: [`review:${req}:${at}`], actor: "butler", kind: "review.decision" });
     if (ledger.timeline.length > BUTLER_TIMELINE_KEEP) ledger.timeline.splice(0, ledger.timeline.length - BUTLER_TIMELINE_KEEP);
     ledger.updated_at = at;
@@ -1495,18 +1506,51 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
    * taken from the source, which is the one truth. A record that is gone keeps the ledger's words.
    */
   const syncLedger = (ledger: ButlerLedger) => {
-    let record: Requirement | null = null;
+    let found: { requirement: Requirement; events: RequirementEvent[] } | null = null;
     try {
-      record = options.requirements?.store.get(ledger.req)?.requirement ?? null;
+      found = options.requirements?.store.get(ledger.req) ?? null;
     } catch {
-      record = null;
+      found = null;
     }
+    const record = found?.requirement ?? null;
     if (!record) return ledger;
+    let dirty = false;
     const archived = record.archived_at != null;
     if (ledger.title !== record.title || ledger.stage !== record.stage || ledger.archived !== archived) {
       ledger.title = record.title;
       ledger.stage = record.stage;
       ledger.archived = archived;
+      dirty = true;
+    }
+    // 台账待办对账（owner 2026-12-15「台账等你会一直存在」）：旧账与历史事件留下的过时
+    // 待办（已恢复的失败、已停的会话、已继续的批注待办、过期的提醒）读时按现况剔掉并落盘。
+    try {
+      const verdicts = verdictsOf(found?.events ?? []);
+      const reviewByDeliverable = new Map<string, string>();
+      for (const approval of options.approvalsList?.() ?? []) {
+        if (approval.requirement !== ledger.req || approval.action !== "request-review" || !approval.deliverable) continue;
+        reviewByDeliverable.set(approval.deliverable, approval.id);
+      }
+      const deliverables = (record.deliverables ?? []).map((entry) => ({
+        verdict: (verdicts.get(entry.id) ?? (entry.verdict as "approved" | "annotated" | undefined) ?? null) as "approved" | "annotated" | null,
+        pendingReview: reviewByDeliverable.get(entry.id) ?? null,
+      }));
+      const live = liveByReqOf().get(ledger.req);
+      const sessions = Array.from({ length: live?.sessions ?? 0 }, (_, index) => ({ busy: live?.working ? index === 0 : false }));
+      const reconciled = reconcileLedgerTodos(ledger.todos, {
+        deliverables,
+        sessions,
+        timeline: ledger.timeline,
+        lastReviewAt: ledger.review?.at ?? null,
+      });
+      if (reconciled.changed) {
+        ledger.todos = { on_person: reconciled.onPerson, on_session: reconciled.onSession, on_butler: reconciled.onButler };
+        dirty = true;
+      }
+    } catch {
+      // 对账是读侧清理：失败不影响台账原样可读。
+    }
+    if (dirty) {
       ledger.updated_at = iso();
       saveLedger(ledger);
     }

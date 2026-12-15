@@ -199,3 +199,30 @@ test('演出：工头正在回话时不逐字冒气泡，说完才冒一次', ()
   const settled = buildView(input({ ledger: [], foremanText: '正在说话', foremanBusy: false }))!;
   expect(diffViews(streaming, settled)).toEqual([{ kind: 'speech', text: '正在说话' }]);
 });
+
+test('等你留言挂在需求上：按需求数条数+摘要，信箱只算待批示（owner 2026-12-15）', () => {
+  const view = buildView(input({
+    ledger: [row('a'), row('b')],
+    approvals: approvals([{ requirement: 'b' }]),
+    foremanWaiting: 2,
+    waitingByReq: new Map([['a', { count: 2, read: 3, excerpt: '要主人拍板' }]]),
+  }))!;
+  expect(view.crates[0]).toMatchObject({ req: 'a', waiting: 2, waitingRead: 3, waitingSummary: '要主人拍板' });
+  expect(view.crates[1]).toMatchObject({ req: 'b', waiting: 0, waitingRead: 0, waitingSummary: '' });
+  // 待批示照旧（信箱入口退役后仍由厂长呼叫/签字台承接）。
+  expect(view.pending).toBe(1);
+  expect(view.foremanWaiting).toBe(2);
+});
+
+test('转达判档：标记写在过程叙述之后也认得出等你（owner 2026-12-15 现场）', async () => {
+  const { relayTierOf } = await import('../components/ButlerNoticeRail');
+  expect(relayTierOf('【等你】请定夺').tier).toBe('waiting');
+  expect(relayTierOf('【知会】已处理').tier).toBe('info');
+  // 「卡已批准——…：【等你】派工卡在项目户口…」曾被误判成知会（标记不在开头）。
+  const mis = relayTierOf('卡已批准——照规矩先看板确认没有活会话，随即派工：【等你】派工卡在项目户口——这张卡还没挂项目');
+  expect(mis.tier).toBe('waiting');
+  expect(mis.body).toContain('派工卡在项目户口');
+  expect(mis.body).not.toContain('【等你】');
+  expect(relayTierOf('【对主人说】【等你】有事').tier).toBe('waiting');
+  expect(relayTierOf('没有任何标记的旧消息').tier).toBe('info');
+});

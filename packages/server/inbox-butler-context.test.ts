@@ -78,25 +78,32 @@ describe("需求上下文：现算第一手事实", () => {
     const requirement = routes.store.create({ title: "登录页" });
     routes.store.link(requirement.id, "msg_thread_1", "管家");
     const ledger = () => ({
-      timeline: [{ at: "2026-12-15T02:00:00Z", summary: "主人批准了提案" }],
-      todos: { on_person: ["审阅：Spec v1"], on_session: ["等补验收清单"], on_butler: ["盯裁决"] },
+      timeline: [{ at: "2026-12-15T02:00:00Z", summary: "主人批准了提案", kind: "requirement.verdict" }],
+      todos: {
+        on_person: ["审阅：Spec v1", "处理失败的会话：额度用完", "回答：配色？"],
+        on_session: ["等补验收清单", "登录页：会话正在干活"],
+        on_butler: ["盯裁决"],
+      },
       review: { decision: "holding", why: "等裁决", checkpoint: "批后收尾", at: "2026-12-15T02:30:00Z" },
     });
+    const sessions = [{ session: "ses_a", host: "claude-code", busy: true, label: "做登录页" }];
     const ctx = contexts({
       sessions: [
-        { session: "ses_a", host: "claude-code", busy: true, label: "做登录页" },
+        ...sessions,
         { session: "ses_b", host: "opencode", busy: false, label: "别的会话" },
       ],
       threads: { ses_a: "msg_thread_1", ses_b: "msg_other" },
       ledger,
     }).of(requirement.id)!;
     expect(ctx.sessions).toEqual([{ session: "ses_a", host: "claude-code", label: "做登录页", busy: true }]);
-    expect(ctx.todos).toEqual({ onPerson: ["审阅：Spec v1"], onSession: ["等补验收清单"], onButler: ["盯裁决"] });
+    // 审阅：交给 derived 现算（不重复）；失败的会话因已有活会话而退场；在跑保留（会话 busy）。
+    expect(ctx.todos).toEqual({ onPerson: ["回答：配色？"], onSession: ["等补验收清单", "登录页：会话正在干活"], onButler: ["盯裁决"] });
     expect(ctx.lastReview?.decision).toBe("holding");
-    const rendered = contexts({ sessions: [{ session: "ses_a", host: "claude-code", busy: true, label: "做登录页" }], threads: { ses_a: "msg_thread_1" }, ledger }).render(requirement.id)!;
+    const rendered = contexts({ sessions, threads: { ses_a: "msg_thread_1" }, ledger }).render(requirement.id)!;
     expect(rendered).toContain("做登录页");
     expect(rendered).toContain("在出活");
-    expect(rendered).toContain("台账·等你：审阅：Spec v1");
+    expect(rendered).toContain("等你：回答：配色？");
+    expect(rendered).not.toContain("等你：审阅：");
     expect(rendered).toContain("上次回顾：holding");
   });
 
@@ -111,6 +118,108 @@ describe("需求上下文：现算第一手事实", () => {
     expect(api.of(a.id)!.pendingApprovals.map((entry) => entry.id)).toEqual(["apr_a"]);
     expect(api.of("req_nope")).toBeNull();
     expect(api.render("req_nope")).toBeNull();
+  });
+});
+
+describe("台账待办对账：过时的自动退场（owner 2026-12-15）", () => {
+  test("审阅：不再与实时·等你重复；已恢复的失败、已继续的批注、旧催盯提醒都剔掉；没恢复的失败保留", () => {
+    const requirement = routes.store.create({ title: "桌宠" });
+    const spec = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/spec.md", title: "Spec v1" });
+    const timeline = [
+      { at: "2026-12-15T01:00:00Z", summary: "交付", kind: "requirement.delivered" },
+      { at: "2026-12-15T01:05:00Z", summary: "会话失败：额度用完", kind: "session.failed" },
+      { at: "2026-12-15T01:06:00Z", summary: "设计文档「Spec v1」被退回", kind: "requirement.verdict" },
+      { at: "2026-12-15T01:10:00Z", summary: "会话开始", kind: "session.started" },
+      { at: "2026-12-15T01:11:00Z", summary: "会话在干活", kind: "session.working" },
+      { at: "2026-12-15T01:30:00Z", summary: "会话结束", kind: "session.ended" },
+    ];
+    const ledger = () => ({
+      timeline,
+      todos: {
+        on_person: ["审阅：Spec v1", "处理失败的会话：额度用完", "看批注并决定下一步：桌宠", "回答：配色？"],
+        on_session: ["桌宠：会话正在干活", "桌宠：按批准的方向继续", "等补验收清单"],
+        on_butler: ["盯着这份交付物的裁决；30 分钟没动静就提醒一次", "看看会话结束时，手上的事有没有交代清楚", "别的事"],
+      },
+    });
+    const api = contexts({
+      approvals: [{ id: "apr_rr1", action: "request-review", title: "审阅：Spec v1", requested_at: "2026-12-15T01:02:00Z", requirement: requirement.id, deliverable: spec.id }],
+      ledger,
+    });
+    const ctx = api.of(requirement.id)!;
+    expect(ctx.derived.forOwner).toEqual([`等审批：Spec v1（${spec.id}｜审批 apr_rr1）`]);
+    expect(ctx.todos.onPerson).toEqual(["回答：配色？"]);
+    expect(ctx.todos.onSession).toEqual(["等补验收清单"]);
+    expect(ctx.todos.onButler).toEqual(["看看会话结束时，手上的事有没有交代清楚", "别的事"]);
+    const rendered = api.render(requirement.id)!;
+    expect(rendered).toContain("等你：等审批：Spec v1");
+    expect(rendered).not.toContain("等你：审阅：");
+    expect(rendered).not.toContain("处理失败的会话");
+    expect(rendered).not.toContain("看批注并决定下一步");
+    expect(rendered).not.toContain("盯着这份交付物");
+    expect(rendered).toContain("等你：回答：配色？");
+    expect(rendered).toContain("管家：别的事");
+  });
+
+  test("失败后一直没有会话起来 → 处理失败的会话仍留在台账待办里", () => {
+    const requirement = routes.store.create({ title: "桌宠" });
+    const ledger = () => ({
+      timeline: [{ at: "2026-12-15T01:05:00Z", summary: "会话失败：额度用完", kind: "session.failed" }],
+      todos: { on_person: ["处理失败的会话：额度用完"], on_session: [], on_butler: [] },
+    });
+    const ctx = contexts({ ledger }).of(requirement.id)!;
+    expect(ctx.todos.onPerson).toEqual(["处理失败的会话：额度用完"]);
+  });
+
+  test("回顾落账后「看看会话结束时」提醒退场（按时间比）", () => {
+    const requirement = routes.store.create({ title: "桌宠" });
+    const ledger = () => ({
+      timeline: [
+        { at: "2026-12-15T01:30:00Z", summary: "会话结束", kind: "session.ended" },
+        { at: "2026-12-15T01:40:00Z", summary: "管家回顾", kind: "review.decision" },
+      ],
+      todos: { on_person: [], on_session: [], on_butler: ["看看会话结束时，手上的事有没有交代清楚"] },
+      review: { decision: "holding", at: "2026-12-15T01:40:00Z" },
+    });
+    const ctx = contexts({ ledger }).of(requirement.id)!;
+    expect(ctx.todos.onButler).toEqual([]);
+  });
+
+  test("台账旧数据经 syncLedger 对账后清理并落盘（events 集成）", async () => {
+    const events = createButlerEvents({
+      dir: join(root, "butler-reconcile"),
+      pollMs: 60_000,
+      requirements: { store: routes.store as never, watch: (() => () => {}) as never },
+    });
+    events.start();
+    const requirement = routes.store.create({ title: "旧账" });
+    events.record({
+      v: 1,
+      id: "be_old_fail",
+      at: "2026-12-15T01:05:00Z",
+      domain: "requirement",
+      kind: "session.failed",
+      level: "notify",
+      actor: "agent",
+      summary: "启动执行会话的会话失败：额度用完",
+      subject: { requirement: requirement.id },
+      dedupe: "d_old_fail",
+    } as never);
+    expect(events.ledger(requirement.id)!.todos.on_person).toContain("处理失败的会话：额度用完");
+    events.record({
+      v: 1,
+      id: "be_old_start",
+      at: "2026-12-15T01:10:00Z",
+      domain: "requirement",
+      kind: "session.started",
+      level: "record",
+      actor: "agent",
+      summary: "会话开始",
+      subject: { requirement: requirement.id },
+      dedupe: "d_old_start",
+    } as never);
+    const ledger = events.ledger(requirement.id)!;
+    expect(ledger.todos.on_person).toEqual([]);
+    events.stop();
   });
 });
 

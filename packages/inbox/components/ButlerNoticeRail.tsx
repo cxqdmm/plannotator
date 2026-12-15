@@ -34,18 +34,21 @@ export function noticeUnreadCount(turns: NoticeTurn[], readIds: string[], dismis
 const CHANNEL_WORD: Record<string, string> = { wake: '唤醒', group: '组处理', review: '回顾' };
 
 /** 转达判档（owner 2026-12-12 留言签分档「哪些话需要主人介入」）:管家开口第一行带
- *  【等你】/【知会】前缀（butler-relay 技能判）。前端只认前缀渲染:等你=红(球在主人
- *  手里)、知会=蓝(看一眼即可);无前缀的旧消息/漏标按知会——不误报红。
+ *  【等你】/【知会】前缀（butler-relay 技能判）。前端只认标记渲染:等你=红(球在主人
+ *  手里)、知会=蓝(看一眼即可);无标记的旧消息/漏标按知会——不误报红。
+ *  兜底（owner 2026-12-15 现场）:管家偶尔先写过程叙述再在「## 结论」后补【等你】
+ *  （「卡已批准——…：【等你】派工卡在项目户口…」曾被误判知会）——认全文第一处标记,
+ *  正文从标记之后起算（标记前的过程叙述不进卡片正文）。
  *  解析工具导出,管家页与数字工厂页共用一份。 */
 export type RelayTier = 'waiting' | 'info';
 export function relayTierOf(text: string): { tier: RelayTier; body: string } {
-  const m = /^[\s\S]*?【(等你|知会)】\s*/.exec(text);
-  if (!m) return { tier: 'info', body: text };
-  // 前缀只认开头第一处（回顾回合是「【对主人说】【等你】…」形态——两种都剥）。
+  // 剥离只发生在开头的【对主人说】（回顾回合形态）。
   const head = text.replace(/^【对主人说】\s*/, '');
-  const m2 = /^【(等你|知会)】\s*/.exec(head);
-  if (!m2) return { tier: 'info', body: text };
-  return { tier: m2[1] === '等你' ? 'waiting' : 'info', body: head.slice(m2[0].length) };
+  const m = /【(等你|知会)】\s*/.exec(head);
+  if (!m) return { tier: 'info', body: text };
+  const tier: RelayTier = m[1] === '等你' ? 'waiting' : 'info';
+  const body = head.slice(m.index + m[0].length);
+  return { tier, body: body.trim() === '' ? head : body };
 }
 export function relayCount(turns: NoticeTurn[], readIds: string[], dismissedIds: string[] = []): { waiting: number; info: number } {
   let waiting = 0;

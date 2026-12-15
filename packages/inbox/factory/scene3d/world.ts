@@ -17,7 +17,7 @@ import { createGardeners } from './gardeners';
 import { disposeTree } from './geo';
 import { createIsland } from './island';
 import { createLabels } from './labels';
-import { BARN, CAMERA, GRANDSTAND, ISLAND, MAILBOX, setLayoutYaw } from './layout3d';
+import { BARN, CAMERA, GRANDSTAND, ISLAND, setLayoutYaw } from './layout3d';
 import { createPits } from './pits';
 import { createProps } from './props';
 import { css, skyAt, type Sky } from './sky';
@@ -421,8 +421,6 @@ export async function createFactoryWorld(
     for (const crate of view.crates) {
       if (crate.station === 'store') store++;
     }
-    // 信箱旗 / 徽章 = 要主人动手的事总数（待批示 + 等你留言）。
-    props.setMailbox(view.mailboxTotal);
     props.setBarn(store);
     props.setWatchdog(view.watchdog);
     props.setOwl({ busy: view.foremanBusy, sleeping: view.foremanSleeping });
@@ -433,7 +431,7 @@ export async function createFactoryWorld(
     const at = pits.positionOf(req);
     return at ? new THREE.Vector3(at.x, pits.labelY(req) + extra, at.z) : new THREE.Vector3(0, 16, 0);
   };
-  const mailboxTop = new THREE.Vector3(MAILBOX.x, GRANDSTAND.top + 9, MAILBOX.z);
+  const calloutTop = new THREE.Vector3(GRANDSTAND.x, GRANDSTAND.top + 9, GRANDSTAND.z);
   const barnTop = new THREE.Vector3(BARN.x, 18, BARN.z);
 
   const play = (events: FxEvent[]): void => {
@@ -467,14 +465,13 @@ export async function createFactoryWorld(
           break;
         case 'alarm':
           say('alarm');
-          fx.floatText(mailboxTop, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
+          fx.floatText(calloutTop, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
           break;
         case 'stamp':
           say('stamp');
-          props.wiggleMailbox();
           fx.shake(0.9);
-          fx.confetti(new THREE.Vector3(mailboxTop.x, mailboxTop.y - 4, mailboxTop.z), 30);
-          fx.floatText(mailboxTop, '✓ 已签字', 0x9be28a);
+          fx.confetti(new THREE.Vector3(calloutTop.x, calloutTop.y - 4, calloutTop.z), 30);
+          fx.floatText(calloutTop, '✓ 已签字', 0x9be28a);
           break;
         case 'deliver':
           say('ding');

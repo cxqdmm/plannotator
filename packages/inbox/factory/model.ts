@@ -65,6 +65,12 @@ export interface CrateView {
   signing: boolean;
   /** 这张单做完了（还没归档）：桌上亮「完工」，等厂长入仓。 */
   done: boolean;
+  /** 这个需求名下「等你」未读留言数（owner 2026-12-15「等你留言只展示未读」）。 */
+  waiting: number;
+  /** 同需求已读的等你留言数（已读折叠在面板里,木牌上以灰条提示）。 */
+  waitingRead: number;
+  /** 最新一条等你留言的纯文本摘要（优先未读;木牌上直接展示；空串=没有）。 */
+  waitingSummary: string;
   /** 名下交付物（新在前）：桌角堆小箱子，裁决上色。 */
   dlvs: { id: string; verdict: 'approved' | 'annotated' | null }[];
 }
@@ -93,8 +99,6 @@ export interface FactoryView {
   workers: WorkerView[];
   /** 签字台上等厂长的件数。 */
   pending: number;
-  /** 信箱总数（owner 2026-12-13「主人要动手的事收归信箱」）:待批示 + 【等你】未读留言。 */
-  mailboxTotal: number;
   /** 工头最近一句话（没有就空串）。 */
   foremanText: string;
   /** 留言未读分档（owner 2026-12-12）:waiting=【等你】,info=【知会】。 */
@@ -130,6 +134,8 @@ export interface FactoryInput {
   foremanBusy: boolean;
   /** 管家闲满 10 分钟（工作台同款,可选:缺省不打盹）。 */
   foremanSleeping?: boolean;
+  /** 每个需求名下的「等你」留言（owner 2026-12-15）:req → { count=未读条数, read=已读条数, excerpt }。 */
+  waitingByReq?: Map<string, { count: number; read?: number; excerpt: string }>;
 }
 
 const MAX_WORKERS = 24;
@@ -177,6 +183,7 @@ export function buildView(input: FactoryInput): FactoryView | null {
     const station = stationOf(row, threads.length > 0);
     const done = row.stage === 'done';
     const working = station !== 'store' && !done && row.live?.working === true;
+    const wait = input.waitingByReq?.get(row.req);
     crates.push({
       req: row.req,
       title: row.title,
@@ -189,6 +196,9 @@ export function buildView(input: FactoryInput): FactoryView | null {
       flag: flags.get(row.req) ?? 0,
       signing: signingReqs.has(row.req),
       done,
+      waiting: wait?.count ?? 0,
+      waitingRead: wait?.read ?? 0,
+      waitingSummary: wait?.excerpt ?? '',
       dlvs: dlvsOf(requirement),
     });
     // 运转口径只算还要干的单：完工的与仓库里的都不占「在跑」分母。
@@ -228,7 +238,6 @@ export function buildView(input: FactoryInput): FactoryView | null {
     crates,
     workers,
     pending: pending.length,
-    mailboxTotal: pending.length + input.foremanWaiting,
     foremanText: shortName(input.foremanText, 40),
     foremanWaiting: input.foremanWaiting,
     foremanInfo: input.foremanInfo,

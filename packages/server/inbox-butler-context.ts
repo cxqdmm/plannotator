@@ -57,9 +57,87 @@ export interface ContextSession {
 }
 
 export interface ContextLedger {
-  timeline?: readonly { at: string; summary: string }[];
+  timeline?: readonly { at: string; summary: string; kind?: string }[];
   review?: { decision: string; why?: string; checkpoint?: string; at: string } | null;
   todos?: { on_person?: readonly string[]; on_session?: readonly string[]; on_butler?: readonly string[] };
+}
+
+/** 对账台账待办用的现况事实（owner 2026-12-15「台账等你会一直存在」）。 */
+export interface LedgerTodoFacts {
+  /** 交付物（verdict 已由事件现算）：null = 未裁决。 */
+  deliverables: readonly { verdict: ContextVerdict; pendingReview: string | null }[];
+  /** 当前活会话（busy：true 在出活 / false 闲置 / null 未知）。 */
+  sessions: readonly { busy: boolean | null }[];
+  /** 台账时间线（按时间序；旧记录可能缺 kind/at）。 */
+  timeline?: readonly { at?: string; kind?: string; summary?: string }[];
+  /** 最近一次回顾时间（没有为 null）。 */
+  lastReviewAt?: string | null;
+}
+
+/** 台账待办和现况对账：台账只记历史事件，很多后续事件没清它 → 读取时按现况剔掉
+ *  已经过时的条目（会话失败已恢复、会话已停、批注待办已继续、过期的提醒…）。
+ *  纯函数、不改入参；changed 告诉调用方要不要把清理结果写回台账。 */
+export function reconcileLedgerTodos(
+  todos: { on_person?: readonly string[]; on_session?: readonly string[]; on_butler?: readonly string[] } | null | undefined,
+  facts: LedgerTodoFacts,
+): { onPerson: string[]; onSession: string[]; onButler: string[]; changed: boolean } {
+  const rawPerson = [...(todos?.on_person ?? [])];
+  const rawSession = [...(todos?.on_session ?? [])];
+  const rawButler = [...(todos?.on_butler ?? [])];
+  const timeline = facts.timeline ?? [];
+  const lastKind = (...kinds: string[]): number => {
+    let found = -1;
+    timeline.forEach((entry, index) => {
+      if (entry.kind && kinds.includes(entry.kind)) found = index;
+    });
+    return found;
+  };
+  const lastStart = Math.max(lastKind("session.started"), lastKind("session.working"), lastKind("session.ended"));
+  const lastFail = lastKind("session.failed");
+  // 失败之后又有会话启动/干活/结束，或眼下就有活会话 → 失败已翻篇。
+  const sessionRecovered = facts.sessions.length > 0 || (lastStart >= 0 && lastStart > lastFail);
+  const lastVerdict = lastKind("requirement.verdict");
+  const workAfterVerdict =
+    lastVerdict >= 0 &&
+    timeline.some((entry, index) =>
+      index > lastVerdict &&
+      (entry.kind === "session.started" ||
+        entry.kind === "session.working" ||
+        entry.kind === "requirement.delivered" ||
+        entry.kind === "requirement.changed" ||
+        entry.kind === "thread.person_message"),
+    );
+  const anyBusy = facts.sessions.some((session) => session.busy === true);
+  const lastActive = Math.max(lastKind("session.started"), lastKind("session.working"));
+  const lastEnded = lastKind("session.ended");
+  const lastEndedAt = [...timeline].reverse().find((entry) => entry.kind === "session.ended")?.at ?? null;
+  const reviewAfterEnded = Boolean(
+    facts.lastReviewAt && lastEndedAt && (Date.parse(facts.lastReviewAt) || 0) > (Date.parse(lastEndedAt) || 0),
+  );
+
+  const onPerson = rawPerson.filter((item) => {
+    if (item.startsWith("处理失败的会话：")) return !sessionRecovered;
+    if (item.startsWith("看批注并决定下一步：")) return !(workAfterVerdict || anyBusy);
+    return true;
+  });
+  const onSession = rawSession.filter((item) => {
+    if (item.endsWith("：会话正在干活")) return anyBusy;
+    if (item.endsWith("：按批准的方向继续")) return !(workAfterVerdict || anyBusy);
+    return true;
+  });
+  const onButler = rawButler.filter((item) => {
+    // 旧版交付时记的催盯提醒：现算的「给 dlv 挂 request-review / 挂着的审批」已经覆盖，剔掉。
+    if (item.startsWith("盯着这份交付物的裁决")) return false;
+    if (item.startsWith("看看会话结束时")) return !(lastActive > lastEnded || reviewAfterEnded || anyBusy);
+    return true;
+  });
+  const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
+  return {
+    onPerson,
+    onSession,
+    onButler,
+    changed: !same(rawPerson, onPerson) || !same(rawSession, onSession) || !same(rawButler, onButler),
+  };
 }
 
 export interface RequirementContextDeps {
@@ -174,10 +252,18 @@ export function createRequirementContexts(deps: RequirementContextDeps) {
       }));
 
     const ledger = deps.ledger(req);
+    // 台账待办先按现况对账（剔掉过时的失败/提醒/已继续的批注待办…）；「审阅：」类不在这儿
+    // 重复展示——下面 derived.forOwner 会按未裁决交付物现算成精确的「等审批 / 待裁决」。
+    const reconciled = reconcileLedgerTodos(ledger?.todos, {
+      deliverables: deliverables.map((entry) => ({ verdict: entry.verdict, pendingReview: entry.pendingReview })),
+      sessions,
+      timeline: ledger?.timeline ?? [],
+      lastReviewAt: ledger?.review?.at ?? null,
+    });
     const todos = {
-      onPerson: [...(ledger?.todos?.on_person ?? [])],
-      onSession: [...(ledger?.todos?.on_session ?? [])],
-      onButler: [...(ledger?.todos?.on_butler ?? [])],
+      onPerson: reconciled.onPerson.filter((item) => !item.startsWith("审阅：")),
+      onSession: reconciled.onSession,
+      onButler: reconciled.onButler,
     };
     const derived = { forOwner: [] as string[], forButler: [] as string[] };
     for (const entry of deliverables) {
@@ -252,12 +338,14 @@ export function createRequirementContexts(deps: RequirementContextDeps) {
         lines.push(`- ${session.label}（${session.host}）· ${session.busy === true ? "在出活" : session.busy === false ? "闲置" : "状态未知"}`);
       }
     }
+    // 待处理统一按「谁欠什么」列（等你 / 管家 / 等会话）；实时派生 + 已对账的台账待办合在一起，
+    // 不再区分“实时/台账”两套标签（owner 2026-12-15「怎么又有等你又有台账等你，我有点懵」）。
     const todoLines = [
-      ...ctx.derived.forOwner.map((item) => `- ${item}`),
-      ...ctx.derived.forButler.map((item) => `- 管家待办：${item}`),
-      ...ctx.todos.onPerson.map((item) => `- 台账·等你：${item}`),
-      ...ctx.todos.onSession.map((item) => `- 台账·等会话：${item}`),
-      ...ctx.todos.onButler.map((item) => `- 台账·等管家：${item}`),
+      ...ctx.derived.forOwner.map((item) => `- 等你：${item}`),
+      ...ctx.todos.onPerson.map((item) => `- 等你：${item}`),
+      ...ctx.derived.forButler.map((item) => `- 管家：${item}`),
+      ...ctx.todos.onButler.map((item) => `- 管家：${item}`),
+      ...ctx.todos.onSession.map((item) => `- 等会话：${item}`),
     ];
     if (todoLines.length > 0) {
       lines.push("待处理：");

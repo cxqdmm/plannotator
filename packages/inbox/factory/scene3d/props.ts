@@ -1,5 +1,5 @@
 /**
- * 低多边形场景 · 基础设施：看台（工头猫头鹰在台上踱步 / 打盹，台角信箱）· 电报风铃 ·
+ * 低多边形场景 · 基础设施：看台（工头猫头鹰在台上踱步 / 打盹）· 电报风铃 ·
  * 看门狗（沿草地巡逻，有超时件就蹦着吠）· 仓库（红谷仓，挂着归档计数）。
  * 每栋都是「静态件合并成一个网格 + 少量会动的零件」，点一下开对应面板。
  */
@@ -8,15 +8,12 @@ import { proxyBox, type Ctx } from './ctx';
 import { Kit, flatMesh, glowMesh, shade, triGeometry, type RGB, type Tri } from './geo';
 import { glowSprite } from './glow';
 import type { Label } from './labels';
-import { BARN, CHIME, GRANDSTAND, MAILBOX, PATROL, YAW } from './layout3d';
+import { BARN, CHIME, GRANDSTAND, PATROL, YAW } from './layout3d';
 
 export interface Props {
   group: THREE.Group;
-  /** 朝向镜头的物件（猫头鹰 / 信箱 / 风铃）按当前视角方位转正。 */
+  /** 朝向镜头的物件（猫头鹰 / 风铃 / 看门狗）按当前视角方位转正。 */
   setFacing: (rad: number) => void;
-  /** 信箱：要主人动手的事总数（待批示 + 等你留言）。 */
-  setMailbox: (count: number) => void;
-  wiggleMailbox: () => void;
   pulseChime: () => void;
   setBarn: (count: number) => void;
   setWatchdog: (hits: number) => void;
@@ -134,46 +131,6 @@ export function createProps(ctx: Ctx): Props {
   let speechLeft = 0;
   let busy = false;
   let sleeping = false;
-
-  /* ── 信箱（签字台）：待批件越多，口里探出的信封越多、投递旗立起、徽章计数 ── */
-  const mailbox = new THREE.Group();
-  mailbox.position.set(MAILBOX.x, GRANDSTAND.top, MAILBOX.z);
-  mailbox.rotation.y = Math.PI / 4;
-  {
-    const k = new Kit();
-    k.box(0.7, 3.4, 0.7, WOOD_DARK, { at: [0, 1.7, 0] });
-    k.box(3.2, 2.4, 2.2, 0xf7ecd2, { at: [0, 4.6, 0], jitter: 0.04 });
-    k.box(3.7, 0.5, 2.7, 0xc9705c, { at: [0, 6.05, 0], jitter: 0.05 });
-    k.box(1.9, 0.32, 0.12, 0x2f3b4a, { at: [0, 5.15, 1.12], jitter: 0 });
-    mailbox.add(flatMesh(k.build()));
-  }
-  const letters = [0, 1, 2].map((i) => {
-    const mesh = flatMesh(new Kit().box(1.3, 0.9, 0.12, 0xfffdf5, { jitter: 0 }).build());
-    mesh.position.set(-0.3 + i * 0.3, 5.25 + i * 0.32, 1.2 + i * 0.1);
-    mesh.rotation.z = (i - 1) * 0.12;
-    mesh.visible = false;
-    mailbox.add(mesh);
-    return mesh;
-  });
-  const flagArm = new THREE.Group();
-  flagArm.position.set(1.75, 5.2, 0);
-  flagArm.add(flatMesh(new Kit().box(0.14, 1.9, 0.14, 0x59636f, { at: [0, 0.95, 0], jitter: 0 }).box(1.1, 0.7, 0.08, 0xe05d75, { at: [0.6, 1.55, 0], jitter: 0 }).build()));
-  flagArm.rotation.z = -1.15;
-  mailbox.add(flagArm);
-  {
-    const proxy = proxyBox(4.4, 7.4, 3.6, [0, 3.7, 0]);
-    mailbox.add(proxy);
-    ctx.pick.add({ proxy, onClick: click('mailbox'), tip: '信箱 · 要主人动手的事都在这' });
-  }
-  group.add(mailbox);
-  // 待批计数：像贴在信箱右上角的小红牌（owner 2026-12-14：不要飘，钉在箱子上）。
-  const badge: Label = ctx.labels.create('fct3-badge');
-  badge.anchor.set(MAILBOX.x, GRANDSTAND.top + 6.1, MAILBOX.z);
-  badge.offset.x = 18;
-  badge.offset.y = -2;
-  badge.visible = false;
-  let pending = 0;
-  let wiggle = 0;
 
   /* ── 电报风铃（来报铃响）── */
   const chime = new THREE.Group();
@@ -298,25 +255,12 @@ export function createProps(ctx: Ctx): Props {
   const setFacing = (rad: number): void => {
     owl.rotation.y = rad;
     dog.rotation.y = rad - Math.PI / 2; // 狗永远面朝观众方向（本地 +x = 近景,owner 2026-12-14）
-    mailbox.rotation.y = rad;
     chime.rotation.y = rad;
   };
 
   return {
     group,
     setFacing,
-    setMailbox: (count) => {
-      if (count === pending) return;
-      pending = count;
-      letters.forEach((letter, i) => {
-        letter.visible = i < Math.min(count, 3);
-      });
-      badge.visible = count > 0;
-      badge.el.textContent = String(count);
-    },
-    wiggleMailbox: () => {
-      wiggle = 0.6;
-    },
     pulseChime: () => {
       pulse = 2.4;
     },
@@ -372,14 +316,6 @@ export function createProps(ctx: Ctx): Props {
         const cycle = (t * 0.5) % 1;
         zzz.anchor.set(headX + 1.6 + cycle * 0.8, headY - 1.5 + cycle * 2.4, headZ);
         zzz.el.style.opacity = String(Math.sin(cycle * Math.PI) * 0.9);
-      }
-
-      /* 信箱 */
-      const want = pending > 0 ? 0 : -1.15;
-      flagArm.rotation.z += (want - flagArm.rotation.z) * (1 - Math.exp(-8 * dt));
-      if (wiggle > 0) {
-        wiggle = Math.max(0, wiggle - dt);
-        flagArm.rotation.z += Math.sin(wiggle * 30) * 0.3 * wiggle;
       }
 
       /* 风铃 */

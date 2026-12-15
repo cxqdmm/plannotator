@@ -18,10 +18,8 @@ export function createBuildings(hooks: BuildingHooks): Buildings {
     tick: (dt, t) => {
       for (const fn of kit.ticks) fn(dt, t);
     },
-    setPending: (count) => set.setPending(count),
     setWatchdog: (hits) => set.setWatchdog(hits),
     setStoreCount: (count) => set.setStoreCount(count),
     pulseSpeaker: () => set.pulseSpeaker(),
-    slamStamp: () => set.slamStamp(),
   };
 }

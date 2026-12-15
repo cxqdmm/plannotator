@@ -18,6 +18,8 @@ export interface CrateHooks {
   openDlv: (req: string) => void;
   /** 点「待签」气泡：开签字台（owner 2026-12-11「出现待签后,点待签打开签字台」）。 */
   openSign: (req: string) => void;
+  /** 点木牌上的「等你」条：开这个需求的等你留言面板（owner 2026-12-15）。 */
+  openWaiting: (req: string) => void;
   /** 悬浮层（world 最顶）：hover 名牌与待签气泡挂这里,不被工人/树冠挡（owner 2026-12-13）。 */
   overlay: Container;
   /** 这次点击是否被镜头拖拽吃掉。 */
@@ -66,6 +68,10 @@ interface Crate {
   flag: number;
   /** 第二行右段的交付物数量字（paint 随数据更新）。 */
   dlvText: Text;
+  /** 木牌下方的「等你 N · 摘要」红条（挂在 overlay 顶层;点它开等你面板）。 */
+  wait: Bubble;
+  /** 上一次写进 wait 的文字（没变就不重排）。 */
+  waitText: string;
   /** 自己那张桌的桌前锚点（工人围桌站位用）。 */
   seat: { x: number; y: number };
 }
@@ -154,6 +160,18 @@ export function createCrates(hooks: CrateHooks): Crates {
     const name = bubble(data.title, 11);
     name.view.visible = false;
 
+    // 等你留言红条（owner 2026-12-15「等你留言放在需求园圃上」）:木牌下方直接展示条数+摘要,
+    // 点它开这个需求的等你面板（展开读全文/回复）。
+    const wait = bubble('', 9, { bg: 0xe05d75, fg: 0xffffff, tail: false });
+    wait.view.eventMode = 'static';
+    wait.view.cursor = 'pointer';
+    wait.view.visible = false;
+    wait.view.hitArea = new Rectangle(-96, -34, 192, 34);
+    wait.view.on('pointertap', (e) => {
+      e.stopPropagation();
+      if (!hooks.swallowed()) hooks.openWaiting(data.req);
+    });
+
     const ring = new Graphics();
     ring.ellipse(0, 0, 35, 11).stroke({ width: 5, color: 0xffffff });
     ring.ellipse(0, 0, 38, 13).stroke({ width: 2, color: INK, alpha: 0.5 });
@@ -203,6 +221,8 @@ export function createCrates(hooks: CrateHooks): Crates {
       step: -1,
       flag: -1,
       dlvText,
+      wait,
+      waitText: '',
       seat: { x: 0, y: 0 },
     };
     node.on('pointertap', () => {
@@ -249,6 +269,19 @@ export function createCrates(hooks: CrateHooks): Crates {
     if (crate.title.style.fontSize !== size) crate.title.style.fontSize = size;
     const dlvLabel = `果 ×${data.dlvs.length}`;
     if (crate.dlvText.text !== dlvLabel) crate.dlvText.text = dlvLabel;
+    // 等你红条（未读条数 + 最新摘要;只剩已读时给灰条「已读 N」）。
+    const waiting = data.waiting ?? 0;
+    const waitingRead = data.waitingRead ?? 0;
+    if (waiting > 0 || waitingRead > 0) {
+      const raw = waiting > 0
+        ? `等你 ${waiting}${data.waitingSummary ? ` · ${data.waitingSummary}` : ''}`
+        : `已读 ${waitingRead}${data.waitingSummary ? ` · ${data.waitingSummary}` : ''}`;
+      const waitText = raw.length > 16 ? `${raw.slice(0, 16)}…` : raw;
+      if (crate.waitText !== waitText) {
+        crate.waitText = waitText;
+        crate.wait.setText(waitText);
+      }
+    }
   };
 
   const startHop = (crate: Crate, x: number, y: number, scale: number, dur: number, height: number): void => {
@@ -338,9 +371,10 @@ export function createCrates(hooks: CrateHooks): Crates {
         node.alpha = p;
         node.scale.set(0.6 + 0.4 * p);
         if (crate.dying <= 0) {
-          // 挂在悬浮层的名牌/待签气泡一起收走（destroy 会自动脱离 parent）。
+          // 挂在悬浮层的名牌/待签气泡/等你条一起收走（destroy 会自动脱离 parent）。
           crate.name.view.destroy({ children: true });
           crate.sign.destroy({ children: true });
+          crate.wait.view.destroy({ children: true });
           view.removeChild(node);
           node.destroy({ children: true });
           live.delete(req);
@@ -416,6 +450,13 @@ export function createCrates(hooks: CrateHooks): Crates {
       if (crate.sign.visible) {
         if (crate.sign.parent !== hooks.overlay) hooks.overlay.addChild(crate.sign);
         crate.sign.position.set(crate.x, crate.y - 62 - Math.abs(Math.sin(t * 3 + crate.seed)) * 3);
+      }
+      // 等你红条：贴在木牌下方（点它开该需求的等你面板;未读优先,只剩已读也保留入口）。
+      const hasWait = (crate.data.waiting ?? 0) + (crate.data.waitingRead ?? 0) > 0;
+      crate.wait.view.visible = hasWait;
+      if (hasWait) {
+        if (crate.wait.view.parent !== hooks.overlay) hooks.overlay.addChild(crate.wait.view);
+        crate.wait.view.position.set(crate.x, crate.y + 44);
       }
 
       node.position.set(crate.x, crate.y);

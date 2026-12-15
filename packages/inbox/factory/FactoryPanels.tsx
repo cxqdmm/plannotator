@@ -12,24 +12,14 @@ import { DeliverableMaterial } from '../components/DeliverableMaterial';
 import { ReviewWorkbench } from '../components/ReviewWorkbench';
 import { ButlerActionIcon, ButlerVerdictIcon } from '../components/butlerIcons';
 import { RequirementContextCard } from '../components/RequirementContextCard';
-import { TRACE_TYPE_WORDS, traceOutcomeOf, traceSubtypeWord } from '../components/ButlerTrace';
 import { Icon } from '../icons';
 import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerLedgerRow, type InboxButlerTraceEntry } from '../api';
 import type { Usage } from './model';
+import { TraceEntryCard } from './TraceEntryCard';
+import { timeWord } from './traceContext';
+export { timeWord };
 import { annotateDeliverable, reviewDeliverable } from '../requirements/api';
 import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type DeliverableKind } from '@plannotator/core/requirements-types';
-
-/** 今天的短时间：今天给钟点，往年月日都给。 */
-export function timeWord(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return '';
-  const now = new Date();
-  const hm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
-  const sameDay = at.toDateString() === now.toDateString();
-  if (sameDay) return hm;
-  const md = `${at.getMonth() + 1}-${at.getDate()}`;
-  return at.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${at.getFullYear()}-${md} ${hm}`;
-}
 
 /** token 数的人话：k / M 一级。 */
 export const fmtK = (n: number): string =>
@@ -301,131 +291,6 @@ export function ChatPanel({
   );
 }
 
-/* ═══ 工头留言签（管家消息卡片栏）═══ */
-
-export function NoticesPanel({
-  turns, readIds, onMarkRead, onQuickSend, dismissedIds, onDismissRead,
-}: {
-  turns: NoticeTurn[];
-  readIds: string[];
-  onMarkRead: (id: string) => void;
-  onQuickSend: (quote: string, words: string) => void;
-  dismissedIds: string[];
-  onDismissRead: () => void;
-}) {
-  /* 游戏式公告板（owner 2026-12-12 第三轮「跳出原思路,像游戏画面,去掉小字提示」）：
-   * 顶部一块大计数牌（等你/知会像分数），下面按需求挂公告卡——左侧一枚印章：
-   * 红色「!」= 等你拍板，蓝色「·」= 知会。卡上只有时间、正文、【等你】徽；
-   * 没有来源小签、没有说明小字。点卡展开；展开后可直接回话。 */
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-  /** 快速过滤「只看等你」（owner 2026-12-12）。 */
-  const [waitingOnly, setWaitingOnly] = useState(false);
-  const events = turns
-    .filter((turn) => turn.role === 'butler' && turn.origin === 'event')
-    .filter((turn) => !dismissedIds.includes(cardIdOf(turn)))
-    .reverse();
-  const tally = { waiting: 0, info: 0 };
-  for (const turn of events) {
-    if (!readIds.includes(cardIdOf(turn))) tally[relayTierOf(turn.text).tier === 'waiting' ? 'waiting' : 'info'] += 1;
-  }
-  const clearable = events.filter((turn) => readIds.includes(cardIdOf(turn))).map(cardIdOf);
-  const groups: { key: string; name: string; turns: NoticeTurn[] }[] = [];
-  const byKey = new Map<string, { key: string; name: string; turns: NoticeTurn[] }>();
-  for (const turn of events) {
-    // 过滤（owner 2026-12-12「支持快速过滤等你」）:只看等你档。
-    if (waitingOnly && relayTierOf(turn.text).tier !== 'waiting') continue;
-    const key = turn.req ?? '';
-    let group = byKey.get(key);
-    if (!group) {
-      group = { key, name: turn.reqTitle || turn.req || '全厂', turns: [] };
-      byKey.set(key, group);
-      groups.push(group);
-    }
-    group.turns.push(turn);
-  }
-  // 排序（owner 2026-12-12「等你排序尽量靠前」）:有等你的组提到最前;
-  // 组内等你档在前,同档按时间新在前。
-  const tierOf = (turn: NoticeTurn) => (relayTierOf(turn.text).tier === 'waiting' ? 0 : 1);
-  for (const group of groups) group.turns.sort((a, b) => tierOf(a) - tierOf(b) || (a.at < b.at ? 1 : -1));
-  groups.sort((a, b) => {
-    const aw = a.turns.some((turn) => tierOf(turn) === 0) ? 0 : 1;
-    const bw = b.turns.some((turn) => tierOf(turn) === 0) ? 0 : 1;
-    return aw - bw;
-  });
-  const toggle = (id: string) => {
-    setOpenId((cur) => (cur === id ? null : id));
-    if (!readIds.includes(id)) onMarkRead(id);
-  };
-  return (
-    <div className="fct-mail">
-      <header className="fct-mail-head">
-        <span className="mail-icon" aria-hidden="true">📮</span>
-        <div className="mail-tallies">
-          <span className="tally waiting"><b>{tally.waiting}</b><i>等你</i></span>
-          <span className="tally info"><b>{tally.info}</b><i>知会</i></span>
-        </div>
-        <button
-          type="button"
-          className={`mail-filter${waitingOnly ? ' on' : ''}`}
-          aria-pressed={waitingOnly}
-          onClick={() => setWaitingOnly((on) => !on)}
-        >
-          只看等你
-        </button>
-        {clearable.length > 0 && (
-          <button type="button" className="mail-clear" onClick={() => onDismissRead()}>清已读</button>
-        )}
-      </header>
-      {events.length === 0 && <p className="mail-empty">{waitingOnly ? '没有等你的事，板上都是知会。' : '板上空着——有事工头会钉上来。'}</p>}
-      {groups.map((group) => (
-        <section key={group.key} className="mail-grp">
-          <header className="mail-grp-h"><b>{group.name}</b></header>
-          {group.turns.map((turn) => {
-            const id = cardIdOf(turn);
-            const open = openId === id;
-            const unread = !readIds.includes(id);
-            const { tier, body } = relayTierOf(turn.text);
-            return (
-              <article
-                key={id}
-                className={`mail-card ${tier}${open ? ' open' : ''}${unread ? ' unread' : ''}`}
-                role="button"
-                tabIndex={0}
-                onClick={() => toggle(id)}
-                onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); toggle(id); } }}
-              >
-                <span className="seal" aria-hidden="true">{tier === 'waiting' ? '!' : '·'}</span>
-                <div className="mail-main">
-                  <div className="mail-meta">
-                    {tier === 'waiting' && <span className="mail-tag">等你拍板</span>}
-                    <time>{timeWord(turn.at)}</time>
-                    {unread && <i className="spark" aria-label="新" />}
-                  </div>
-                  <div className="mail-body" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(body) }} />
-                  {open && (
-                    <div className="mail-reply" onClick={(event) => event.stopPropagation()}>
-                      <input
-                        value={draft}
-                        placeholder="回工头一句…"
-                        onChange={(event) => setDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' && draft.trim()) { onQuickSend(turn.text, draft.trim()); setDraft(''); }
-                        }}
-                      />
-                      <button type="button" disabled={!draft.trim()} onClick={() => { if (draft.trim()) { onQuickSend(turn.text, draft.trim()); setDraft(''); } }}>发送</button>
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      ))}
-    </div>
-  );
-}
-
 /* ═══ 工单投放口（立卡 + 最近动静）═══ */
 
 export function IntakePanel({ onSend, recent }: { onSend: (text: string) => void; recent: InboxButlerTraceEntry[] }) {
@@ -485,6 +350,9 @@ function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval
   const [note, setNote] = useState('');
   const [bench, setBench] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  // 需求卡展开态（owner 2026-12-15:审阅区自适应高度,操作列压底——用受控 div 替代
+  // <details>,flex 布局才能在 Chrome/Safari 都稳定生效）。
+  const [cardOpen, setCardOpen] = useState(true);
   // 审阅工作台 portal 直挂 body（不在 .fct-pop 里,作用域选择器够不到）:
   // 开台时给 body 挂标志类,贴纸化样式按 body.fct-bench-open 作用域,管家页不受影响。
   useEffect(() => {
@@ -544,10 +412,17 @@ function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval
         </div>
       )}
       {card && (
-        <details className="qc-doc" open>
-          <summary>查看完整需求卡 <span className="caret">›</span></summary>
-          <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(card) }} />
-        </details>
+        <div className={`qc-doc${cardOpen ? ' open' : ''}`}>
+          <button
+            type="button"
+            className="qc-doc-tog"
+            aria-expanded={cardOpen}
+            onClick={() => setCardOpen((open) => !open)}
+          >
+            查看完整需求卡 <span className="caret">›</span>
+          </button>
+          {cardOpen && <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(card) }} />}
+        </div>
       )}
       <div className="qc-decide">
         {reviewError && <p className="qc-warn" role="alert">{reviewError}</p>}
@@ -620,100 +495,130 @@ function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval
 }
 
 /**
- * 信箱（owner 2026-12-13「主人要主动介入的事收归信箱」）:上半待批示（ReviewPanel 原样）,
- * 下半【等你】未读留言卡——展开就地快捷回复（与留言签同一套 quick-send 管线）,
- * 已读账本共用 ib-butler-cards-*（信箱读了留言签就不闪,反过来也一样）。
- * 知会卡不进信箱:信箱是行动收件箱,知会留在留言签看一眼即可。
+ * 等你留言（owner 2026-12-15「等你留言应该放在需求上/需求园圃上」）:只列**这个需求**名下的
+ * 【等你】留言卡——展开就地快捷回复（与留言签同一套 quick-send 管线）,或点「不用回」移走。
+ * 已读账本共用 ib-butler-cards-*（和留言签/管家台同一本账）。
  */
-export function MailboxPanel({
-  review, turns, readIds, onMarkRead, onDismissCard, onQuickSend, dismissedIds,
+export function WaitingPanel({
+  req, title, turns, readIds, onMarkRead, onDismissCard, onQuickSend, dismissedIds,
 }: {
-  review: ReviewPanelProps;
+  req: string;
+  title: string;
   turns: NoticeTurn[];
   readIds: string[];
   onMarkRead: (id: string) => void;
-  /** 单卡移除:回复完/点了「不用回」才从信箱消失（已读只消红点,owner 2026-12-13）。 */
   onDismissCard: (id: string) => void;
   onQuickSend: (quote: string, words: string) => void;
   dismissedIds: string[];
 }) {
   // 已读不消失——要等主人回复（发送）或明确点「不用回」才移卡（owner 2026-12-13）。
+  // owner 2026-12-15「等你留言只展示未读的,已读的折叠起来」:主列表=未读（+ 正在展开
+  // 的那张,刚被标已读也不立刻跳走）;已读收进 <details> 折叠里。
   const waiting = turns
     .filter((turn) => turn.role === 'butler' && turn.origin === 'event')
+    .filter((turn) => turn.req === req)
     .filter((turn) => !dismissedIds.includes(cardIdOf(turn)))
     .filter((turn) => relayTierOf(turn.text).tier === 'waiting')
     .reverse();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  /** 点开时刚被标已读的卡:保持出现在主列表直到收起。 */
+  const [stickyId, setStickyId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string>('');
+  const isRead = (turn: NoticeTurn): boolean => readIds.includes(cardIdOf(turn));
+  const unreadCount = waiting.filter((turn) => !isRead(turn)).length;
+  const readList = waiting.filter((turn) => isRead(turn) && cardIdOf(turn) !== stickyId);
+  const mainList = waiting.filter((turn) => !isRead(turn) || cardIdOf(turn) === stickyId);
+  const clearOpen = () => {
+    setOpenId(null);
+    setStickyId(null);
+  };
   const replyAndClear = (turn: NoticeTurn) => {
     const id = cardIdOf(turn);
     onMarkRead(id);
     onDismissCard(id);
     onQuickSend(turn.text, draft.trim());
     setDraft('');
-    setOpenId(null);
+    clearOpen();
+  };
+  const renderCard = (turn: NoticeTurn) => {
+    const id = cardIdOf(turn);
+    const open = openId === id;
+    const unread = !isRead(turn);
+    const { body } = relayTierOf(turn.text);
+    const time = Number.isNaN(Date.parse(turn.at)) ? '' : new Date(turn.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    const toggle = () => {
+      if (open) {
+        clearOpen();
+        return;
+      }
+      setOpenId(id);
+      if (unread) {
+        setStickyId(id);
+        onMarkRead(id);
+      } else {
+        setStickyId(null);
+      }
+    };
+    return (
+      <div
+        key={id}
+        className={`fct-mb-card${open ? ' open' : ''}${unread ? ' unread' : ''}`}
+        role="button"
+        tabIndex={0}
+        onClick={toggle}
+        onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); toggle(); } }}
+      >
+        <div className="fct-mb-top">
+          <span className="wait">等你</span>
+          {turn.reqTitle ? <span className="req">{turn.reqTitle}</span> : null}
+          <span className="t">{time}</span>
+          {unread && <span className="dot" />}
+        </div>
+        <div className="txt" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(body) }} />
+        {open && (
+          <div className="fct-mb-reply" onClick={(event) => event.stopPropagation()}>
+            <input
+              value={draft}
+              placeholder="就这条回复管家…（自动带上卡片引用）"
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && draft.trim()) replyAndClear(turn);
+              }}
+            />
+            <button
+              type="button"
+              disabled={!draft.trim()}
+              onClick={() => { if (draft.trim()) replyAndClear(turn); }}
+            >
+              发送
+            </button>
+            <button
+              type="button"
+              className="noreply"
+              title="看完不用回:把这条移走"
+              onClick={() => { onMarkRead(id); onDismissCard(id); clearOpen(); }}
+            >
+              不用回
+            </button>
+          </div>
+        )}
+      </div>
+    );
   };
   return (
     <div className="fct-mailbox">
       <div className="fct-mb-sec">
-        <div className="fct-mb-h">✍ 待批示 · 要厂长批准/裁决的</div>
-        <ReviewPanel {...review} />
-      </div>
-      <div className="fct-mb-sec">
-        <div className="fct-mb-h">📮 等你留言 · 要厂长答复/拍板的（{waiting.length}）</div>
-        {waiting.length === 0 && <div className="fct-mb-empty">没有等你的留言——球都不在你手里。</div>}
-        {waiting.map((turn) => {
-          const id = cardIdOf(turn);
-          const open = openId === id;
-          const unread = !readIds.includes(id);
-          const { body } = relayTierOf(turn.text);
-          const time = Number.isNaN(Date.parse(turn.at)) ? '' : new Date(turn.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-          return (
-            <div
-              key={id}
-              className={`fct-mb-card${open ? ' open' : ''}${unread ? ' unread' : ''}`}
-              role="button"
-              tabIndex={0}
-              onClick={() => { setOpenId(open ? null : id); if (unread) onMarkRead(id); }}
-              onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); setOpenId(open ? null : id); if (unread) onMarkRead(id); } }}
-            >
-              <div className="fct-mb-top">
-                <span className="wait">等你</span>
-                {turn.reqTitle ? <span className="req">{turn.reqTitle}</span> : null}
-                <span className="t">{time}</span>
-                {unread && <span className="dot" />}
-              </div>
-              <div className="txt" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(body) }} />
-              {open && (
-                <div className="fct-mb-reply" onClick={(event) => event.stopPropagation()}>
-                  <input
-                    value={draft}
-                    placeholder="就这条回复管家…（自动带上卡片引用）"
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && draft.trim()) replyAndClear(turn);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={!draft.trim()}
-                    onClick={() => { if (draft.trim()) replyAndClear(turn); }}
-                  >
-                    发送
-                  </button>
-                  <button
-                    type="button"
-                    className="noreply"
-                    title="看完不用回:把这条从信箱移走"
-                    onClick={() => { onMarkRead(id); onDismissCard(id); setOpenId(null); }}
-                  >
-                    不用回
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
+        <div className="fct-mb-h">📮 等你留言 · 《{title}》· 未读 {unreadCount}{readList.length > 0 ? ` · 已读 ${readList.length}` : ''}</div>
+        {mainList.length === 0 && (
+          <div className="fct-mb-empty">{readList.length > 0 ? '没有未读的等你留言了（已读在下面折叠里）。' : '这个需求没有等你的留言了。'}</div>
+        )}
+        {mainList.map(renderCard)}
+        {readList.length > 0 && (
+          <details className="fct-mb-read">
+            <summary>已读 · {readList.length} 条（点开查看）</summary>
+            <div className="fct-mb-readlist">{readList.map(renderCard)}</div>
+          </details>
+        )}
       </div>
     </div>
   );
@@ -745,6 +650,19 @@ export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewP
         ))}
         {pending.length === 0 && <p className="fct-fnnote">队列空了 🎉</p>}
         <button type="button" className="fct-qcrefresh" onClick={onRefresh}><Icon name="replay" size={12} /> 刷新</button>
+        {/* 最近裁决：收成小按钮（<details>），点开才看列表（owner 2026-12-15「太占位置」）。 */}
+        {decided.length > 0 && (
+          <details className="fct-qcdecided">
+            <summary>最近裁决 · {decided.length}</summary>
+            <div className="fct-qcdecided-list">
+              {decided.slice(0, 8).map((entry) => (
+                <span key={entry.id} className={`fct-qcdec ${entry.status}`}>
+                  {entry.status !== 'failed' && <ButlerVerdictIcon status={entry.status === 'approved' ? 'approved' : 'denied'} size={11} />} {entry.title}
+                </span>
+              ))}
+            </div>
+          </details>
+        )}
       </div>
       <div className="fct-qcmain">
         {error && <p className="qc-warn" role="alert">{error}</p>}
@@ -759,24 +677,16 @@ export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewP
             </div>
           </div>
         )}
-        {decided.length > 0 && (
-          <>
-            <div className="fct-msec">最近裁决</div>
-            <div className="fct-qcdecided">
-              {decided.slice(0, 5).map((entry) => (
-                <span key={entry.id} className={`fct-qcdec ${entry.status}`}>
-                  {entry.status !== 'failed' && <ButlerVerdictIcon status={entry.status === 'approved' ? 'approved' : 'denied'} size={11} />} {entry.title}
-                </span>
-              ))}
-            </div>
-          </>
-        )}
       </div>
     </div>
   );
 }
 
 /* ═══ 工单档案（纯台账,owner 2026-12-11「交付物/代码评审/归档都撤出档案」）═══ */
+
+/** 台账 markdown 里和上方「需求上下文 · 待处理」重复的小节（owner 2026-12-15「下方这些展示没必要」）：
+ *  等你 / 等会话 / 等管家（待办）与 下一步（管家下一步指令）都不再在工单档案里重复展示。 */
+const DOSSIER_HIDDEN_LEDGER_SECTIONS = new Set(['等你', '等会话', '等管家', '下一步']);
 
 export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; entries?: InboxButlerTraceEntry[]; onOpenTrace?: (req: string) => void }) {
   const [detail, setDetail] = useState<{ markdown: string } | null>(null);
@@ -795,57 +705,66 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
       alive = false;
     };
   }, [req]);
-  const sections = useMemo(() => (detail ? splitSections(detail.markdown) : []), [detail]);
-  // 本需求的最近行为（电报同源）：在档案里就能看到管家对这张单做过什么。
-  const recentBehavior = useMemo(() => entries.filter((entry) => entry.refs?.requirement === req).slice(-8).reverse(), [entries, req]);
+  const sections = useMemo(
+    () => (detail ? splitSections(detail.markdown).filter((section) => !DOSSIER_HIDDEN_LEDGER_SECTIONS.has(section.title)) : []),
+    [detail],
+  );
+  // 本需求的最近行为（电报同源）：在档案里就能看到管家对这张单做过什么、当时看到了什么。
+  const recentBehavior = useMemo(() => entries.filter((entry) => entry.refs?.requirement === req).slice(-10).reverse(), [entries, req]);
+  const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
   return (
-    <>
-      <span className="fct-fntag">承载：需求上下文（与管家同源现算）+ 台账（ButlerLedger 分节/进展倒序）+ 本需求行为</span>
-      <p className="fct-fnnote">先看<b>上下文</b>（这张单绑定了什么：交付物、审批、会话、待办），再看<b>履历</b>与<b>行为</b>，对照判断管家做得合不合理。</p>
+    <div className="fct-dossier">
+      <div className="fct-fresh-hero">
+        <span className="fct-fresh-hero-ico" aria-hidden="true">🌱</span>
+        <div className="fct-fresh-hero-txt">
+          <b>这张需求的全部线索</b>
+          <p>先看<b>需求上下文</b>（它绑定了什么）；再看<b>最近行为</b>里管家当时看到的动态上下文、做了什么；最后对照<b>生产履历</b>。</p>
+        </div>
+      </div>
+
       <RequirementContextCard req={req} />
-      <div className="fct-fnblock">
-        <div className="fct-msec">最近行为（这张单的电报）</div>
+
+      <section className="fct-fresh-sec">
+        <div className="fct-fresh-sech">
+          <span className="fct-fresh-secico" aria-hidden="true">🕘</span>
+          <b>最近行为</b>
+          <em>{recentBehavior.length > 0 ? `${recentBehavior.length} 条` : '暂无'}</em>
+          <span className="fct-fresh-sechint">点开一条，看管家处理时的动态上下文</span>
+        </div>
         {recentBehavior.length === 0 ? (
-          <p className="fct-fnnote">这张单还没有行为记录。</p>
+          <p className="fct-fresh-empty">这张单还没有行为记录。</p>
         ) : (
-          <div className="fct-tg mini">
-            {recentBehavior.map((entry) => {
-              const sub = traceSubtypeWord(entry);
-              const out = traceOutcomeOf(entry);
-              return (
-                <div key={entry.id} className="fct-tg-row">
-                  <div className="fct-tg-line static">
-                    <span className="tm">{timeWord(entry.at)}</span>
-                    <span className={`fct-tg-type t-${entry.type}`}>{TRACE_TYPE_WORDS[entry.type] ?? entry.type}</span>
-                    {sub && <span className="fct-tg-sub">{sub}</span>}
-                    <span className="fct-tg-sum">{entry.summary}</span>
-                    {out && <span className={`fct-tg-out ${out.mood}`}>{out.word}</span>}
-                  </div>
-                </div>
-              );
-            })}
+          <div className="fct-tr-list">
+            {recentBehavior.map((entry) => (
+              <TraceEntryCard key={entry.id} entry={entry} byId={byId} compact />
+            ))}
           </div>
         )}
         {onOpenTrace && (
-          <div className="fct-mrow" style={{ marginTop: 8 }}>
-            <span className="grow"><small>完整因果链（事件 → 管家处理 → 动作）在事件电报里看。</small></span>
-            <button type="button" className="fct-mbtn" onClick={() => onOpenTrace(req)}>看全部电报</button>
+          <div className="fct-fresh-more">
+            <span>完整因果链（事件 → 管家处理 → 动作）在事件电报里看。</span>
+            <button type="button" className="fct-fresh-link" onClick={() => onOpenTrace(req)}>看全部电报 →</button>
           </div>
         )}
-      </div>
-      <div className="fct-fnblock">
-        <div className="fct-msec">生产履历（台账）</div>
+      </section>
+
+      <section className="fct-fresh-sec">
+        <div className="fct-fresh-sech">
+          <span className="fct-fresh-secico" aria-hidden="true">📒</span>
+          <b>生产履历</b>
+          <em>台账</em>
+        </div>
         <div className="fct-tabs">
           <span className={`fct-mtab${tab === '__all' ? ' on' : ''}`} onClick={() => setTab('__all')}>全部</span>
           {sections.map((section) => (
             <span key={section.title} className={`fct-mtab${tab === section.title ? ' on' : ''}`} onClick={() => setTab(section.title)}>{section.title}</span>
           ))}
         </div>
-        {!detail && <p className="fct-fnnote">正在读档案…</p>}
-        {detail && sections.length === 0 && <p className="fct-fnnote">这份档案还没有内容。</p>}
+        {!detail && <p className="fct-fresh-empty">正在读档案…</p>}
+        {detail && sections.length === 0 && <p className="fct-fresh-empty">这份档案还没有内容。</p>}
         {detail && sections.filter((section) => tab === '__all' || tab === section.title).map((section) => (
-          <div key={section.title} className="fct-fnblock" style={{ marginTop: 6 }}>
-            <div className="fct-msec" style={{ marginTop: 0 }}>{section.title}</div>
+          <div key={section.title} className="fct-fresh-subsec">
+            <div className="fct-fresh-subh">{section.title}</div>
             {section.title === '进展' ? (
               <div className="fct-tl">
                 {sectionLines(section.body).map((line, index) => {
@@ -865,8 +784,8 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
             )}
           </div>
         ))}
-      </div>
-    </>
+      </section>
+    </div>
   );
 }
 
@@ -1048,6 +967,18 @@ export function WatchdogPanel({ entries }: { entries: InboxButlerTraceEntry[] })
 
 /* ═══ 事件电报（全量轨迹，看门狗超时的条目标红）═══ */
 
+function traceDayLabel(at: string): string {
+  const day = new Date(at);
+  if (Number.isNaN(day.getTime())) return '未知时间';
+  const now = new Date();
+  const startOf = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const diff = Math.round((startOf(now) - startOf(day)) / 86_400_000);
+  if (diff === 0) return '今天';
+  if (diff === 1) return '昨天';
+  const md = `${day.getMonth() + 1}月${day.getDate()}日`;
+  return day.getFullYear() === now.getFullYear() ? md : `${day.getFullYear()}年${md}`;
+}
+
 export function TracePanel({
   entries,
   rows = [],
@@ -1062,10 +993,7 @@ export function TracePanel({
   onOpenDossier?: (req: string) => void;
 }) {
   const hits = entries.filter((entry) => entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted');
-  const hot = new Set(hits.map((entry) => entry.id));
-  // 条目可展开（owner 2026-12-13「批处理/消费看不到是哪 3 件事件」）:有 detail 的电报
-  // 点击展开全文——组处理的 detail 里就是那几行事件原文。
-  const [openId, setOpenId] = useState<string | null>(null);
+  const hot = useMemo(() => new Set(hits.map((entry) => entry.id)), [entries]);
   // 需求筛选（dev 2026-12-15）：按需求签只看一张单的电报 + 它的上下文，
   // 一眼对上「这张单绑定了什么 → 管家收到了什么 → 做了什么 → 结果如何」。
   const ALL = '__all';
@@ -1099,14 +1027,37 @@ export function TracePanel({
   }, [entries, filterReq]);
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
   const labelOfReq = (req: string) => titleOf.get(req) ?? req;
+  // 最新的在最前，按天分堆（今天 / 昨天 / 月日），更好扫读。
+  const dayGroups = useMemo(() => {
+    const groups: { key: string; label: string; items: InboxButlerTraceEntry[] }[] = [];
+    for (const entry of visible.slice().reverse().slice(0, 120)) {
+      const day = new Date(entry.at);
+      const key = Number.isNaN(day.getTime()) ? 'unknown' : `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`;
+      const last = groups[groups.length - 1];
+      if (last && last.key === key) {
+        last.items.push(entry);
+      } else {
+        groups.push({ key, label: traceDayLabel(entry.at), items: [entry] });
+      }
+    }
+    return groups;
+  }, [visible]);
 
   return (
-    <>
-      <span className="fct-fntag">承载：行为轨迹（butlerTrace）+ 需求上下文（与管家同源现算）——事件入账 / 组处理 / 唤醒 / 动作 / 回顾，最新在最前</span>
-      <p className="fct-fnnote">
-        一封电报 = 工头（管家）在厂里做的一件事。<b>组处理</b>展开能看到喂给他的事件与<b>需求上下文原文</b>；
-        橙色 = 看门狗超时；带 ▸ 的点击展开详情；点需求签只看这张单，下面同时给出这张单的上下文。
-      </p>
+    <div className="fct-trace">
+      <div className="fct-fresh-hero">
+        <span className="fct-fresh-hero-ico" aria-hidden="true">📡</span>
+        <div className="fct-fresh-hero-txt">
+          <b>工头（管家）的电报流水</b>
+          <p>一封电报 = 他做的一件事。<b>组处理</b>点开能回看喂给他的这一组事件，以及他<b>当时看到的动态上下文</b>；点需求签只看这张单，下面同时给出它此刻的上下文。</p>
+          <div className="fct-trace-legend">
+            <span className="fct-trace-lg ctx">动态上下文</span>
+            <span>→ 可回看当时喂给他的内容</span>
+            <span className="fct-trace-lg hot">橙色条目</span>
+            <span>→ 看门狗超时</span>
+          </div>
+        </div>
+      </div>
 
       <div className="fct-tg-chips" role="tablist" aria-label="按需求筛选电报">
         <button type="button" role="tab" aria-selected={filterReq === ALL} className={`fct-tg-chip${filterReq === ALL ? ' on' : ''}`} onClick={() => setFilterReq(ALL)}>
@@ -1133,71 +1084,40 @@ export function TracePanel({
       </div>
 
       {filterReq !== ALL && filterReq !== NONE && (
-        <>
-          {onOpenDossier && (
-            <div className="fct-mrow">
-              <span className="grow">只看《<b>{labelOfReq(filterReq)}</b>》的电报 · 需求 <code>{filterReq}</code></span>
-              <button type="button" className="fct-mbtn" onClick={() => onOpenDossier(filterReq)}>看工单档案</button>
-            </div>
-          )}
+        <section className="fct-fresh-sec filtered">
+          <div className="fct-fresh-filterhead">
+            <span>只看《<b>{labelOfReq(filterReq)}</b>》的电报 · 需求 <code>{filterReq}</code></span>
+            {onOpenDossier && (
+              <button type="button" className="fct-fresh-link" onClick={() => onOpenDossier(filterReq)}>看工单档案 →</button>
+            )}
+          </div>
           <RequirementContextCard req={filterReq} collapsible />
-        </>
+        </section>
       )}
 
-      <div className="fct-tg">
-        {visible.slice().reverse().slice(0, 120).map((entry) => {
-          const open = openId === entry.id;
-          const hasDetail = Boolean(entry.detail && entry.detail.trim());
-          const causeEntry = entry.cause ? byId.get(entry.cause) : undefined;
-          const expandable = hasDetail || Boolean(entry.cause);
-          const sub = traceSubtypeWord(entry);
-          const outcome = traceOutcomeOf(entry);
-          const req = entry.refs?.requirement;
-          return (
-            <div key={entry.id} className={`fct-tg-row${hot.has(entry.id) ? ' hot' : ''}${open ? ' open' : ''}`}>
-              <div
-                className={`fct-tg-line${expandable ? ' clickable' : ''}`}
-                role={expandable ? 'button' : undefined}
-                tabIndex={expandable ? 0 : undefined}
-                onClick={expandable ? () => setOpenId(open ? null : entry.id) : undefined}
-                onKeyDown={expandable ? (event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); setOpenId(open ? null : entry.id); } } : undefined}
-              >
-                <span className="tm">{timeWord(entry.at)}</span>
-                <span className={`fct-tg-type t-${entry.type}`}>{TRACE_TYPE_WORDS[entry.type] ?? entry.type}</span>
-                {sub && <span className="fct-tg-sub">{sub}</span>}
-                <span className="fct-tg-sum">{entry.summary}</span>
-                {outcome && <span className={`fct-tg-out ${outcome.mood}`}>{outcome.word}</span>}
-                {req && filterReq === ALL && (
-                  <button
-                    type="button"
-                    className="fct-tg-req"
-                    title={`只看《${labelOfReq(req)}》`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setFilterReq(req);
-                    }}
-                  >
-                    {labelOfReq(req)}
-                  </button>
-                )}
-                {expandable && <span className="fct-tg-caret">{open ? '▾' : '▸'}</span>}
-              </div>
-              {open && (
-                <div className="fct-tg-detail">
-                  {hasDetail && <pre>{entry.detail}</pre>}
-                  {entry.cause && (
-                    <p className="fct-tg-cause">
-                      起因：{causeEntry ? `「${TRACE_TYPE_WORDS[causeEntry.type] ?? causeEntry.type} · ${causeEntry.summary}」` : `事件 ${entry.cause}`}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {visible.length === 0 && <p className="fct-fnnote">筛选下还没有电报。</p>}
-      </div>
-    </>
+      {dayGroups.map((group) => (
+        <section key={group.key} className="fct-tr-day">
+          <div className="fct-tr-daylabel">
+            <span>{group.label}</span>
+            <em>{group.items.length} 封</em>
+          </div>
+          <div className="fct-tr-list">
+            {group.items.map((entry) => (
+              <TraceEntryCard
+                key={entry.id}
+                entry={entry}
+                byId={byId}
+                hot={hot.has(entry.id)}
+                showReqChip={filterReq === ALL}
+                labelOfReq={labelOfReq}
+                onPickReq={setFilterReq}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+      {visible.length === 0 && <p className="fct-fresh-empty">筛选下还没有电报。</p>}
+    </div>
   );
 }
 

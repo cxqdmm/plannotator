@@ -4,10 +4,9 @@
  */
 export type PanelKey =
   | 'foreman'
-  | 'notices'
   | 'intake'
   | 'review'
-  | 'mailbox'
+  | 'waiting'
   | 'dossier'
   | 'dlv'
   | 'ship'
@@ -20,10 +19,9 @@ export type PanelKey =
 
 export const PANEL_META: Record<PanelKey, { t: string; s: string }> = {
   foreman: { t: '厂长热线', s: '和工头猫头鹰对话' },
-  notices: { t: '工头留言签', s: '管家消息卡片' },
   intake: { t: '工单投放口', s: '立一张新工单' },
   review: { t: '签字台 · 质检站', s: '待厂长批示' },
-  mailbox: { t: '信箱', s: '要主人动手的事都在这：待批示 + 等你留言' },
+  waiting: { t: '等你留言', s: '这个需求在等主人答复/拍板' },
   dossier: { t: '工单档案', s: '台账 + 会话 + 交付物' },
   dlv: { t: '交付物', s: '全厂最新交付 · 点桌角小箱子看一张单的' },
   ship: { t: '仓库', s: '已完成 / 已归档' },

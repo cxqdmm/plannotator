@@ -17,7 +17,7 @@ import { putThread } from '../data/queries/thread';
 import { useRequirements } from '../requirements/useRequirements';
 import { subscribeRequirementFrames } from '../requirements/frames';
 import { EmbeddedThread } from '../requirements/EmbeddedThread';
-import { relayCount, type NoticeTurn } from '../components/ButlerNoticeRail';
+import { cardIdOf, relayCount, relayTierOf, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { archiveRequirement, startCodeReview } from '../requirements/api';
 import { FactoryScene } from './FactoryScene';
 import { ActionModal, FactoryHud, OrdersPanel, ProgressPanel, type ActionBucket, type Banner } from './FactoryHud';
@@ -25,14 +25,26 @@ import { buildView, diffViews, type FactoryView, type FxEvent } from './model';
 import { PANEL_META, type PanelKey } from './panels';
 import { computeProgress, type Progress } from './progress';
 import { useFactoryData } from './useFactoryData';
-import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, MailboxPanel, NoticesPanel, PowerPanel, ReviewPanel, ShipPanel, TracePanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
+import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, PowerPanel, ReviewPanel, ShipPanel, TracePanel, WaitingPanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
 import type { FactoryWorld } from './scene/world';
 import './factory.css';
 
 const POP_ICON: Partial<Record<PanelKey, string>> = {
-  foreman: '🦉', notices: '📮', intake: '🏷', review: '✅', dossier: '📄', dlv: '📦',
+  foreman: '🦉', intake: '🏷', review: '✅', dossier: '📄', dlv: '📦',
   ship: '🏬', watchdog: '🐕', trace: '📜', board: '📊', config: '⚙', orders: '📋', progress: '🏆',
+  waiting: '📮',
 };
+
+/** 留言摘要：剥掉 markdown 记号 + 压成一行，截到 max 字（木牌上显示）。 */
+function plainExcerpt(text: string, max: number): string {
+  const plain = text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`>#]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > max ? `${plain.slice(0, max)}…` : plain;
+}
 
 const SEEN_KEY = 'plannotator-factory-seen-achievements';
 const MUTE_KEY = 'plannotator-factory-muted';
@@ -93,6 +105,8 @@ function FactoryPage() {
   const { requirements, archived } = useRequirements(true, subscribeRequirementFrames);
   const { data, reloadCore } = useFactoryData();
   const worldRef = useRef<FactoryWorld | null>(null);
+  /** 功能面板弹层的滚动容器：换面板/换需求时滚回顶部（从档案底部跳电报时不至于落到半截）。 */
+  const popcardRef = useRef<HTMLDivElement | null>(null);
 
   /* ── 厂长热线：对话引擎（owner 2026-12-11「要有流式对话效果,思考/工具调用都要展示」——
       与管家工作台同款:live 累积思考与工具帧,回答落地后过程收起挂到轮次上）── */
@@ -204,22 +218,37 @@ function FactoryPage() {
       writeJson('ib-butler-cards-read', next);
       return next;
     });
-  // 单卡移除（信箱用,owner 2026-12-13「等你留言要等主人回复才能消失」）:已读只消红点,
-  // 回复完/点了不用回才把这张卡从信箱移走。
+  // 单卡移除（等你留言用）:已读只消红点,回复完/点了不用回才把这张卡移走。
   const dismissNoticeCard = (id: string) =>
     setNoticeDismissed((cur) => {
       const next = [...cur, id].slice(-400);
       writeJson('ib-butler-cards-dismissed', next);
       return next;
     });
-  const dismissNoticeRead = () => {
-    const dismissedNext = [...noticeDismissed, ...noticeRead].slice(-400);
-    setNoticeDismissed(dismissedNext);
-    writeJson('ib-butler-cards-dismissed', dismissedNext);
-    setNoticeRead([]);
-    writeJson('ib-butler-cards-read', []);
-  };
   const tiers = relayCount(noticeTurns, noticeRead, noticeDismissed);
+  // 等你留言按需求分组（owner 2026-12-15「等你留言应该放在需求上/需求园圃上」）:
+  // 最新在前;每个需求算条数 + 最新一条摘要,挂在各自需求木牌上（点开 WaitingPanel 看全文/回复）。
+  const waitingByReq = useMemo(() => {
+    const map = new Map<string, { count: number; read: number; excerpt: string }>();
+    for (const turn of noticeTurns) {
+      if (turn.role !== 'butler' || turn.origin !== 'event') continue;
+      if (noticeDismissed.includes(cardIdOf(turn))) continue;
+      const { tier, body } = relayTierOf(turn.text);
+      if (tier !== 'waiting' || !turn.req) continue;
+      const excerpt = plainExcerpt(body, 22);
+      const unread = !noticeRead.includes(cardIdOf(turn));
+      const entry = map.get(turn.req) ?? { count: 0, read: 0, excerpt: '' };
+      if (unread) {
+        entry.count += 1;
+        entry.excerpt = excerpt; // 最新未读的摘要（历史按时间升序:后出现的覆盖前条）
+      } else {
+        entry.read += 1;
+        if (entry.count === 0) entry.excerpt = excerpt; // 没有未读时用已读摘要
+      }
+      map.set(turn.req, entry);
+    }
+    return map;
+  }, [noticeTurns, noticeRead, noticeDismissed]);
 
   /* ── 视图：原始数据 → 场景画什么；两次视图的差 → 演出 ── */
   const foremanText = useMemo(() => chatTurns.filter((turn) => turn.role === 'butler').at(-1)?.text.trim() ?? '', [chatTurns]);
@@ -246,8 +275,9 @@ function FactoryPage() {
         foremanInfo: tiers.info,
         foremanBusy: foremanBusyLive,
         foremanSleeping,
+        waitingByReq,
       }),
-    [data, requirements, rowsByThread, foremanText, noticeTurns, noticeRead, noticeDismissed, foremanBusyLive, foremanSleeping, presenceTick],
+    [data, requirements, rowsByThread, foremanText, noticeTurns, noticeRead, noticeDismissed, foremanBusyLive, foremanSleeping, presenceTick, waitingByReq],
   );
   const prevView = useRef<FactoryView | null>(null);
   useEffect(() => {
@@ -330,6 +360,9 @@ function FactoryPage() {
 
   const [panel, setPanel] = useState<PanelKey | null>(null);
   const [panelReq, setPanelReq] = useState<string | null>(null);
+  useEffect(() => {
+    if (panel && popcardRef.current) popcardRef.current.scrollTop = 0;
+  }, [panel, panelReq]);
   const [sessionThread, setSessionThread] = useState<string | null>(null);
   const [engine, setEngine] = useState<'claude-code' | 'opencode' | null>(null);
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
@@ -514,30 +547,16 @@ function FactoryPage() {
       {/* 功能面板弹层 */}
       {panel && createPortal(
         <div className="fct-pop" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
-          <div className={`fct-popcard pn-inbox${panel === 'review' || panel === 'mailbox' ? ' wide' : ''}${panel === 'notices' ? ' mailwide' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
+          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dossier' || panel === 'trace' ? ' fresh' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
             <div className="fct-pophead">
               <span className="pop-plaque">
                 <i className="pop-ico" aria-hidden="true">{POP_ICON[panel] ?? '📋'}</i>
                 <h2>{PANEL_META[panel].t}</h2>
               </span>
-              {panel === 'notices' && <button type="button" className="fct-popclose alt" onClick={() => setPanel('foreman')} title="回热线">←</button>}
               <button type="button" className="fct-popclose" onClick={() => setPanel(null)} title="关闭（Esc）" aria-label="关闭">✕</button>
             </div>
             <div className="fct-popbody">
               {panel === 'foreman' && <ChatPanel turns={chatTurns} live={chatLive} busy={chatBusy} onSend={chatSend} onStop={chatStop} mentions={(view?.crates ?? []).filter((crate) => crate.station !== 'store').map((crate) => ({ id: crate.req, title: crate.title }))} />}
-              {panel === 'notices' && (
-                <NoticesPanel
-                  turns={noticeTurns}
-                  readIds={noticeRead}
-                  onMarkRead={markNoticeRead}
-                  onQuickSend={(quote, words) => {
-                    chatSend(words, [], quote);
-                    setPanel('foreman');
-                  }}
-                  dismissedIds={noticeDismissed}
-                  onDismissRead={dismissNoticeRead}
-                />
-              )}
               {panel === 'intake' && (
                 <IntakePanel
                   recent={[...data.trace].reverse()}
@@ -556,22 +575,17 @@ function FactoryPage() {
                   onRefresh={reloadCore}
                 />
               )}
-              {panel === 'mailbox' && (
-                <MailboxPanel
-                  review={{
-                    model: data.approvals,
-                    error: data.approvalsError,
-                    busy: approvalBusy,
-                    onDecide: (id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note),
-                    onRefresh: reloadCore,
-                  }}
+              {panel === 'waiting' && panelReq && (
+                <WaitingPanel
+                  req={panelReq}
+                  title={view?.crates.find((crate) => crate.req === panelReq)?.title ?? panelReq}
                   turns={noticeTurns}
                   readIds={noticeRead}
                   onMarkRead={markNoticeRead}
                   onDismissCard={dismissNoticeCard}
                   onQuickSend={(quote, words) => {
                     chatSend(words, [], quote);
-                    setPanel('foreman');
+                    toast('已回复管家');
                   }}
                   dismissedIds={noticeDismissed}
                 />

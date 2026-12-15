@@ -398,10 +398,13 @@ export class Butler {
   }
 
   /** 对话回复 → 留言卡（owner 2026-12-13「主人不盯对话框,等主人的事收归信箱」）:
-   *  判档是 butler-relay 技能的活（回复第一行【等你】= 球在主人手里）;服务端只机械转发——
-   *  同文补一张 origin=event 的卡进留言签/信箱,对话原文保持 origin=asked 不动。 */
+   *  判档是 butler-relay 技能的活（回复带【等你】= 球在主人手里）;服务端只机械转发——
+   *  同一处标记后正文补一张 origin=event 的卡进需求木牌,对话原文保持 origin=asked 不动。
+   *  认全文第一处标记（管家偶尔先写过程叙述再补标记,owner 2026-12-15）。 */
   private relayCardIfWaiting(reply: string): void {
-    if (!/^(?:【对主人说】\s*)?【等你】/.test(reply.trim())) return;
+    const head = reply.trim().replace(/^【对主人说】\s*/, "");
+    const m = /【(等你|知会)】/.exec(head);
+    if (!m || m[1] !== "等你") return;
     this.appendHistory({
       at: new Date().toISOString(),
       role: "butler",
@@ -562,9 +565,9 @@ export class Butler {
     const pendingText = this.deferred.splice(0).join('\n');
     const full = [pendingText, text].filter(Boolean).join('\n');
     this.running += 1;
+    const reqEvent = events.find((event) => event.req);
     try {
-      const reply = await this.askButlerStream(full, () => {}, [], false, cause, undefined, "wake");
-      const reqEvent = events.find((event) => event.req);
+      const reply = await this.askButlerStream(full, () => {}, [], false, cause, undefined, "wake", reqEvent?.req);
       this.appendHistory({
         at: new Date().toISOString(),
         role: "butler",
@@ -576,7 +579,8 @@ export class Butler {
         ...(reqEvent?.req ? { req: reqEvent.req, ...(reqEvent.reqTitle ? { reqTitle: reqEvent.reqTitle } : {}) } : {}),
       });
       // detail 带全量注入文本（动态注入 spec）：现场「管家没做」可回查当时给了什么指令。
-      trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "spoken", detail: full.slice(0, 400), ...(pendingText ? { note: "随本次唤醒补上了此前延迟的动态" } : {}) });
+      // （owner 2026-12-15「不知道管家的动态上下文是什么」：不再只留 400 字,整段落 trace。）
+      trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "spoken", detail: full, ...(pendingText ? { note: "随本次唤醒补上了此前延迟的动态" } : {}) });
     } catch (error) {
       // Could not speak now (the session went away, the model refused): say it with the next chat.
       this.deferred.push(text);
@@ -621,9 +625,11 @@ export class Butler {
       const ref = event.ref?.kind === "deliverable" && event.ref.id && !event.summary.includes(event.ref.id) ? `（deliverable: ${event.ref.id}）` : "";
       return `- [${hhmmLocal(event.at)}] ${event.summary}${ref}`;
     });
-    const contextBlock = input.contextText
-      ? input.contextText
+    const contextSnapshot = input.contextText?.trim() ? input.contextText : null;
+    const contextBlock = contextSnapshot
+      ? contextSnapshot
       : `台账（存量——还站着的球与待办）：${join(this.dir, "ledger", `${input.req}.md`)}——先读它再动手。`;
+    const eventLines = lines.map((line) => line.replace(/^- /, ""));
     const text = [
       `【需求组批处理】《${input.title}》（${input.req}）`,
       `未处理事件 ${input.events.length} 条（时间序，旧的在前）：`,
@@ -631,11 +637,11 @@ export class Butler {
       "",
       contextBlock,
       "请处理这一组事件：该答的答（tell-session）、该转达的转达、该送审的送审（request-review，deliverable 用上下文里的 id）；交付物已存在就不要再 annotate-deliverable 登记；做完即可，这组事件随即视为已消费。",
-      "对主人开口的第一行按 butler-relay 技能判档开场：【等你】（球在主人手里）或【知会】（看一眼即可）；审批走签字台不要在留言里重复报。",
+      "对主人开口：回复的**第一个字**先写 butler-relay 判档标记——【等你】（球在主人手里：等主人答复/拍板/给路径或名字/看/验）或【知会】（看一眼即可），再写正文。不要先写过程叙述或「## 结论」再补标记（标记不在开头会被判成知会而丢掉）；只要结尾在向主人要东西（路径/名字/选择/确认/答复），整段就是【等你】。审批走签字台不要在留言里重复报。",
     ].join("\n");
     this.running += 1;
     try {
-      const reply = await this.askButlerStream(text, () => {}, [], false, input.events[0]?.id);
+      const reply = await this.askButlerStream(text, () => {}, [], false, input.events[0]?.id, undefined, "chat", input.req);
       this.appendHistory({
         at: new Date().toISOString(),
         role: "butler",
@@ -646,12 +652,31 @@ export class Butler {
         req: input.req,
         reqTitle: input.title,
       });
-      // detail 带全量注入文本（含那几行事件原文,owner 2026-12-13「电报看不到是哪 3 件事件」）:
-      // 电报面板可展开,300 字会截掉事件行,放大到 1200。
-      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 1200), refs: { requirement: input.req } });
+      // detail 带全量注入原文（含事件行与上下文,owner 2026-12-13「电报看不到是哪 3 件事件」）；
+      // context 单独存管家这一轮看到的动态上下文快照（owner 2026-12-15「不知道动态上下文是什么」），
+      // events 存事件行——电报与工单档案展开即可还原「他收到什么、看到了什么」。
+      trace.append({
+        at: new Date().toISOString(),
+        type: "group",
+        summary: `批处理《${input.req}》说完（${input.events.length} 条）`,
+        outcome: "spoken",
+        detail: text,
+        context: contextBlock,
+        events: eventLines,
+        refs: { requirement: input.req },
+      });
       return true;
     } catch (error) {
-      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》失败`, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200), refs: { requirement: input.req } });
+      trace.append({
+        at: new Date().toISOString(),
+        type: "group",
+        summary: `批处理《${input.req}》失败`,
+        outcome: "error",
+        detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
+        context: contextBlock,
+        events: eventLines,
+        refs: { requirement: input.req },
+      });
       return false;
     } finally {
       this.running -= 1;
@@ -694,7 +719,7 @@ export class Butler {
 
   /** 流式一问：增量经 onDelta 出去，返回全文（历史照记）。`cause`：由哪笔事件引发（行为 trace 用）。
    *  `origin`：token 用量的记账口径（chat=主人对话 / wake=事件唤醒）。 */
-  private async askButlerStream(message: string, onDelta: (delta: string) => void, files: ButlerStoredFile[] = [], withDigest = true, cause?: string, onEvent?: (event: ButlerStreamEvent) => void, origin: ButlerUsageOrigin = "chat"): Promise<string> {
+  private async askButlerStream(message: string, onDelta: (delta: string) => void, files: ButlerStoredFile[] = [], withDigest = true, cause?: string, onEvent?: (event: ButlerStreamEvent) => void, origin: ButlerUsageOrigin = "chat", refRequirement?: string): Promise<string> {
     // The digest is the event plane's "since you last looked", never the owner's own words.
     const digest = withDigest ? this.takeDigest() : "";
     const prompt = `${digest ? `${digest}\n\n` : ""}${message}${filesNoteOf(files)}`;
@@ -702,8 +727,17 @@ export class Butler {
     try {
       const { reply, usage } = await this.askButlerRun(prompt, onDelta, files, onEvent);
       this.recordUsage(origin, usage);
-      // 行为 trace：开口只记一句摘要（正文在 history.jsonl，这里是索引，不存两份）。
-      butlerTraceOf(this.dir).append({ at: new Date().toISOString(), type: "turn", summary: traceBrief(reply || message, 400), cause, outcome: "spoken" });
+      // 行为 trace：开口只记一句摘要（正文在 history.jsonl，这里是索引，不存两份）；
+      // 这轮临时注入的动态 digest 也留一份快照（有的话），读侧能回查当时管家手上有什么新动态。
+      butlerTraceOf(this.dir).append({
+        at: new Date().toISOString(),
+        type: "turn",
+        summary: traceBrief(reply || message, 400),
+        cause,
+        outcome: "spoken",
+        ...(digest ? { context: digest } : {}),
+        ...(refRequirement ? { refs: { requirement: refRequirement } } : {}),
+      });
       return reply;
     } catch (error) {
       // The turn never happened: the digest goes back to the queue, so the next one still sees it

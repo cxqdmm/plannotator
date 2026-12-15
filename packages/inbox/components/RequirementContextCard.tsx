@@ -180,6 +180,9 @@ export function RequirementContextCard({
                 <b>待处理</b>
                 <span>谁欠什么</span>
               </div>
+              <p className="ib-ctx-hint">
+                谁欠什么：按最新现况自动核对，已经处理完的事不会再挂在这儿。
+              </p>
               {context.derived.forOwner.length + context.derived.forButler.length + context.todos.onPerson.length + context.todos.onSession.length + context.todos.onButler.length === 0 ? (
                 <p className="ib-ctx-empty">没有站着的待办。</p>
               ) : (
@@ -187,17 +190,17 @@ export function RequirementContextCard({
                   {context.derived.forOwner.map((item, index) => (
                     <li key={`o${index}`}><span className="ib-ctx-tag owner">等你</span>{item}</li>
                   ))}
+                  {context.todos.onPerson.map((item, index) => (
+                    <li key={`tp${index}`}><span className="ib-ctx-tag owner">等你</span>{item}</li>
+                  ))}
                   {context.derived.forButler.map((item, index) => (
                     <li key={`b${index}`}><span className="ib-ctx-tag butler">管家</span>{item}</li>
                   ))}
-                  {context.todos.onPerson.map((item, index) => (
-                    <li key={`tp${index}`}><span className="ib-ctx-tag owner">台账·等你</span>{item}</li>
+                  {context.todos.onButler.map((item, index) => (
+                    <li key={`tb${index}`}><span className="ib-ctx-tag butler">管家</span>{item}</li>
                   ))}
                   {context.todos.onSession.map((item, index) => (
                     <li key={`ts${index}`}><span className="ib-ctx-tag sess">等会话</span>{item}</li>
-                  ))}
-                  {context.todos.onButler.map((item, index) => (
-                    <li key={`tb${index}`}><span className="ib-ctx-tag butler">台账·管家</span>{item}</li>
                   ))}
                 </ul>
               )}

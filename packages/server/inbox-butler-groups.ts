@@ -137,7 +137,7 @@ export function createButlerEventGroups(options: ButlerGroupsOptions) {
   const tick = (): void => {
     // 租约超时：回合卡死——归还（在途结果按代数作废），本拍继续往下走。
     if (claim && now() > claim.until) {
-      trace().append({ at: iso(now()), type: "group", summary: `租约超时：《${claim.req}》批处理卡死，事件归还`, outcome: "returned", detail: claim.req });
+      trace().append({ at: iso(now()), type: "group", summary: `租约超时：《${claim.req}》批处理卡死，事件归还`, outcome: "returned", detail: claim.req, refs: { requirement: claim.req } });
       claim = null;
       generation += 1;
       inflight = null;
@@ -151,7 +151,7 @@ export function createButlerEventGroups(options: ButlerGroupsOptions) {
     claim = { req, until: now() + leaseMs };
     const myGeneration = ++generation;
     const count = pick.events.length;
-    trace().append({ at: iso(now()), type: "group", summary: `认领《${req}》：${count} 条事件待批处理`, outcome: "claimed", detail: req });
+    trace().append({ at: iso(now()), type: "group", summary: `认领《${req}》：${count} 条事件待批处理`, outcome: "claimed", detail: req, refs: { requirement: req } });
     inflight = options
       .process!({ req, events: [...pick.events] })
       .then((spoken) => {
@@ -159,15 +159,15 @@ export function createButlerEventGroups(options: ButlerGroupsOptions) {
         claim = null;
         if (spoken) {
           ack(req);
-          trace().append({ at: iso(now()), type: "group", summary: `消费《${req}》：${count} 条事件已处理`, outcome: "consumed", detail: req });
+          trace().append({ at: iso(now()), type: "group", summary: `消费《${req}》：${count} 条事件已处理`, outcome: "consumed", detail: req, refs: { requirement: req } });
         } else {
-          trace().append({ at: iso(now()), type: "group", summary: `归还《${req}》：回合未成功，${count} 条事件回组`, outcome: "returned", detail: req });
+          trace().append({ at: iso(now()), type: "group", summary: `归还《${req}》：回合未成功，${count} 条事件回组`, outcome: "returned", detail: req, refs: { requirement: req } });
         }
       })
       .catch(() => {
         if (myGeneration !== generation) return;
         claim = null; // 归还：事件仍在 inbox
-        trace().append({ at: iso(now()), type: "group", summary: `归还《${req}》：批处理异常，事件回组`, outcome: "returned", detail: req });
+        trace().append({ at: iso(now()), type: "group", summary: `归还《${req}》：批处理异常，事件回组`, outcome: "returned", detail: req, refs: { requirement: req } });
       })
       .finally(() => {
         if (myGeneration === generation) inflight = null;

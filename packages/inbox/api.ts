@@ -2494,6 +2494,10 @@ export interface InboxButlerTraceEntry {
   subtype?: string;
   summary: string;
   detail?: string;
+  /** 这一轮管家看到的动态上下文快照（组处理=需求上下文原文/台账指针；对话=临时注入的 digest）。 */
+  context?: string;
+  /** 组处理喂给他的事件行（时间序）。 */
+  events?: string[];
   cause?: string;
   outcome?: string;
   refs?: { requirement?: string; thread?: string };

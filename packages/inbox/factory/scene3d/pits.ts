@@ -214,7 +214,8 @@ export function createPits(ctx: Ctx, options: PitsOptions): Pits {
     const sign = signOffset();
     const pole = poleOffset();
     pit.sign.anchor.set(x + sign.x, 0.2, z + sign.z);
-    pit.signing.anchor.set(x + sign.x, 5.6, z + sign.z);
+    // 等你有摘要行时牌变高,待签气泡跟着抬高,不压住牌面（owner 2026-12-15）。
+    pit.signing.anchor.set(x + sign.x, 5.6 + (pit.data.waiting > 0 ? 3.4 : 0), z + sign.z);
     pit.stage.anchor.set(x + pole.x, 8.6, z + pole.z);
     pit.store.anchor.set(x, MOUND_TOP + TREE_TOP[pit.data.step] + 3.4, z);
     pit.name.anchor.set(x, MOUND_TOP + TREE_TOP[pit.data.step] + 2.2, z);
@@ -262,7 +263,7 @@ export function createPits(ctx: Ctx, options: PitsOptions): Pits {
 
     const sign = ctx.labels.create('fct3-sign');
     sign.el.style.setProperty('--c', css(data.color));
-    sign.el.innerHTML = '<div class="t"></div><div class="r"><span class="dots"></span><span class="dlv"></span></div><b class="flag"></b>';
+    sign.el.innerHTML = '<div class="t"></div><div class="r"><span class="dots"></span><span class="dlv"></span></div><div class="w" style="display:none"><b class="n"></b><span class="s"></span></div><b class="flag"></b>';
     const stage = ctx.labels.create('fct3-stage');
     const store = ctx.labels.create('fct3-btn', '<i></i><span>入仓</span>');
     const signing = ctx.labels.create('fct3-bubble amber', '待签');
@@ -315,6 +316,12 @@ export function createPits(ctx: Ctx, options: PitsOptions): Pits {
       ctx.say('click');
       ctx.open('dlv', pit.req);
     });
+    // 木牌上的「等你 N · 摘要」行：点它开这个需求的等你留言面板（owner 2026-12-15）。
+    sign.el.querySelector('.w')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      ctx.say('click');
+      ctx.open('waiting', pit.req);
+    });
     signing.el.addEventListener('click', () => {
       ctx.say('click');
       ctx.open('review', pit.req);
@@ -357,6 +364,23 @@ export function createPits(ctx: Ctx, options: PitsOptions): Pits {
     const flag = sign.querySelector('.flag') as HTMLElement;
     flag.textContent = data.flag > 99 ? '99' : String(data.flag);
     flag.style.display = data.flag > 0 ? '' : 'none';
+    // 等你留言（owner 2026-12-15「等你留言放在需求园圃上」）:木牌上直接展示条数 + 最新摘要。
+    const waitEl = sign.querySelector('.w') as HTMLElement;
+    const waitN = sign.querySelector('.w .n') as HTMLElement;
+    const waitS = sign.querySelector('.w .s') as HTMLElement;
+    const waiting = data.waiting ?? 0;
+    const waitingRead = data.waitingRead ?? 0;
+    const hasWait = waiting > 0 || waitingRead > 0;
+    waitEl.style.display = hasWait ? '' : 'none';
+    sign.classList.toggle('has-wait', hasWait);
+    // 只展示未读（owner 2026-12-15）;只剩已读时给一条灰色「已读 N」,点开面板里折叠看。
+    waitEl.classList.toggle('read', waiting === 0 && waitingRead > 0);
+    if (hasWait) {
+      const nText = waiting > 0 ? `等你 ${waiting}` : `已读 ${waitingRead}`;
+      if (waitN.textContent !== nText) waitN.textContent = nText;
+      const sText = data.waitingSummary ?? '';
+      if (waitS.textContent !== sText) waitS.textContent = sText;
+    }
     const label = requirementStageLabel(data.stage as never);
     if (pit.stage.el.textContent !== label) pit.stage.el.textContent = label;
     pit.stage.el.classList.toggle('done', data.done);

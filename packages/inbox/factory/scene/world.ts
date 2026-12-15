@@ -14,7 +14,7 @@ import { createBuildings, type OpenKey } from './buildings';
 import { createCrates } from './crates';
 import { createDesks } from './desks';
 import { createFx } from './fx';
-import { MAILBOX, STORE, TOWER, WORLD_H, WORLD_W } from './layout';
+import { STORE, TOWER, WORLD_H, WORLD_W } from './layout';
 import { createOwl } from './owl';
 import { createCloudShadows, drawTerrain } from './terrain';
 import { createWorkers } from './workers';
@@ -129,6 +129,10 @@ export async function createFactoryWorld(
       say('click');
       handlers.open('dlv', req);
     },
+    openWaiting: (req) => {
+      say('click');
+      handlers.open('waiting', req);
+    },
     overlay,
     swallowed,
     land: (x, y) => fx.puff(x, y, 3),
@@ -235,8 +239,6 @@ export async function createFactoryWorld(
     for (const crate of view.crates) {
       if (crate.station === 'store') store++;
     }
-    // 信箱旗/徽章 = 要主人动手的事总数（待批示 + 等你留言,owner 2026-12-13）。
-    buildings.setPending(view.mailboxTotal);
     buildings.setStoreCount(store);
     buildings.setWatchdog(view.watchdog);
     owl.setState({ busy: view.foremanBusy, sleeping: view.foremanSleeping });
@@ -285,14 +287,13 @@ export async function createFactoryWorld(
         }
         case 'alarm':
           say('alarm');
-          fx.floatText(MAILBOX.cx, MAILBOX.by - 70, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
+          fx.floatText(TOWER.cx, 120, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
           break;
         case 'stamp':
           say('stamp');
-          buildings.slamStamp();
           fx.shake(5);
-          fx.confetti(MAILBOX.cx, MAILBOX.by - 60, 30);
-          fx.floatText(MAILBOX.cx, MAILBOX.by - 70, '✓ 已签字', 0x7ee2a8);
+          fx.confetti(TOWER.cx, 140, 30);
+          fx.floatText(TOWER.cx, 120, '✓ 已签字', 0x7ee2a8);
           break;
         case 'deliver': {
           say('ding');

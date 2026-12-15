@@ -68,10 +68,8 @@ export function poleOffset(): { x: number; z: number } {
   return at(7.2, 4.4);
 }
 
-/** 看台（工头猫头鹰在台上；台角信箱）。 */
+/** 看台（工头猫头鹰在台上）。 */
 export const GRANDSTAND = { x: -44, z: -33, top: 8.6 } as const;
-/** 信箱（看台台面右前角）。 */
-export const MAILBOX = { x: -35.6, z: -29.6 } as const;
 /** 电报风铃。 */
 export const CHIME = { x: -14, z: -40 } as const;
 /** 仓库（红谷仓）。 */

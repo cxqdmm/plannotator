@@ -1,12 +1,11 @@
 /**
- * 园圃 · 基础设施区（页面顶部一排，从左到右）:看台（工头猫头鹰在台上踱步,台角信箱=签字台）·
- * 电报风铃 · 巡检犬（沿步道走来走去）· 仓库（红谷仓,归档）。
- * 投放口与签字台随园圃化退役（新工单从天而降,审批在看台信箱）。
+ * 园圃 · 基础设施区（页面顶部一排，从左到右）:看台（工头猫头鹰在台上踱步）·
+ * 电报风铃 · 巡检犬 · 仓库（红谷仓,归档）。信箱入口退役（审批走顶部「厂长呼叫」）。
  */
 import { Container, Graphics, Rectangle } from 'pixi.js';
 import { INK, block, bubble, centered, plate, shade, softShadow, type Bubble } from './art';
 import { clickable, type Kit } from './kit';
-import { MAILBOX, SPEAKER, STORE, TOWER } from './layout';
+import { SPEAKER, STORE, TOWER } from './layout';
 
 export function buildYard(kit: Kit): void {
   /* ── 看台（工头猫头鹰在台上来回踱步，owner 2026-12-12「树屋不像,改看台;
@@ -79,76 +78,6 @@ export function buildYard(kit: Kit): void {
     });
     kit.set.pulseSpeaker = () => {
       pulse = 2.4;
-    };
-  }
-
-  /* ── 信箱（签字台退役,功能搬上看台,owner 2026-12-12「看台上有一个信箱,就是签字台的作用」）:
-      待批件越多投递旗立得越高、投信口探出的信封越多;厂长批示完（盖章事件）信箱晃一下 ── */
-  {
-    const { cx, by } = MAILBOX;
-    const node = new Container();
-    const g = new Graphics();
-    softShadow(g, cx + 2, by + 2, 18, 5, 0.18);
-    // 木柱（立在看台台面右角）
-    g.roundRect(cx - 3, by - 46, 6, 46, 2).fill(0x8a6a4a).stroke({ width: 2, color: INK });
-    // 信箱体（浅木 + 红顶）
-    g.roundRect(cx - 16, by - 74, 32, 30, 5).fill(0xf7ecd2).stroke({ width: 2.6, color: INK });
-    g.roundRect(cx - 16, by - 74, 32, 10, 5).fill(0xc9705c).stroke({ width: 2, color: INK });
-    // 投信口 + 小门
-    g.roundRect(cx - 10, by - 58, 15, 4, 2).fill(0x2f3b4a);
-    g.roundRect(cx + 4, by - 52, 10, 14, 2).stroke({ width: 1.8, color: INK });
-    g.cacheAsTexture(true);
-    // 口里探出的信封（有待批才有,最多三封）
-    const letters = new Graphics();
-    // 投递旗（有待批立起,批示完垂下;盖章时晃两下）
-    const flagArm = new Container();
-    const flagG = new Graphics();
-    flagG.moveTo(0, 0).lineTo(14, -4).lineTo(14, 8).closePath().fill(0xe05d75).stroke({ width: 2, color: INK, join: 'round' });
-    flagArm.addChild(flagG);
-    flagArm.position.set(cx + 14, by - 66);
-    flagArm.rotation = 1.15;
-    // 待批计数徽章（红圈白字,挂在箱体右上角;老签字台的数字角标搬过来）
-    const badge = new Container();
-    const badgeBg = new Graphics();
-    badgeBg.circle(0, 0, 12).fill(0xe05d75).stroke({ width: 2.5, color: INK });
-    const badgeText = centered('0', 12, { color: 0xffffff, weight: '800' });
-    badge.addChild(badgeBg, badgeText);
-    badge.position.set(cx + 22, by - 76);
-    badge.visible = false;
-    node.addChild(g, letters, flagArm, badge);
-    clickable(node, cx, by - 40, [cx - 20, by - 78, 40, 76], '信箱 · 要主人动手的事都在这', kit.hooks);
-    kit.tap(node, 'mailbox');
-    kit.view.addChild(node);
-    let pending = 0;
-    let wiggle = 0;
-    const drawLetters = (): void => {
-      letters.clear();
-      const n = Math.min(pending, 3);
-      for (let i = 0; i < n; i++) {
-        letters.roundRect(cx - 8 + i * 2, by - 61 - i * 4, 14, 9, 2).fill(0xfffdf5).stroke({ width: 1.6, color: INK });
-        letters.moveTo(cx - 8 + i * 2, by - 61 - i * 4).lineTo(cx - 1 + i * 2, by - 56 - i * 4).lineTo(cx + 6 + i * 2, by - 61 - i * 4).stroke({ width: 1.2, color: INK, alpha: 0.8 });
-      }
-    };
-    drawLetters();
-    kit.ticks.push((dt, t) => {
-      const want = pending > 0 ? -0.15 : 1.15;
-      flagArm.rotation += (want - flagArm.rotation) * (1 - Math.exp(-8 * dt));
-      if (wiggle > 0) {
-        wiggle = Math.max(0, wiggle - dt);
-        flagArm.rotation += Math.sin(wiggle * 30) * 0.35 * wiggle;
-      }
-      badge.visible = pending > 0;
-      badge.scale.set(pending > 0 ? 1 + Math.abs(Math.sin(t * 4)) * 0.12 : 1);
-    });
-    kit.set.setPending = (count) => {
-      if (count === pending) return;
-      pending = count;
-      drawLetters();
-      const next = String(count);
-      if (badgeText.text !== next) badgeText.text = next;
-    };
-    kit.set.slamStamp = () => {
-      wiggle = 0.6;
     };
   }
 

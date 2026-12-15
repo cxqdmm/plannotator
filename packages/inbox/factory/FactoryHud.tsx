@@ -182,19 +182,9 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, yaw
         </div>
       </div>
 
-      {/* 顶部双呼叫（owner 2026-12-11「留言签要和厂长呼叫一样在页面顶部出现」）:
-          留言签常驻,有未读时琥珀跳动;厂长呼叫只在有待批时现形。 */}
+      {/* 顶部呼叫（owner 2026-12-15「知会没意义,只留必须主人抉择的事」）:
+          留言签退役——等你留言挂需求木牌上;顶部只剩有待批时的「厂长呼叫」。 */}
       <div className="fct-callrow">
-        <button
-          type="button"
-          className={`fct-call notices${view && view.foremanWaiting > 0 ? ' hot' : ''}`}
-          onClick={() => onOpen('notices')}
-        >
-          <Glyph name="mail" size={16} />
-          {view && view.foremanWaiting > 0
-            ? `等你 ${view.foremanWaiting}`
-            : `工头留言${view && view.foremanInfo > 0 ? ` · ${view.foremanInfo} 知会` : ' · 无未读'}`}
-        </button>
         {view && view.pending > 0 && (
           <button type="button" className="fct-call" onClick={() => onOpen('review')}><Glyph name="pen" size={16} />厂长呼叫 · {view.pending} 件等签字</button>
         )}
@@ -222,6 +212,11 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, yaw
           </div>
           <div className="btns">
             <button type="button" onClick={() => onOpen('dossier', selected.req)}><Glyph name="doc" size={15} />档案</button>
+            {(selected.waiting > 0 || selected.waitingRead > 0) && (
+              <button type="button" className={`fct-waitbtn${selected.waiting === 0 ? ' read' : ''}`} onClick={() => onOpen('waiting', selected.req)} title="这个需求在等你答复/拍板（未读优先,已读折叠在面板里）">
+                <Glyph name="mail" size={15} />{selected.waiting > 0 ? `等你 ${selected.waiting}` : `已读 ${selected.waitingRead}`}
+              </button>
+            )}
             {selected.dlvs.length > 0 && <button type="button" onClick={() => onOpen('dlv', selected.req)}><Glyph name="box" size={15} />交付物 {selected.dlvs.length}</button>}
             {selected.station !== 'intake' && <button type="button" className="fct-critique" onClick={() => onCodeReview(selected.req)} title="打开这单的代码评审页（和工坊手动代码评审同一条路）"><Glyph name="search" size={15} />代码评审</button>}
             <button type="button" className={actionCount > 0 ? 'warn' : ''} disabled={actionCount === 0} onClick={onOpenActions}><Glyph name="flag" size={15} />行动区{actionCount > 0 ? ` ${actionCount}` : ''}</button>
