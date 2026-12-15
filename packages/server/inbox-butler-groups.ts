@@ -23,6 +23,8 @@ export interface GroupInboxEvent {
   /** 谁产生的（owner 2026-12-05「每个事件的来源要可追溯」）：主人/会话/管家/系统。 */
   actor?: "person" | "agent" | "butler" | "system";
   subject: { requirement?: string; thread?: string; session?: string };
+  /** 事实指向的具体对象（如 deliverable: dlv_…）——模型看事件行即知精确 id，不再去猜/重登记。 */
+  ref?: { kind: string; id: string };
 }
 
 /** 单组的持久形态。 */
@@ -191,7 +193,7 @@ export function createButlerEventGroups(options: ButlerGroupsOptions) {
       const record = recordOf(req);
       if (record.consumedAt && (Date.parse(event.at) || 0) <= (Date.parse(record.consumedAt) || 0)) return;
       if (record.inbox.some((entry) => entry.id === event.id)) return;
-      record.inbox.push({ id: event.id, at: event.at, kind: event.kind, level: event.level, summary: event.summary, ...(event.actor ? { actor: event.actor } : {}), subject: event.subject });
+      record.inbox.push({ id: event.id, at: event.at, kind: event.kind, level: event.level, summary: event.summary, ...(event.actor ? { actor: event.actor } : {}), subject: event.subject, ...(event.ref ? { ref: event.ref } : {}) });
       if (record.inbox.length > GROUP_INBOX_KEEP) record.inbox.splice(0, record.inbox.length - GROUP_INBOX_KEEP);
       save();
       if (event.level === "act" && started() && !actTimer) {

@@ -1,0 +1,143 @@
+/**
+ * 管家需求上下文（dev 2026-12-15「两层模型」）：需求即上下文容器——从第一手数据现算
+ * 交付物（含 id、裁决、待批送审单）、挂着的审批、活会话、台账待办与回顾；重复 ref
+ * 现算成异常。测试用真 store（临时目录）+ 注入的审批/会话/台账依赖。
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRequirementContexts, type ContextApproval } from "./inbox-butler-context";
+import { createButlerEvents } from "./inbox-butler-events";
+import { createBunRequirementRoutes } from "./requirements";
+
+let root = "";
+let routes: ReturnType<typeof createBunRequirementRoutes>;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "butler-context-"));
+  routes = createBunRequirementRoutes({ dataDir: join(root, "data") });
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function contexts(options: { approvals?: ContextApproval[]; sessions?: { session: string; host: string; busy: boolean | null; label: string | null }[]; threads?: Record<string, string>; ledger?: Parameters<typeof createRequirementContexts>[0]["ledger"] } = {}) {
+  return createRequirementContexts({
+    store: routes.store as never,
+    approvals: () => options.approvals ?? [],
+    sessions: () => options.sessions ?? [],
+    threadOfSession: (session) => options.threads?.[session] ?? null,
+    ledger: options.ledger ?? (() => null),
+  });
+}
+
+describe("需求上下文：现算第一手事实", () => {
+  test("交付物带 id / 裁决 / 待批送审单；未裁决且有待批单不算待处理", () => {
+    const requirement = routes.store.create({ title: "桌宠", notes: "## 验收\n- x" });
+    const spec = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/spec.md", title: "Spec v1", by: "Claude Code" });
+    const approved = routes.store.deliver(requirement.id, { kind: "checklist", ref: "/tmp/list.md", title: "验收清单", by: "Claude Code" });
+    routes.store.reviewVerdict(requirement.id, approved.id, "approved", null);
+    const ctx = contexts({
+      approvals: [{ id: "apr_rr1", action: "request-review", title: "审阅：Spec v1", requested_at: "2026-12-15T01:00:00Z", requirement: requirement.id, deliverable: spec.id }],
+    }).of(requirement.id)!;
+
+    expect(ctx).not.toBeNull();
+    expect(ctx.deliverables.map((entry) => entry.id).sort()).toEqual([spec.id, approved.id].sort());
+    expect(ctx.deliverables.find((entry) => entry.id === spec.id)).toMatchObject({ verdict: null, pendingReview: "apr_rr1", title: "Spec v1", kindLabel: "提案" });
+    expect(ctx.deliverables.find((entry) => entry.id === approved.id)).toMatchObject({ verdict: "approved", pendingReview: null });
+    expect(ctx.derived.forOwner).toEqual([`等审批：Spec v1（${spec.id}｜审批 apr_rr1）`]);
+    expect(ctx.derived.forButler).toEqual([]);
+  });
+
+  test("未送审的交付物派生为待办：给管家指到精确 id", () => {
+    const requirement = routes.store.create({ title: "桌宠" });
+    const spec = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/spec.md", title: "Spec v1" });
+    const ctx = contexts().of(requirement.id)!;
+    expect(ctx.derived.forOwner).toEqual([`待裁决：Spec v1（${spec.id}）`]);
+    expect(ctx.derived.forButler[0]).toContain(spec.id);
+    expect(ctx.derived.forButler[0]).toContain("request-review");
+  });
+
+  test("同一 (kind, 归一化 ref) 重复交付物 → duplicates + 管家待办警告 + 渲染警告", () => {
+    const requirement = routes.store.create({ title: "桌宠" });
+    const first = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "C:\\work\\spec.md", title: "Spec v1" });
+    const second = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "C:/work/spec.md", title: "Spec v1 副本" });
+    const contextsApi = contexts();
+    const ctx = contextsApi.of(requirement.id)!;
+    expect(ctx.duplicates).toHaveLength(1);
+    expect(ctx.duplicates[0]?.ids.slice().sort()).toEqual([first.id, second.id].sort());
+    expect(ctx.derived.forButler.some((line) => line.includes(first.id) && line.includes(second.id) && line.includes("重复"))).toBe(true);
+    const rendered = contextsApi.render(requirement.id)!;
+    expect(rendered).toContain(first.id);
+    expect(rendered).toContain(second.id);
+    expect(rendered).toContain("重复交付物");
+  });
+
+  test("活会话按 线程→需求 归拢；台账待办/回顾/进展一并进上下文", () => {
+    const requirement = routes.store.create({ title: "登录页" });
+    routes.store.link(requirement.id, "msg_thread_1", "管家");
+    const ledger = () => ({
+      timeline: [{ at: "2026-12-15T02:00:00Z", summary: "主人批准了提案" }],
+      todos: { on_person: ["审阅：Spec v1"], on_session: ["等补验收清单"], on_butler: ["盯裁决"] },
+      review: { decision: "holding", why: "等裁决", checkpoint: "批后收尾", at: "2026-12-15T02:30:00Z" },
+    });
+    const ctx = contexts({
+      sessions: [
+        { session: "ses_a", host: "claude-code", busy: true, label: "做登录页" },
+        { session: "ses_b", host: "opencode", busy: false, label: "别的会话" },
+      ],
+      threads: { ses_a: "msg_thread_1", ses_b: "msg_other" },
+      ledger,
+    }).of(requirement.id)!;
+    expect(ctx.sessions).toEqual([{ session: "ses_a", host: "claude-code", label: "做登录页", busy: true }]);
+    expect(ctx.todos).toEqual({ onPerson: ["审阅：Spec v1"], onSession: ["等补验收清单"], onButler: ["盯裁决"] });
+    expect(ctx.lastReview?.decision).toBe("holding");
+    const rendered = contexts({ sessions: [{ session: "ses_a", host: "claude-code", busy: true, label: "做登录页" }], threads: { ses_a: "msg_thread_1" }, ledger }).render(requirement.id)!;
+    expect(rendered).toContain("做登录页");
+    expect(rendered).toContain("在出活");
+    expect(rendered).toContain("台账·等你：审阅：Spec v1");
+    expect(rendered).toContain("上次回顾：holding");
+  });
+
+  test("上下文只收本需求的审批；unknown requirement 返回 null", () => {
+    const a = routes.store.create({ title: "A" });
+    const b = routes.store.create({ title: "B" });
+    const approvals: ContextApproval[] = [
+      { id: "apr_a", action: "update-requirement", title: "改 A", requested_at: "2026-12-15T01:00:00Z", requirement: a.id },
+      { id: "apr_b", action: "update-requirement", title: "改 B", requested_at: "2026-12-15T01:00:00Z", requirement: b.id },
+    ];
+    const api = contexts({ approvals });
+    expect(api.of(a.id)!.pendingApprovals.map((entry) => entry.id)).toEqual(["apr_a"]);
+    expect(api.of("req_nope")).toBeNull();
+    expect(api.render("req_nope")).toBeNull();
+  });
+});
+
+describe("上下文路由（GET /api/inbox/butler/context/:req）", () => {
+  test("返回现算上下文 JSON 与渲染文本；查无此需求 404", async () => {
+    const requirement = routes.store.create({ title: "上下文接口" });
+    const spec = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/a.md", title: "Spec v1" });
+    const api = contexts();
+    const events = createButlerEvents({
+      dir: join(root, "butler"),
+      requirements: { store: routes.store as never, watch: (() => () => {}) as never },
+      context: (req) => {
+        const context = api.of(req);
+        return context ? { context, text: api.render(req) } : null;
+      },
+    });
+    const url = new URL(`http://127.0.0.1:53998/api/inbox/butler/context/${requirement.id}`);
+    const res = await events.route(new Request(url, { headers: { "sec-fetch-site": "same-origin" } }), url);
+    expect(res?.status).toBe(200);
+    const body = (await res!.json()) as { context: { deliverables: { id: string }[] }; text: string };
+    expect(body.context.deliverables[0]?.id).toBe(spec.id);
+    expect(body.text).toContain(spec.id);
+    expect(body.text).toContain("交付物");
+
+    const missUrl = new URL("http://127.0.0.1:53998/api/inbox/butler/context/req_nope");
+    const miss = await events.route(new Request(missUrl, { headers: { "sec-fetch-site": "same-origin" } }), missUrl);
+    expect(miss?.status).toBe(404);
+    events.stop();
+  });
+});

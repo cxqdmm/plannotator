@@ -598,10 +598,17 @@ export class Butler {
    *  提示词里复述台账。返回 true = 回合成功（事件面据此 ack 清箱）；false = 让路或
    *  失败（事件面归还，事件回组下一拍再来）。
    */
-  async processGroup(input: { req: string; title: string; events: readonly { id?: string; at: string; kind: string; level: string; summary: string }[] }): Promise<boolean> {
+  async processGroup(input: {
+    req: string;
+    title: string;
+    events: readonly { id?: string; at: string; kind: string; level: string; summary: string; ref?: { kind: string; id: string } }[];
+    /** 需求上下文（inbox-butler-context.render 现算）：需求绑定的事实直接给全，
+     *  交付物 id/裁决/待批一并可见——模型不再读台账找 id 或重登记。缺省回退台账路径。 */
+    contextText?: string | null;
+  }): Promise<boolean> {
     const trace = butlerTraceOf(this.dir);
     if (this.running > 0 || this.brainSession?.isActive) {
-      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》让路：回合进行中`, outcome: "deferred", detail: input.req });
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》让路：回合进行中`, outcome: "deferred", detail: input.req, refs: { requirement: input.req } });
       return false;
     }
     // 事件行时间转本地时（owner 2026-12-13「14:21?现在都22:25了」）:at 是 UTC ISO,
@@ -610,14 +617,20 @@ export class Butler {
       const d = new Date(at);
       return Number.isNaN(d.getTime()) ? at.slice(11, 16) : d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
     };
-    const lines = input.events.map((event) => `- [${hhmmLocal(event.at)}] ${event.summary}`);
+    const lines = input.events.map((event) => {
+      const ref = event.ref?.kind === "deliverable" && event.ref.id && !event.summary.includes(event.ref.id) ? `（deliverable: ${event.ref.id}）` : "";
+      return `- [${hhmmLocal(event.at)}] ${event.summary}${ref}`;
+    });
+    const contextBlock = input.contextText
+      ? input.contextText
+      : `台账（存量——还站着的球与待办）：${join(this.dir, "ledger", `${input.req}.md`)}——先读它再动手。`;
     const text = [
       `【需求组批处理】《${input.title}》（${input.req}）`,
       `未处理事件 ${input.events.length} 条（时间序，旧的在前）：`,
       ...lines,
       "",
-      `台账（存量——还站着的球与待办）：${join(this.dir, "ledger", `${input.req}.md`)}——先读它再动手。`,
-      "请处理这一组事件：该答的答（tell-session）、该转达的转达、该送审的送审（request-review）；做完即可，这组事件随即视为已消费。",
+      contextBlock,
+      "请处理这一组事件：该答的答（tell-session）、该转达的转达、该送审的送审（request-review，deliverable 用上下文里的 id）；交付物已存在就不要再 annotate-deliverable 登记；做完即可，这组事件随即视为已消费。",
       "对主人开口的第一行按 butler-relay 技能判档开场：【等你】（球在主人手里）或【知会】（看一眼即可）；审批走签字台不要在留言里重复报。",
     ].join("\n");
     this.running += 1;
@@ -635,10 +648,10 @@ export class Butler {
       });
       // detail 带全量注入文本（含那几行事件原文,owner 2026-12-13「电报看不到是哪 3 件事件」）:
       // 电报面板可展开,300 字会截掉事件行,放大到 1200。
-      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 1200) });
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》说完（${input.events.length} 条）`, outcome: "spoken", detail: text.slice(0, 1200), refs: { requirement: input.req } });
       return true;
     } catch (error) {
-      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》失败`, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》失败`, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200), refs: { requirement: input.req } });
       return false;
     } finally {
       this.running -= 1;

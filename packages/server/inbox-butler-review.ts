@@ -35,7 +35,7 @@ export interface ReviewPacketInput {
   req: string;
   title: string;
   stage: string;
-  deliverables: { verdict?: string | null }[];
+  deliverables: { id?: string; kind?: string; ref?: string; title?: string; verdict?: string | null }[];
   live: { sessions: number; working: boolean; idleMs: number | null };
   pendingApprovals: { id: string; title: string }[];
   /** 站着的问题球（提示词，主人欠的）。 */
@@ -55,6 +55,10 @@ export interface ReviewPacket {
   stageLabel: string;
   deliverables: number;
   pendingVerdict: number;
+  /** 待裁决交付物的精确 id（模型直接拿去 request-review，不再找 id / 重登记）。 */
+  pendingDeliverableIds: string[];
+  /** 同一 (kind, ref) 重复交付物组（数据异常）。 */
+  duplicateRefs: string[];
   sessions: number;
   working: boolean;
   /** 闲置分钟（hint，原 expecting 的观察力降级）：null = 无活会话。 */
@@ -74,12 +78,24 @@ export function reviewPacketOf(input: ReviewPacketInput): ReviewPacket {
   } catch {
     // 未知阶段原样展示。
   }
+  const pending = input.deliverables.filter((entry) => !entry.verdict);
+  const refCount = new Map<string, string[]>();
+  for (const entry of input.deliverables) {
+    if (!entry.id || !entry.ref) continue;
+    const key = `${entry.kind ?? ""}:${entry.ref.trim().replaceAll("\\", "/").replace(/\/+$/, "")}`;
+    const ids = refCount.get(key) ?? [];
+    ids.push(entry.id);
+    refCount.set(key, ids);
+  }
+  const duplicateRefs = [...refCount.entries()].filter(([, ids]) => ids.length > 1).map(([key, ids]) => `${key}（${ids.join("、")}）`);
   return {
     req: input.req,
     title: input.title,
     stageLabel,
     deliverables: input.deliverables.length,
-    pendingVerdict: input.deliverables.filter((entry) => !entry.verdict).length,
+    pendingVerdict: pending.length,
+    pendingDeliverableIds: pending.map((entry) => entry.id).filter((id): id is string => typeof id === "string" && id.length > 0),
+    duplicateRefs,
     sessions: input.live.sessions,
     working: input.live.working,
     idleMinutes: input.live.sessions > 0 && !input.live.working && input.live.idleMs != null ? Math.floor(input.live.idleMs / 60_000) : null,
@@ -104,7 +120,8 @@ const stageWord = (stage: string): string => {
 export function reviewPacketLine(packet: ReviewPacket): string {
   const parts = [
     `《${packet.title}》（${packet.req}）· ${stageWord(packet.stageLabel)}`,
-    `交付${packet.deliverables}${packet.pendingVerdict > 0 ? `·待裁决${packet.pendingVerdict}` : ""}`,
+    `交付${packet.deliverables}${packet.pendingVerdict > 0 ? `·待裁决${packet.pendingVerdict}${packet.pendingDeliverableIds.length > 0 ? `（${packet.pendingDeliverableIds.join("、")}）` : ""}` : ""}`,
+    packet.duplicateRefs.length > 0 ? `⚠重复交付:${packet.duplicateRefs.join("；")}` : "",
     packet.sessions > 0
       ? packet.working
         ? `会话${packet.sessions}·干活中`

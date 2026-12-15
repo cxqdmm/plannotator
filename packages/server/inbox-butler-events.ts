@@ -49,6 +49,7 @@ import {
 } from "@plannotator/core/requirements-types";
 import type { RequirementStore } from "./requirements";
 import { butlerTraceOf } from "./inbox-butler-trace";
+import { verdictsOf } from "./inbox-butler-context";
 
 // ─────────────────────────────── vocabulary ───────────────────────────────
 
@@ -246,6 +247,9 @@ export interface ButlerEventsOptions {
   /** 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：主人在 annotator 提交批准/退回后，
    *  对应的待审 request-review 审批单自动销账——verdict 即决定，不再重复点批准。 */
   resolveRequestReview?: (deliverableId: string, approved: boolean, note?: string | null) => void;
+  /** 需求上下文（两层模型 dev 2026-12-15）：现算的需求上下文 JSON + 给模型读的渲染文本，
+   *  页面（工单档案 / 管家台 / 电报）读取以看清「需求绑定了什么」。 */
+  context?: (requirement: string) => { context: unknown; text: string | null } | null;
 }
 
 export const BUTLER_EVENT_MERGE_MS = 60_000;
@@ -1313,12 +1317,21 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       if (!requirementKnown(ledger.req)) continue;
       const found = options.requirements?.store.get(ledger.req) ?? null;
       const record = found?.requirement ?? null;
+      // 裁决现算（store.get 的原始记录不带 verdict）：待裁决计数与待裁决 id 才准，
+      // 模型拿到 id 直接 request-review，不会把已裁/已送审的当新的重挂。
+      const verdicts = verdictsOf(found?.events ?? []);
       packets.push(
         reviewPacketOf({
           req: ledger.req,
           title: ledger.title,
           stage: ledger.stage,
-          deliverables: record?.deliverables ?? [],
+          deliverables: (record?.deliverables ?? []).map((entry) => ({
+            id: entry.id,
+            kind: entry.kind,
+            ref: entry.ref,
+            ...(entry.title ? { title: entry.title } : {}),
+            verdict: verdicts.get(entry.id) ?? entry.verdict ?? null,
+          })),
           live: agg.get(ledger.req) ?? { sessions: 0, working: false, idleMs: null },
           pendingApprovals: approvals.get(ledger.req) ?? [],
           balls: (balls.get(ledger.req) ?? []).map((ball) => ball.prompt),
@@ -1671,6 +1684,12 @@ queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
             };
           }),
         });
+      }
+      const contextMatch = /^\/api\/inbox\/butler\/context\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+      if (contextMatch && req.method === "GET") {
+        const answer = options.context?.(contextMatch[1]!);
+        if (!answer) return Response.json({ error: "没有这个需求的上下文。" }, { status: 404 });
+        return Response.json(answer);
       }
       const match = /^\/api\/inbox\/butler\/ledger\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
       if (match && req.method === "GET") {

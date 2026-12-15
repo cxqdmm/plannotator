@@ -267,6 +267,7 @@ import { createInboxStreamRoute, streamSourceOf } from "./inbox-stream";
 import { Butler, butlerDir } from "./inbox-butler";
 import { createPhonebook, syncPhonebookSessions } from "./butler-phonebook";
 import { createButlerEventGroups } from "./inbox-butler-groups";
+import { createRequirementContexts, type RequirementContexts } from "./inbox-butler-context";
 import { reviewPacketLine } from "./inbox-butler-review";
 import { createReviewEngine } from "./inbox-butler-review-engine";
 import { createButlerConvergence } from "./inbox-butler-convergence";
@@ -5021,6 +5022,10 @@ data: {}\n\n`)) : () => {};
   // 批处理消费。需求事件经 butlerEvents 的 onGroupEvent 进组；引擎定时（30s）在管家
   // 空闲时逐组认领批处理，回合成功 ack 清箱、失败自动归还——消费从隐式水位线变成显式
   // 组游标。管家大脑由 butlerRef 惰性提供（构造顺序：引擎先建，大脑后到）。
+  // 需求上下文（dev 2026-12-15「两层模型」）：需求即上下文容器，处理组事件时现算一份
+  // 喂给管家（交付物 id/裁决/待批、活会话、待办、最近进展都在里面）。构造顺序：组引擎
+  // 先建、上下文后到——process 回调惰性读它。
+  let requirementContexts: RequirementContexts | null = null;
   const butlerGroups = createButlerEventGroups({
     dir: butlerDir(),
     canProcess: () => butlerRef?.canProcessGroup ?? false,
@@ -5028,7 +5033,7 @@ data: {}\n\n`)) : () => {};
       const butler = butlerRef;
       if (!butler) return false;
       const title = requirements.store.get(group.req)?.requirement?.title ?? group.req;
-      return await butler.processGroup({ req: group.req, title, events: group.events });
+      return await butler.processGroup({ req: group.req, title, events: group.events, contextText: requirementContexts?.render(group.req) ?? null });
     },
   });
   const butlerEvents = createButlerEvents({
@@ -5053,6 +5058,11 @@ data: {}\n\n`)) : () => {};
       approvals.list().pending.map((a) => ({ id: a.id, title: a.title, requested_at: a.requested_at, requirement: (a.detail as { requirement?: string } | undefined)?.requirement ?? null, action: (a as { action?: string }).action, deliverable: (a.detail as { deliverable?: string } | undefined)?.deliverable ?? null })),
     // 评审页裁决销账（owner 2026-11-30 审阅按钮流程）：verdict 一落账，对应待审单自动销账。
     resolveRequestReview: (deliverableId, approved, note) => approvals.resolveRequestReview(deliverableId, approved, note),
+    // 需求上下文接口（dev 2026-12-15）：需求即上下文容器，页面按需现读。
+    context: (req) => {
+      const context = requirementContexts?.of(req) ?? null;
+      return context ? { context, text: requirementContexts?.render(req) ?? null } : null;
+    },
     sessions: () => {
       const all = live.allLive();
       syncPhonebookSessions(butlerPhonebook, all);
@@ -5192,6 +5202,23 @@ data: {}\n\n`)) : () => {};
       return await butlerActionsRef.execute(action, payload, meta);
     },
     recordEvent: (event) => butlerEvents.record(event),
+  });
+  // 需求上下文（dev 2026-12-15「两层模型」）：从第一手数据现算，不存副本。
+  requirementContexts = createRequirementContexts({
+    store: requirements.store as unknown as Parameters<typeof createRequirementContexts>[0]["store"],
+    approvals: () =>
+      approvals.list().pending.map((a) => ({
+        id: a.id,
+        action: (a as { action?: string }).action ?? "",
+        title: a.title,
+        summary: a.summary,
+        requested_at: a.requested_at,
+        requirement: (a.detail as { requirement?: string } | undefined)?.requirement ?? null,
+        deliverable: (a.detail as { deliverable?: string } | undefined)?.deliverable ?? null,
+      })),
+    sessions: () => live.allLive().map((entry) => ({ session: entry.session, host: entry.host, busy: entry.busy, label: entry.label })),
+    threadOfSession: (session) => store.threadOwnedBy(session),
+    ledger: (req) => butlerEvents.ledger(req),
   });
   // 投递看门狗（owner 2026-12-06 管家反馈①「投递≠开工,我睁眼瞎几分钟到几小时」;
   // owner 2026-12-13「要记录准确:在干活就是在干活」——不搞宽限,5 分钟到点如实快照:

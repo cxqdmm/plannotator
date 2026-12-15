@@ -102,6 +102,19 @@ describe("存储层（groups.json：入箱、ack 清箱、跨重启不复读）"
     expect(snapshot[0]?.count).toBe(1);
   });
 
+  test("事件 ref（deliverable id）随入箱保留：模型看事件行即知精确 id", () => {
+    const engine = make();
+    engine.ingest({
+      ...ev("2026-12-05T01:00:00Z", "notify", "requirement.delivered"),
+      subject: { requirement: "req_a" },
+      ref: { kind: "deliverable", id: "dlv_123" },
+    });
+    const group = engine.groups()[0];
+    expect(group?.events[0]?.ref).toEqual({ kind: "deliverable", id: "dlv_123" });
+    // 跨重启（落盘再读）仍在。
+    expect(make().groups()[0]?.events[0]?.ref).toEqual({ kind: "deliverable", id: "dlv_123" });
+  });
+
   test("同键事件去重（一事实一入箱）", () => {
     const engine = make();
     const event = { ...ev("2026-12-05T01:00:00Z", "notify"), subject: { requirement: "req_a" }, id: "be_x", dedupe: "msg:1:agent" } as GroupInboxEvent & { dedupe: string };

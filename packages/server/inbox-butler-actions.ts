@@ -41,6 +41,7 @@ import { missingRequirementCardSections, renderRequirementCard } from "@plannota
 import { INBOX_CROSS_SITE_BODY, isCrossSiteRequest } from "./inbox-cross-site";
 import type { ButlerEvent } from "./inbox-butler-events";
 import { readButlerPreferences } from "./inbox-butler-preferences";
+import { normalizeRef, verdictsOf } from "./inbox-butler-context";
 import { RequirementStoreError, type RequirementStore } from "./requirements";
 import { type ButlerPhonebook } from "./butler-phonebook";
 import { isReviewDecision, REVIEW_DECISION, type ReviewDecisionKey } from "./inbox-butler-review";
@@ -77,7 +78,7 @@ export interface ButlerActionStopInput {
 
 /** What an action answers. `ok: false` is always safe to repeat to the owner. */
 export type ButlerActionOutcome =
-  | { ok: true; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string;
+  | { ok: true; replayed?: boolean; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string;
   /** request-review：裁决结果与交付物 id。 */ verdict?: "approved" | "annotated"; deliverable_id?: string; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean; /** register-project：登记后的户口。 */ project?: { name: string; path: string }; /** record-change：登记后的轮次。 */ change?: { no: number; open: boolean } }
   | { ok: false; code: string; error: string; status?: number };
 
@@ -101,9 +102,19 @@ export interface ButlerApprovalGate {
     result: { ok: boolean; requirement_id?: string; thread_id?: string; message_id?: string; session?: string; warnings?: string[]; error?: string; code?: string } | null;
   } | null;
   /** 待审稿刷新（owner 2026-11-30「主人没批之前管家都可以改」）：同 key 重发覆盖待审内容。 */
-  refresh?(key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }): boolean;
-  /** 待批清单（同交付物防重挂用）。缺了 = 不做防重检查。 */
-  list?(): { pending: { id: string; action: string; payload: Record<string, unknown> }[] };
+  refresh?(key: string, patch: { title: string; summary: string; detail: Record<string, unknown>; payload?: Record<string, unknown> }): boolean;
+  /** 待批清单（同交付物/同目标防重挂用）。缺了 = 不做防重检查。 */
+  list?(): {
+    pending: {
+      id: string;
+      action: string;
+      payload: Record<string, unknown>;
+      idempotency_key?: string;
+      detail?: Record<string, unknown>;
+      title?: string;
+      requested_at?: string;
+    }[];
+  };
   request(input: {
     action: "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
     title: string;
@@ -164,7 +175,7 @@ export interface ButlerActions {
   /** The grants, for tests and a later Settings read. */
   preferences(): Readonly<Record<string, { granted_at: string }>>;
   /** The approval tab's executor: the same create path, without the switch. */
-  execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome>;
+  execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string; note?: string | null }): Promise<ButlerActionOutcome>;
 }
 
 const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change"];
@@ -332,6 +343,16 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
   const traceAction = async (action: string, body: Record<string, unknown>, eventId: string | null, runIt: () => ButlerActionOutcome | Promise<ButlerActionOutcome>): Promise<ButlerActionOutcome> => {
     const outcome = await runIt();
     try {
+      // 电报按需求可筛（dev 2026-12-15）：动作条目也带上需求归属。
+      const requirement = typeof body.requirement === "string" && body.requirement
+        ? body.requirement
+        : outcome.ok && typeof (outcome as { requirement_id?: string }).requirement_id === "string"
+          ? (outcome as { requirement_id?: string }).requirement_id!
+          : null;
+      const thread = outcome.ok && "thread_id" in outcome && outcome.thread_id
+        ? outcome.thread_id
+        : typeof body.thread === "string" && body.thread ? body.thread : null;
+      const refs = requirement || thread ? { ...(requirement ? { requirement } : {}), ...(thread ? { thread } : {}) } : null;
       butlerTraceOf(deps.dir).append({
         at: iso(),
         type: "action",
@@ -340,7 +361,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         detail: `${short(JSON.stringify(body), 500)}${outcome.ok ? "" : ` → ${outcome.code ?? "error"}: ${outcome.error ?? ""}`}`,
         outcome: outcome.ok ? "ok" : `error:${outcome.code ?? "error"}`,
         ...(eventId ? { cause: eventId } : {}),
-        ...(outcome.ok && "thread_id" in outcome && outcome.thread_id ? { refs: { thread: outcome.thread_id } } : {}),
+        ...(refs ? { refs } : {}),
       });
     } catch {
       // The trace never fails the action.
@@ -920,17 +941,48 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     };
   };
 
+  /** 同 (kind, 归一化 ref) 的既有交付物（dev 2026-12-15：重复登记是重复审批的根因）。 */
+  const sameDeliverableOf = (requirement: string, kind: string, ref: string) => {
+    const found = deps.requirements.get(requirement);
+    const record = found?.requirement ?? null;
+    if (!found || !record) return { record: null, existing: null, verdicts: new Map<string, "approved" | "annotated">() };
+    const wanted = normalizeRef(ref);
+    const existing = (record.deliverables ?? []).find((entry) => entry.kind === kind && normalizeRef(entry.ref) === wanted) ?? null;
+    return { record, existing, verdicts: verdictsOf(found.events ?? []) };
+  };
+
+  const pendingReviewOf = (deliverableId: string) =>
+    deps.approvals?.list?.().pending.find((entry) => entry.action === "request-review" && (entry.payload as { deliverable?: string } | undefined)?.deliverable === deliverableId) ?? null;
+
+  /** 审批防重的目标键（dev 2026-12-15）：同一对象已有待批单 → 刷新它而不是再挂一张。 */
+  const pendingTargetOf = (action: string, payload: Record<string, unknown>): string | null => {
+    if (action === "update-requirement") return typeof payload.requirement === "string" ? `req:${payload.requirement}` : null;
+    if (action === "create-requirement") return typeof payload.title === "string" ? `title:${payload.title.trim().toLowerCase()}` : null;
+    if (action === "stop-session") {
+      const session = typeof payload.session === "string" ? payload.session : "";
+      const thread = typeof payload.thread === "string" ? payload.thread : "";
+      const requirement = typeof payload.requirement === "string" ? payload.requirement : "";
+      const target = session ? `session:${session}` : thread ? `thread:${thread}` : requirement ? `req:${requirement}` : "";
+      return target || null;
+    }
+    return null;
+  };
+
   const executeAnnotateDeliverable = (payload: { requirement: string; kind: string; ref: string; title?: string }, meta: { eventId?: string | null; idempotencyKey?: string }): ButlerActionOutcome => {
-    const record = deps.requirements.get(payload.requirement)?.requirement ?? null;
+    const { record, existing, verdicts } = sameDeliverableOf(payload.requirement, payload.kind, payload.ref);
     if (!record) return failure("requirement_not_found", `没有需求 ${payload.requirement}。`, 404);
     try {
-      const deliverable = deps.requirements.deliver(payload.requirement, { kind: payload.kind as DeliverableKind, ref: payload.ref, ...(payload.title ? { title: payload.title } : {}), by: "管家" });
-      audit(payload.requirement, `管家代为登记交付物《${payload.title || payload.ref}》（${payload.kind}）——把聊天里的交付补录进正式通道`, null, meta.eventId ?? null);
-      // 送审联动（现场 2026-12-02 20:51：管家口头说了请裁决，审批单一直没挂——主人
-      // 看不到下文）：代登记的交付物立刻挂 request-review，主人一次批准即闭环。
-      // 送审是决策请求，永远进审批面板（没有直接允许档）。
-      if (deps.approvals) {
-        const prepared = prepareRequestReview({ requirement: payload.requirement, deliverable: deliverable.id }, `${meta.idempotencyKey ?? "annotate-deliverable"}-rr`, meta.eventId ?? null);
+      let deliverable = existing;
+      if (!deliverable) {
+        deliverable = deps.requirements.deliver(payload.requirement, { kind: payload.kind as DeliverableKind, ref: payload.ref, ...(payload.title ? { title: payload.title } : {}), by: "管家" });
+        audit(payload.requirement, `管家代为登记交付物《${payload.title || payload.ref}》（${payload.kind}）——把聊天里的交付补录进正式通道`, null, meta.eventId ?? null);
+      }
+      // 送审联动（现场 2026-12-02 20:51；dev 2026-12-15 补防重）：同一交付物已批准或已有
+      // 待审单就不再挂——复用既有交付物、不重复入队。
+      const verdict = verdicts.get(deliverable.id) ?? deliverable.verdict ?? null;
+      if (deps.approvals && verdict !== "approved" && !pendingReviewOf(deliverable.id)) {
+        const reviewKey = `${meta.idempotencyKey ?? "annotate-deliverable"}-rr`;
+        const prepared = prepareRequestReview({ requirement: payload.requirement, deliverable: deliverable.id }, reviewKey, meta.eventId ?? null);
         if (!("error" in prepared)) {
           deps.approvals.request({
             action: "request-review",
@@ -938,12 +990,12 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
             summary: prepared.summary,
             detail: prepared.detail,
             payload: prepared.payload as Record<string, unknown>,
-            idempotency_key: `${meta.idempotencyKey ?? "annotate-deliverable"}-rr`,
+            idempotency_key: reviewKey,
             event_id: meta.eventId ?? null,
           });
         }
       }
-      const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, deliverable_id: deliverable.id };
+      const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, deliverable_id: deliverable.id, ...(existing ? { replayed: true } : {}) };
       remember(meta.idempotencyKey ?? "annotate-deliverable", "annotate-deliverable", result);
       return result;
     } catch (error) {
@@ -1005,7 +1057,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     // 待审稿刷新（owner 2026-11-30）：材料有修订时同 key 重发即覆盖待审内容。
     if (existing && existing.status === "pending") {
       const refreshed = deps.approvals.refresh?.(String(prepared.payload.idempotency_key ?? key), { title: prepared.title, summary: prepared.summary, detail: prepared.detail });
-      butlerTraceOf(deps.dir).append({ at: iso(), type: "action", summary: `request-review：重发${refreshed ? "已刷新待审稿" : "未刷新"}`, detail: String(prepared.payload.idempotency_key ?? key), outcome: refreshed ? "pending" : "replayed" });
+      butlerTraceOf(deps.dir).append({ at: iso(), type: "action", subtype: "request-review", summary: `request-review：重发${refreshed ? "已刷新待审稿" : "未刷新"}`, detail: String(prepared.payload.idempotency_key ?? key), outcome: refreshed ? "pending" : "replayed", refs: { requirement: String(prepared.payload.requirement) } });
       return { ok: false, code: "pending_approval", error: "送审稿已更新为最新版，还在等主人裁决。", action: "request-review", approval_id: existing.id, status: 202, replayed: true } as unknown as ButlerActionOutcome;
     }
     if (existing) return { ok: false, code: "pending_approval", error: "决策请求已在审批里（重放）。", action: "request-review", approval_id: existing.id, status: 202, replayed: true } as unknown as ButlerActionOutcome;
@@ -1024,10 +1076,12 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     butlerTraceOf(deps.dir).append({
       at: iso(),
       type: "action",
+      subtype: "request-review",
       summary: "request-review：材料送审",
       detail: prepared.title,
       outcome: "pending",
       ...(eventId ? { cause: eventId } : {}),
+      refs: { requirement: String(prepared.payload.requirement) },
     });
     return { ok: false, code: "pending_approval", error: "材料已送到管家页的审批，等主人裁决。", action: "request-review", approval_id: approval.id, status: 202, replayed: false } as unknown as ButlerActionOutcome;
   };
@@ -1190,7 +1244,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     }
   };
 
-  const executeAction = async (action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+  const executeAction = async (action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string; note?: string | null }): Promise<ButlerActionOutcome> => {
     if (action === "create-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeCreate(payload as unknown as CardPayload, meta));
     if (action === "update-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeUpdate(payload as unknown as UpdatePayload, meta));
     if (action === "launch-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeLaunch(payload as unknown as LaunchPayload, meta));
@@ -1249,18 +1303,57 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change") {
         const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : prepareStop(body, key, event);
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
+        // 同材料已登记（dev 2026-12-15）：annotate-deliverable 复用既有交付物，不建第二张卡/第二张送审单。
+        if (name === "annotate-deliverable") {
+          const annotate = prepared.payload as { requirement: string; kind: string; ref: string };
+          const same = sameDeliverableOf(annotate.requirement, annotate.kind, annotate.ref).existing;
+          if (same) {
+            const outcome = await executeAction("annotate-deliverable", prepared.payload as Record<string, unknown>, { approved: false, eventId: event, idempotencyKey: key });
+            return answer({ ...outcome, action: name, replayed: true, message: `同材料已登记，复用现有交付物 ${same.id}。` }, outcome.ok ? 200 : outcome.status ?? 400);
+          }
+        }
         if (deps.approvals) {
           const existing = deps.approvals.byKey(key);
           // 待审稿刷新（owner 2026-11-30「主人没批之前管家都可以改」）：同 key 重发 =
           // 用新稿覆盖还在等批准的那张——审批里永远看到最新版；已裁决的不可变。
+          const preparedReq = typeof (prepared.detail as { requirement?: unknown } | undefined)?.requirement === "string" ? (prepared.detail as { requirement: string }).requirement : null;
           if (existing && existing.status === "pending" && (name === "create-requirement" || name === "update-requirement")) {
-            const refreshed = deps.approvals.refresh?.(key, { title: prepared.title, summary: prepared.summary, detail: prepared.detail });
+            const refreshed = deps.approvals.refresh?.(key, { title: prepared.title, summary: prepared.summary, detail: prepared.detail, payload: prepared.payload as Record<string, unknown> });
             // 行为 trace：重发要么刷新了稿、要么被挡，都得留痕——不然「说重发了」查无实据（现场 2026-11-30）。
-            butlerTraceOf(deps.dir).append({ at: iso(), type: "action", summary: `${name}：重发${refreshed ? "已刷新待审稿" : "未刷新（非待审或通道不支持）"}`, detail: key, outcome: refreshed ? "pending" : "replayed" });
+            butlerTraceOf(deps.dir).append({ at: iso(), type: "action", subtype: name, summary: `${name}：重发${refreshed ? "已刷新待审稿" : "未刷新（非待审或通道不支持）"}`, detail: key, outcome: refreshed ? "pending" : "replayed", ...(preparedReq ? { refs: { requirement: preparedReq } } : {}) });
           } else if (existing) {
-            butlerTraceOf(deps.dir).append({ at: iso(), type: "action", summary: `${name}：重放被挡（${existing.status}）`, detail: key, outcome: "replayed" });
+            butlerTraceOf(deps.dir).append({ at: iso(), type: "action", subtype: name, summary: `${name}：重放被挡（${existing.status}）`, detail: key, outcome: "replayed", ...(preparedReq ? { refs: { requirement: preparedReq } } : {}) });
           }
           if (existing) return approvalResponse(existing, name);
+          // 同目标防重（dev 2026-12-15）：同类审批已在等主人（同需求改卡 / 同标题建卡 /
+          // 同一会话停止）→ 刷新那张待批的内容，不再叠一张（换 key 重发也不例外）。
+          const target = pendingTargetOf(name, prepared.payload as Record<string, unknown>);
+          if (target && deps.approvals.list) {
+            const duplicate = deps.approvals.list().pending.find((entry) => entry.action === name && entry.idempotency_key !== key && pendingTargetOf(entry.action, entry.payload) === target);
+            if (duplicate) {
+              const refreshed = duplicate.idempotency_key
+                ? (deps.approvals.refresh?.(duplicate.idempotency_key, {
+                    title: prepared.title,
+                    summary: prepared.summary,
+                    detail: prepared.detail,
+                    payload: { ...(prepared.payload as Record<string, unknown>), idempotency_key: duplicate.idempotency_key },
+                  }) ?? false)
+                : false;
+              butlerTraceOf(deps.dir).append({ at: iso(), type: "action", summary: `${name}：同目标已有待批（${duplicate.id}），${refreshed ? "已刷新为最新内容" : "不重复入队"}`, detail: key, outcome: "pending" });
+              return answer(
+                {
+                  ok: false,
+                  code: "pending_approval",
+                  error: `同类审批已在等主人（${duplicate.title ?? duplicate.id}），已${refreshed ? "更新为" : "沿用"}最新内容。`,
+                  action: name,
+                  approval_id: duplicate.id,
+                  status: "pending",
+                  replayed: true,
+                },
+                202,
+              );
+            }
+          }
           if (!deps.approvals.auto(name)) {
             const approval = deps.approvals.request({
               action: name,
@@ -1276,10 +1369,12 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
             butlerTraceOf(deps.dir).append({
               at: iso(),
               type: "action",
+              subtype: name,
               summary: `${name}：提交审批（待主人裁决）`,
               detail: key,
               outcome: "pending",
               ...(event ? { cause: event } : {}),
+              ...(preparedReq ? { refs: { requirement: preparedReq } } : {}),
             });
             return answer(
               {

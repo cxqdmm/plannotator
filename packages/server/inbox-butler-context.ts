@@ -1,0 +1,283 @@
+/**
+ * 管家 · 需求上下文（owner 2026-12-15「两层模型」）：
+ *
+ *   第一层 归属：事件/消息/会话 → 需求 id（由事件面事件自带的 subject，或线程→需求索引解析；本模块不做归属）。
+ *   第二层 需求即上下文容器：给一个 req，**从第一手数据现算**一份上下文——
+ *     需求记录（阶段/变更/卡锁）、交付物（含 `dlv_…` id、裁决、待批送审单）、挂着的审批、
+ *     活会话、台账的待办/最近进展/上次回顾。不另存一份会漂移的副本。
+ *
+ * 所有叫醒管家的地方（事件组批处理、回顾包）都喂/带这份上下文：模型处理一条需求消息时
+ * 直接看到「这个交付物已经存在、id 是多少、有没有待批」——不再需要自己去读台账文件找 id，
+ * 也就不会把 annotate-deliverable 当取 id 的工具（重复交付物/重复审批的根因）。
+ *
+ * 交付物裁决是读侧从需求事件算出来的（store.get 给的是原始记录，不含 verdict）；这里按
+ * 与工坊相同的口径（say / field=审阅裁决 / from=交付物 id）现算。
+ */
+import {
+  DELIVERABLE_KIND_LABELS,
+  REQUIREMENT_PRIORITIES,
+  requirementStageLabel,
+  type Requirement,
+  type RequirementEvent,
+} from "@plannotator/core/requirements-types";
+
+export type ContextVerdict = "approved" | "annotated" | null;
+
+export interface ContextDeliverable {
+  id: string;
+  title: string;
+  kind: string;
+  kindLabel: string;
+  ref: string;
+  by: string | null;
+  created_at: string;
+  verdict: ContextVerdict;
+  thread: string | null;
+  /** 挂着待批的 request-review 审批 id（没有为 null）。 */
+  pendingReview: string | null;
+}
+
+export interface ContextApproval {
+  id: string;
+  action: string;
+  title: string;
+  summary?: string;
+  requested_at: string;
+  /** 审批挂在哪张需求上（detail.requirement）。 */
+  requirement?: string | null;
+  /** request-review 的交付物 id（detail.deliverable）。 */
+  deliverable?: string | null;
+}
+
+export interface ContextSession {
+  session: string;
+  host: string;
+  busy: boolean | null;
+  label: string | null;
+}
+
+export interface ContextLedger {
+  timeline?: readonly { at: string; summary: string }[];
+  review?: { decision: string; why?: string; checkpoint?: string; at: string } | null;
+  todos?: { on_person?: readonly string[]; on_session?: readonly string[]; on_butler?: readonly string[] };
+}
+
+export interface RequirementContextDeps {
+  store: { get(id: string): { requirement: Requirement; events: RequirementEvent[] } | null } | null;
+  /** 全部在批的审批（只读快照）。 */
+  approvals: () => readonly ContextApproval[];
+  /** 当前活会话（live.allLive()）。 */
+  sessions: () => readonly ContextSession[];
+  threadOfSession: (session: string) => string | null;
+  ledger: (req: string) => ContextLedger | null;
+  now?: () => number;
+}
+
+export interface RequirementContext {
+  req: string;
+  title: string;
+  stage: string;
+  stageLabel: string;
+  priority: string;
+  priorityLabel: string;
+  archived: boolean;
+  cardLocked: boolean;
+  changes: { total: number; open: number; items: { no: number; open: boolean; what: string }[] };
+  deliverables: ContextDeliverable[];
+  pendingApprovals: ContextApproval[];
+  sessions: { session: string; host: string; label: string; busy: boolean | null }[];
+  threads: string[];
+  todos: { onPerson: string[]; onSession: string[]; onButler: string[] };
+  /** 派生待办：按事实现算，不落盘、不会过期。 */
+  derived: { forOwner: string[]; forButler: string[] };
+  timeline: { at: string; summary: string }[];
+  lastReview: ContextLedger["review"] | null;
+  /** 同一 (kind, 归一化 ref) 的重复交付物（数据异常）；没有为空数组。 */
+  duplicates: { key: string; ids: string[] }[];
+}
+
+/** 路径归一化（判重用的 key）：统一斜杠、去尾斜杠。 */
+export function normalizeRef(ref: string): string {
+  return ref.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+}
+
+/** 交付物裁决读侧口径（与工坊 withWaiting 同源）：say / 审阅裁决 / from=交付物 id，后落覆盖先落。 */
+export function verdictsOf(events: readonly RequirementEvent[]): Map<string, "approved" | "annotated"> {
+  const map = new Map<string, "approved" | "annotated">();
+  for (const event of events) {
+    if (event.kind !== "say" || event.field !== "审阅裁决") continue;
+    if ((event.to === "approved" || event.to === "annotated") && typeof event.from === "string") map.set(event.from, event.to);
+  }
+  return map;
+}
+
+const hhmm = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(11, 16);
+  return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+};
+
+const verdictWord = (verdict: ContextVerdict): string => (verdict === "approved" ? "已批准" : verdict === "annotated" ? "已退回" : "待裁决");
+
+export function createRequirementContexts(deps: RequirementContextDeps) {
+  const of = (req: string): RequirementContext | null => {
+    const found = deps.store?.get(req) ?? null;
+    if (!found) return null;
+    const { requirement, events } = found;
+    const verdicts = verdictsOf(events);
+    const pending = deps.approvals().filter((approval) => approval.requirement === req);
+    const pendingReviewByDeliverable = new Map<string, string>();
+    for (const approval of pending) {
+      if (approval.action === "request-review" && typeof approval.deliverable === "string" && approval.deliverable) {
+        pendingReviewByDeliverable.set(approval.deliverable, approval.id);
+      }
+    }
+    const deliverables: ContextDeliverable[] = (requirement.deliverables ?? []).map((entry) => {
+      const verdict = verdicts.get(entry.id) ?? (entry.verdict as ContextVerdict | undefined) ?? null;
+      return {
+        id: entry.id,
+        title: entry.title?.trim() || entry.ref.split(/[\\/]/).pop() || entry.id,
+        kind: entry.kind,
+        kindLabel: DELIVERABLE_KIND_LABELS[entry.kind] ?? entry.kind,
+        ref: entry.ref,
+        by: entry.by ?? null,
+        created_at: entry.created_at,
+        verdict,
+        thread: entry.thread ?? null,
+        pendingReview: pendingReviewByDeliverable.get(entry.id) ?? null,
+      };
+    });
+
+    // 重复 ref 检测（数据异常：同一材料被登记多次）。
+    const byRef = new Map<string, string[]>();
+    for (const entry of deliverables) {
+      const key = `${entry.kind}:${normalizeRef(entry.ref)}`;
+      const ids = byRef.get(key) ?? [];
+      ids.push(entry.id);
+      byRef.set(key, ids);
+    }
+    const duplicates = [...byRef.entries()].filter(([, ids]) => ids.length > 1).map(([key, ids]) => ({ key, ids }));
+
+    const threads = [...(requirement.threads ?? [])];
+    const threadSet = new Set(threads);
+    const sessions = deps.sessions()
+      .map((sessionNow) => {
+        const thread = deps.threadOfSession(sessionNow.session);
+        return thread && threadSet.has(thread) ? { thread, session: sessionNow } : null;
+      })
+      .filter((entry): entry is { thread: string; session: ContextSession } => entry !== null)
+      .map(({ session: sessionNow }) => ({
+        session: sessionNow.session,
+        host: sessionNow.host,
+        label: sessionNow.label ?? `会话 ${sessionNow.session.slice(0, 8)}`,
+        busy: sessionNow.busy,
+      }));
+
+    const ledger = deps.ledger(req);
+    const todos = {
+      onPerson: [...(ledger?.todos?.on_person ?? [])],
+      onSession: [...(ledger?.todos?.on_session ?? [])],
+      onButler: [...(ledger?.todos?.on_butler ?? [])],
+    };
+    const derived = { forOwner: [] as string[], forButler: [] as string[] };
+    for (const entry of deliverables) {
+      if (entry.verdict !== null) continue;
+      if (entry.pendingReview) derived.forOwner.push(`等审批：${entry.title}（${entry.id}｜审批 ${entry.pendingReview}）`);
+      else {
+        derived.forOwner.push(`待裁决：${entry.title}（${entry.id}）`);
+        derived.forButler.push(`给 ${entry.id}《${entry.title}》挂 request-review（deliverable 传 ${entry.id}）`);
+      }
+    }
+    for (const duplicate of duplicates) {
+      derived.forButler.push(`同一 ref 重复交付物 ${duplicate.ids.join(" / ")} —— 不要为重复件再登记或送审`);
+    }
+
+    const changes = requirement.changes ?? [];
+    return {
+      req,
+      title: requirement.title,
+      stage: requirement.stage,
+      stageLabel: requirementStageLabel(requirement.stage),
+      priority: requirement.priority,
+      priorityLabel: REQUIREMENT_PRIORITIES.find((entry) => entry.id === requirement.priority)?.label ?? requirement.priority,
+      archived: requirement.archived_at != null,
+      cardLocked: requirement.cardLocked === true || requirement.archived_at != null,
+      changes: {
+        total: changes.length,
+        open: changes.filter((change) => change.open).length,
+        items: changes.map((change) => ({ no: change.no, open: change.open === true, what: change.what })),
+      },
+      deliverables,
+      pendingApprovals: pending
+        .slice()
+        .sort((a, b) => (a.requested_at < b.requested_at ? 1 : -1))
+        .map((approval) => ({ ...approval })),
+      sessions,
+      threads,
+      todos,
+      derived,
+      timeline: (ledger?.timeline ?? []).slice(-12).map((line) => ({ at: line.at, summary: line.summary })),
+      lastReview: ledger?.review ?? null,
+      duplicates,
+    };
+  };
+
+  /** 把需求上下文渲染成给模型读的一段文字（processGroup / 其它提示词共用）。 */
+  const render = (req: string, opts: { timelineLines?: number } = {}): string | null => {
+    const ctx = of(req);
+    if (!ctx) return null;
+    const lines: string[] = [
+      `【需求上下文】《${ctx.title}》（${ctx.req}）`,
+      `阶段：${ctx.stageLabel} · 优先级：${ctx.priorityLabel}${ctx.cardLocked ? " · 卡已锁（改卡走 update-requirement）" : ""}${ctx.archived ? " · 已归档" : ""}`,
+    ];
+    if (ctx.changes.total > 0) {
+      lines.push(`变更：${ctx.changes.items.map((item) => `R${item.no}${item.open ? "未决" : "已消化"}（${item.what.length > 60 ? `${item.what.slice(0, 60)}…` : item.what}）`).join("；")}`);
+    }
+    lines.push(`交付物（${ctx.deliverables.length}）：`);
+    if (ctx.deliverables.length === 0) lines.push("- （无）");
+    for (const entry of ctx.deliverables) {
+      const verdict = verdictWord(entry.verdict);
+      const approval = entry.pendingReview ? `｜审批 ${entry.pendingReview}` : "";
+      lines.push(`- ${entry.id}｜${verdict}｜[${entry.kindLabel}]《${entry.title}》｜by ${entry.by ?? "未知"}｜${hhmm(entry.created_at)}${approval}｜ref: ${entry.ref}`);
+    }
+    if (ctx.pendingApprovals.length > 0) {
+      lines.push(`挂着的审批（${ctx.pendingApprovals.length}）：`);
+      for (const approval of ctx.pendingApprovals) {
+        lines.push(`- ${approval.id}｜${approval.action}｜${approval.title}｜${hhmm(approval.requested_at)}`);
+      }
+    }
+    if (ctx.sessions.length > 0) {
+      lines.push(`活会话（${ctx.sessions.length}）：`);
+      for (const session of ctx.sessions) {
+        lines.push(`- ${session.label}（${session.host}）· ${session.busy === true ? "在出活" : session.busy === false ? "闲置" : "状态未知"}`);
+      }
+    }
+    const todoLines = [
+      ...ctx.derived.forOwner.map((item) => `- ${item}`),
+      ...ctx.derived.forButler.map((item) => `- 管家待办：${item}`),
+      ...ctx.todos.onPerson.map((item) => `- 台账·等你：${item}`),
+      ...ctx.todos.onSession.map((item) => `- 台账·等会话：${item}`),
+      ...ctx.todos.onButler.map((item) => `- 台账·等管家：${item}`),
+    ];
+    if (todoLines.length > 0) {
+      lines.push("待处理：");
+      lines.push(...todoLines);
+    }
+    const timeline = ctx.timeline.slice(-(opts.timelineLines ?? 8));
+    if (timeline.length > 0) {
+      lines.push(`最近进展（${timeline.length} 条，旧的在前）：`);
+      for (const entry of timeline) lines.push(`- ${hhmm(entry.at)} ${entry.summary}`);
+    }
+    if (ctx.lastReview) {
+      lines.push(`上次回顾：${ctx.lastReview.decision}${ctx.lastReview.why ? `——${ctx.lastReview.why}` : ""}${ctx.lastReview.checkpoint ? `（复核点：${ctx.lastReview.checkpoint}）` : ""}`);
+    }
+    for (const duplicate of ctx.duplicates) {
+      lines.push(`⚠ 数据异常：同一 ref 重复交付物（${duplicate.key}）：${duplicate.ids.join("、")} —— 不要重复登记/送审，必要时告诉主人清理`);
+    }
+    return lines.join("\n");
+  };
+
+  return { of, render };
+}
+
+export type RequirementContexts = ReturnType<typeof createRequirementContexts>;

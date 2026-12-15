@@ -124,7 +124,7 @@ export interface InboxApprovalOptions {
   /** The butler folder: preferences.json's auto switches. */
   butlerDir: string;
   serverSession: string;
-  execute: (action: InboxApprovalAction, payload: Record<string, unknown>, meta: { approved: boolean; approvalId: string; eventId: string | null; idempotencyKey: string }) => Promise<InboxApprovalResult>;
+  execute: (action: InboxApprovalAction, payload: Record<string, unknown>, meta: { approved: boolean; approvalId: string; eventId: string | null; idempotencyKey: string; note?: string | null }) => Promise<InboxApprovalResult>;
   recordEvent: (event: ButlerEvent) => void;
   now?: () => number;
 }
@@ -257,7 +257,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     return matching.length;
   };
 
-  const refresh = (key: string, patch: { title: string; summary: string; detail: Record<string, unknown> }): boolean => {
+  const refresh = (key: string, patch: { title: string; summary: string; detail: Record<string, unknown>; payload?: Record<string, unknown> }): boolean => {
     const wanted = key.trim();
     if (!wanted) return false;
     const entry = file.approvals.find((item) => item.idempotency_key === wanted);
@@ -265,6 +265,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     entry.title = patch.title;
     entry.summary = patch.summary;
     entry.detail = patch.detail;
+    if (patch.payload) entry.payload = patch.payload;
     entry.requested_at = new Date().toISOString();
     save();
     return true;
@@ -335,7 +336,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     pending: file.approvals
       .filter((entry) => entry.status === "pending")
       .sort((a, b) => b.requested_at.localeCompare(a.requested_at))
-      .map((entry) => ({ id: entry.id, action: entry.action, payload: entry.payload })),
+      .map((entry) => ({ id: entry.id, action: entry.action, payload: entry.payload, idempotency_key: entry.idempotency_key, detail: entry.detail, title: entry.title, requested_at: entry.requested_at })),
   });
 
   /** The event the butler receives after a decision — the loop's closing line. */
@@ -416,7 +417,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
       // 其余动作的拒绝维持不执行（拒绝建卡 = 不建，什么都不发生）。
       if (approval.action === "request-review") {
         try {
-          await options.execute(approval.action, approval.payload, { approved: false, approvalId: approval.id, eventId: approval.detail.event_id ?? null, idempotencyKey: approval.idempotency_key });
+          await options.execute(approval.action, approval.payload, { approved: false, approvalId: approval.id, eventId: approval.detail.event_id ?? null, idempotencyKey: approval.idempotency_key, note: approval.note });
         } catch {
           // 执行失败不阻塞决定落账：verdict 缺失由主人在会话里另行处理。
         }

@@ -54,6 +54,22 @@ describe("review packet 组装（纯函数）", () => {
 });
 
 describe("提示词行渲染（整板回顾的一行一需求）", () => {
+  test("待裁决交付物带精确 id、重复 ref 标异常（模型直接拿 id 送审，不再重登记）", () => {
+    const packet = reviewPacketOf({
+      ...base,
+      deliverables: [
+        { id: "dlv_a", kind: "design-doc", ref: "/x/spec.md", verdict: null },
+        { id: "dlv_b", kind: "design-doc", ref: "/x/spec.md", verdict: "approved" },
+      ],
+    });
+    expect(packet.pendingDeliverableIds).toEqual(["dlv_a"]);
+    expect(packet.duplicateRefs).toHaveLength(1);
+    const line = reviewPacketLine(packet);
+    expect(line).toContain("待裁决1（dlv_a）");
+    expect(line).toContain("重复交付");
+    expect(line).toContain("dlv_a、dlv_b");
+  });
+
   test("一行带齐事实与上次决定，供管家一个回合逐行判断", () => {
     const line = reviewPacketLine(reviewPacketOf({ ...base, lastReview: { decision: "holding", why: "等主人裁决", at: "2026-12-05T09:04:00.000Z" } }));
     expect(line).toContain("登录页改版");

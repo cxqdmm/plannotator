@@ -30,8 +30,11 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function actions(): ButlerActions {
-  const gateItems = new Map<string, { id: string; key: string; action: string; status: string; payload?: Record<string, unknown> }>();
+function actions(auto: (action: string) => boolean = () => true): ButlerActions {
+  const gateItems = new Map<
+    string,
+    { id: string; key: string; action: string; status: string; payload?: Record<string, unknown>; title?: string; summary?: string; detail?: Record<string, unknown> }
+  >();
   return createButlerActions({
     dir: butlerDir,
     requirementsOn: true,
@@ -39,17 +42,26 @@ function actions(): ButlerActions {
     // 决策请求必须到主人：开关误开成"直接允许"也不许绕过（见第一条测试）。
     // list 带 payload（生产闸门同款）：同交付物防重要读它。
     approvals: {
-      auto: () => true,
+      auto,
       byKey: (key) => {
         for (const item of gateItems.values()) if (item.key === key) return { id: item.id, key: item.key, status: item.status, result: null };
         return null;
       },
+      refresh: (key, patch) => {
+        const item = gateItems.get(key);
+        if (!item || item.status !== "pending") return false;
+        item.title = patch.title;
+        item.summary = patch.summary;
+        item.detail = patch.detail;
+        if (patch.payload) item.payload = patch.payload;
+        return true;
+      },
       list: () => ({
-        pending: [...gateItems.values()].filter((item) => item.status === "pending").map((item) => ({ id: item.id, action: item.action, payload: item.payload ?? {} })),
+        pending: [...gateItems.values()].filter((item) => item.status === "pending").map((item) => ({ id: item.id, action: item.action, payload: item.payload ?? {}, idempotency_key: item.key, title: item.title, detail: item.detail })),
       }),
       request: (input) => {
-        requests.push(input as unknown as { action: string; [k: string]: unknown });
-        const item = { id: `apr_${gateItems.size + 1}`, key: input.idempotency_key, action: input.action, status: "pending", payload: input.payload };
+        const item = { id: `apr_${gateItems.size + 1}`, key: input.idempotency_key, action: input.action, status: "pending", payload: input.payload, title: input.title, summary: input.summary, detail: input.detail };
+        requests.push(item as unknown as { action: string; [k: string]: unknown });
         gateItems.set(item.key, item);
         return { id: item.id, status: "pending", result: null };
       },
@@ -143,6 +155,47 @@ describe("request-review：材料送审是决策请求", () => {
     const verdictEvent = routes.store.get(id)!.events.find((event) => event.kind === "say" && event.field === "审阅裁决" && event.from === deliverable);
     expect(verdictEvent?.to).toBe("annotated");
     expect(sayNotesOf(id).some((note) => note.includes("形态再想想"))).toBe(true);
+  });
+
+  test("annotate-deliverable 同 (kind, ref) 第二次登记：复用既有交付物，不建重复件、不挂第二张送审", async () => {
+    const api = actions();
+    const made = await act(api, { action: "create-requirement", title: "SVG 素材管理", notes: "## 验收\n- 可搜索", idempotency_key: "k-card-ann" });
+    const id = (made.data.requirement as { id: string }).id;
+    const first = await act(api, { action: "annotate-deliverable", requirement: id, kind: "design-doc", ref: "C:\\tmp\\spec.md", title: "Spec", idempotency_key: "k-ann-1" });
+    expect(first.status).toBe(200);
+    const firstId = first.data.deliverable_id;
+    const second = await act(api, { action: "annotate-deliverable", requirement: id, kind: "design-doc", ref: "C:/tmp/spec.md/", title: "Spec 副本", idempotency_key: "k-ann-2" });
+    expect(second.status).toBe(200);
+    expect(second.data.deliverable_id).toBe(firstId);
+    expect(second.data.replayed).toBe(true);
+    expect(routes.store.get(id)!.requirement.deliverables).toHaveLength(1);
+    expect(requests.filter((request) => request.action === "request-review")).toHaveLength(1);
+  });
+
+  test("update-requirement 同需求已有待批（不同幂等键）：刷新那张待批，不叠第二张", async () => {
+    const api = actions((action) => action !== "update-requirement");
+    const requirement = routes.store.create({ title: "旧标题", notes: "## 验收\n- a" });
+    const first = await act(api, { action: "update-requirement", requirement: requirement.id, title: "新标题 1", idempotency_key: "k-up-1" });
+    const second = await act(api, { action: "update-requirement", requirement: requirement.id, title: "新标题 2", idempotency_key: "k-up-2" });
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(202);
+    expect(second.data.approval_id).toBe(first.data.approval_id);
+    expect(second.data.replayed).toBe(true);
+    expect(requests.filter((request) => request.action === "update-requirement")).toHaveLength(1);
+    // 刷新为最新内容（审批卡显示第二版的标题，幂等键沿用原单的）。
+    const pending = requests[0] as unknown as { payload: Record<string, unknown> };
+    expect(pending.payload.title).toBe("新标题 2");
+    expect(pending.payload.idempotency_key).toBe("k-up-1");
+  });
+
+  test("create-requirement 同标题已有待批（不同幂等键）：不重复建审批", async () => {
+    const api = actions((action) => action !== "create-requirement");
+    const first = await act(api, { action: "create-requirement", title: "同名卡", notes: "## 验收\n- a", idempotency_key: "k-cr-1" });
+    const second = await act(api, { action: "create-requirement", title: "同名卡", notes: "## 验收\n- a", idempotency_key: "k-cr-2" });
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(202);
+    expect(second.data.approval_id).toBe(first.data.approval_id);
+    expect(requests.filter((request) => request.action === "create-requirement")).toHaveLength(1);
   });
 
   test("交付物不存在：validation_error", async () => {
