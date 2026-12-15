@@ -1,11 +1,10 @@
 /**
- * 园圃 · 工头猫头鹰（管家）：立在看台上,形态即状态（与管家工作台同款口径,
- * owner 2026-11-28「用猫头鹰的形态来描述,别用绿点」→ 2026-12-12 园圃看台版）:
- * 工作（busy）= 立在原地轻晃,头顶冒「…」;打盹（闲满 10 分钟,工作台同一数据口径）=
- * 闭眼打盹 zZ;在线（其余）= 睁眼站定;有新话就飘气泡。（owner 2026-12-14「思考别走动,心慌」）
+ * 猫头鹰重工 2D · 青青草原风工头猫头鹰（管家）：立在暖木看台上，形态即状态：
+ * 工作（busy）= 轻晃 + 头顶「…」；打盹（sleeping）= 闭眼 zZ；在线 = 睁眼站定；有新话飘气泡。
+ * 配色柔和（暖棕毛 + 奶油肚皮 + 嫩绿小帽），柔棕描边，低饱和不刺眼。
  */
 import { Container, Graphics } from 'pixi.js';
-import { INK, bubble, centered, type Bubble } from './art';
+import { BUTTER_DARK, CREAM, INK, LEAF, LEAF_DARK, SKY_BLUE_DARK, bubble, centered, type Bubble } from './art';
 import { TOWER } from './layout';
 
 export interface Owl {
@@ -15,49 +14,64 @@ export interface Owl {
   say: (text: string) => void;
 }
 
+const EYE_L = -10;
+const EYE_R = 10;
+const EYE_Y = -30;
+const FUR = 0xd7a56a;
+const FUR_DARK = 0xb5804e;
+
 export function createOwl(): Owl {
   const view = new Container();
   const home = { x: TOWER.cx, y: 158 };
   const bird = new Container();
   bird.position.set(home.x, home.y);
-  bird.scale.set(0.9);
+  bird.scale.set(0.92);
 
   const g = new Graphics();
-  g.poly([-22, -40, -15, -58, -6, -44]).fill(0x8a6a4a).stroke({ width: 2.5, color: INK, join: 'round' });
-  g.poly([22, -40, 15, -58, 6, -44]).fill(0x8a6a4a).stroke({ width: 2.5, color: INK, join: 'round' });
-  g.ellipse(0, -24, 27, 25).fill(0x8a6a4a).stroke({ width: 3, color: INK });
-  g.ellipse(0, -15, 17, 15).fill(0xdcc09a);
-  for (const [x, y] of [[-6, -13], [6, -13], [0, -7]] as const) {
-    g.moveTo(x - 3, y).lineTo(x, y + 3).lineTo(x + 3, y).stroke({ width: 2, color: 0xb9996f, cap: 'round', join: 'round' });
+  // 耳羽（圆润小尖角）
+  g.poly([-23, -36, -18, -56, -7, -43]).fill(FUR_DARK).stroke({ width: 2.5, color: INK, join: 'round' });
+  g.poly([23, -36, 18, -56, 7, -43]).fill(FUR_DARK).stroke({ width: 2.5, color: INK, join: 'round' });
+  // 身体（暖棕圆团）
+  g.ellipse(0, -23, 29, 26).fill(FUR).stroke({ width: 2.8, color: INK });
+  // 肚皮（奶油色）
+  g.ellipse(0, -13, 18, 15).fill(CREAM).stroke({ width: 2.2, color: INK });
+  // 脸盘（奶油圆 + 柔棕边）
+  g.circle(EYE_L, EYE_Y, 12.5).fill(CREAM).stroke({ width: 2.6, color: INK });
+  g.circle(EYE_R, EYE_Y, 12.5).fill(CREAM).stroke({ width: 2.6, color: INK });
+  // 喙（暖黄）
+  g.poly([-5, -22, 5, -22, 0, -12]).fill(BUTTER_DARK).stroke({ width: 2, color: INK, join: 'round' });
+  // 爪（暖黄，两只小椭圆）
+  for (const cx of [-9, 9]) {
+    g.ellipse(cx, -1, 5.5, 3.2).fill(BUTTER_DARK).stroke({ width: 1.9, color: INK });
   }
-  g.circle(-10, -30, 10.5).fill(0xffffff).stroke({ width: 2.5, color: INK });
-  g.circle(10, -30, 10.5).fill(0xffffff).stroke({ width: 2.5, color: INK });
-  g.poly([-4, -22, 4, -22, 0, -14]).fill(0xf2a23a).stroke({ width: 2, color: INK, join: 'round' });
-  g.roundRect(-11, -3, 9, 4, 2).fill(0xf2a23a);
-  g.roundRect(2, -3, 9, 4, 2).fill(0xf2a23a);
-  g.moveTo(-17, -45).arcTo(-17, -60, 0, -60, 17).arcTo(17, -60, 17, -45, 17).closePath().fill(0xffb020).stroke({ width: 2.5, color: INK, join: 'round' });
-  g.roundRect(-20, -47, 40, 5, 2.5).fill(0xffb020).stroke({ width: 2.5, color: INK });
+  // 嫩绿小叶帽（简笔）
+  g.moveTo(-19, -44).quadraticCurveTo(-19, -59, 0, -59).quadraticCurveTo(19, -59, 19, -44).closePath()
+    .fill(LEAF).stroke({ width: 2.4, color: INK, join: 'round' });
+  g.moveTo(-20, -45).quadraticCurveTo(0, -39, 20, -45).stroke({ width: 3.8, color: LEAF_DARK, cap: 'round' });
 
+  // 瞳孔层
   const pupils = new Graphics();
-  pupils.circle(-10, 0, 4.6).fill(INK);
-  pupils.circle(10, 0, 4.6).fill(INK);
-  pupils.circle(-8.5, -1.5, 1.4).fill(0xffffff);
-  pupils.circle(11.5, -1.5, 1.4).fill(0xffffff);
-  pupils.position.set(0, -30);
+  pupils.circle(EYE_L, 0, 5.2).fill(INK);
+  pupils.circle(EYE_R, 0, 5.2).fill(INK);
+  pupils.circle(EYE_L + 1.7, -1.8, 1.9).fill(CREAM);
+  pupils.circle(EYE_R + 1.7, -1.8, 1.9).fill(CREAM);
+  pupils.position.set(0, EYE_Y);
 
+  // 眼皮（打盹/眨眼）
   const lids = new Graphics();
-  lids.circle(-10, -30, 11.2).fill(0x8a6a4a);
-  lids.circle(10, -30, 11.2).fill(0x8a6a4a);
-  lids.pivot.set(0, -30);
-  lids.position.set(0, -30);
+  lids.circle(EYE_L, 0, 11.6).fill(CREAM).stroke({ width: 2.2, color: INK });
+  lids.circle(EYE_R, 0, 11.6).fill(CREAM).stroke({ width: 2.2, color: INK });
+  lids.moveTo(EYE_L - 6, 1).quadraticCurveTo(EYE_L, 4, EYE_L + 6, 1).stroke({ width: 2, color: INK, cap: 'round' });
+  lids.moveTo(EYE_R - 6, 1).quadraticCurveTo(EYE_R, 4, EYE_R + 6, 1).stroke({ width: 2, color: INK, cap: 'round' });
+  lids.position.set(0, EYE_Y);
   lids.scale.y = 0;
 
+  // 小翅膀（单色块）
   const wing = new Graphics();
-  wing.ellipse(0, 10, 7, 13).fill(0x7a5c3e).stroke({ width: 2.5, color: INK });
+  wing.ellipse(0, 4, 7, 12).fill(FUR_DARK).stroke({ width: 2.2, color: INK });
   wing.position.set(25, -26);
 
-  // 休息打盹时从头顶飘的 z（bird 子级,跟着走台位置）
-  const zzz = centered('z', 13, { color: 0x5d6a7a, weight: '800' });
+  const zzz = centered('z', 14, { color: SKY_BLUE_DARK, stroke: CREAM, strokeWidth: 3, weight: '800' });
   zzz.visible = false;
 
   bird.addChild(g, pupils, lids, wing, zzz);
@@ -65,7 +79,7 @@ export function createOwl(): Owl {
   const speech: Bubble = bubble('', 12);
   speech.view.position.set(home.x, 80);
   speech.view.visible = false;
-  const typing: Bubble = bubble('·', 14);
+  const typing: Bubble = bubble('·', 14, { bg: CREAM });
   typing.view.position.set(home.x + 62, 76);
   typing.view.visible = false;
 
@@ -80,22 +94,18 @@ export function createOwl(): Owl {
     tick: (dt, t) => {
       speechLeft = Math.max(0, speechLeft - dt);
       const dozing = sleeping && !busy;
-      // 思考不再走动（owner 2026-12-14「走的心慌慌」）:立在原地,忙碌时呼吸略快
       bird.x += (home.x - bird.x) * (1 - Math.exp(-2.5 * dt));
       bird.y = home.y + Math.sin(t * (busy ? 3.2 : 2)) * 1;
       bird.rotation = Math.sin(t * (busy ? 2.4 : 1.3)) * 0.04;
-      wing.rotation = 0;
-      // 休息闭眼打盹;其余睁眼偶尔眨
+      wing.rotation = Math.sin(t * (busy ? 4.5 : 1.6)) * (busy ? 0.16 : 0.06);
       lids.scale.y = dozing ? 1 : (t * 0.23 + 0.4) % 1 < 0.035 ? 1 : 0;
-      pupils.position.set(Math.sin(t * 0.7) * 3, -30 + Math.cos(t * 0.9) * 1.5);
-      // zZ:只在休息时从头顶飘
+      pupils.position.set(Math.sin(t * 0.7) * 3, EYE_Y + Math.cos(t * 0.9) * 1.5);
       zzz.visible = dozing;
       if (dozing) {
         const cycle = (t * 0.5) % 1;
-        zzz.position.set(16 + cycle * 6, -56 - cycle * 16);
+        zzz.position.set(16 + cycle * 6, -58 - cycle * 16);
         zzz.alpha = Math.sin(cycle * Math.PI) * 0.9;
       }
-
       typing.view.visible = busy;
       typing.view.position.set(bird.x, 76);
       if (busy) typing.setText('·'.repeat(1 + (Math.floor(t * 3) % 3)));

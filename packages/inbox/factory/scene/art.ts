@@ -1,16 +1,54 @@
 /**
- * 数字化工厂 · 画法基础件：调色、描边、立体方块、名牌、气泡。
- *
- * 画风（owner 2026-12-10 拍板「卡通 Q 版俯视」）：斜俯视——东西都是「正面 + 顶面」
- * 两块方块，深墨色粗描边，柔和地面阴影。全部用 Graphics 现画，不带任何图片资源。
+ * 猫头鹰重工 2D 园圃 · 青青草原画法基础件（owner 2026-12-16「喜羊羊灰太狼那种青青草原风格，
+ * 不容易眼睛疲劳」）：天空蓝、草绿、云白、暖木色、柔和的番茄红与奶油黄；描边用柔棕墨色，
+ * 圆角、软阴影、扁平清爽；全部用 Graphics 现画，不带任何图片资源。
  */
 import { Container, Graphics, Text } from 'pixi.js';
 
-/** 描边墨色（全厂统一）。 */
-export const INK = 0x2b3440;
+/* ── 青青草原调色盘（低饱和、柔和、不刺眼）── */
+export const INK = 0x4b3d33; // 柔棕墨色（全厂描边）
 export const FONT = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif';
-/** 艺术字（毛笔楷书,木牌/招牌上用）。 */
-export const KAITI = '"KaiTi", "STKaiti", "Kaiti SC", "DFKai-SB", "SimKai", serif';
+
+export const SKY = 0xa7ddf5;
+export const SKY_LOW = 0xcdeef9;
+export const CLOUD = 0xffffff;
+export const CLOUD_SHADE = 0xd7edf7;
+export const SUN = 0xffe896;
+export const SUN_LIGHT = 0xfff6cf;
+
+export const HILL_FAR = 0xb8e69c;
+export const HILL_MID = 0x9bd980;
+export const HILL_NEAR = 0x86cf6f;
+
+export const GRASS = 0x7bc964;
+export const GRASS_LIGHT = 0x94d97c;
+export const GRASS_DARK = 0x69ba55;
+
+export const PATH = 0xf3e4bd;
+export const PATH_EDGE = 0xd6bb8d;
+
+export const WOOD = 0xd2a06d;
+export const WOOD_DARK = 0xa87546;
+export const WOOD_LIGHT = 0xedd3a8;
+export const CREAM = 0xfff3dc;
+
+export const TOMATO = 0xe8896f;
+export const TOMATO_DARK = 0xc9674f;
+export const BUTTER = 0xffd67a;
+export const BUTTER_DARK = 0xdaa74c;
+
+export const LEAF = 0x5bb45c;
+export const LEAF_DARK = 0x42954b;
+export const LEAF_LIGHT = 0x8ad97c;
+
+export const WATER = 0x7fcbe8;
+export const WATER_LIGHT = 0xb3e4f4;
+export const SKY_BLUE = 0x6fb7e0;
+export const SKY_BLUE_DARK = 0x4a8fba;
+
+export const ROBOT_BLUE = 0x6fb7e0;
+export const ROBOT_BLUE_DARK = 0x4685ac;
+export const ROBOT_CREAM = 0xfff6e6;
 
 /** 调亮（amount>0，往白走）或调暗（amount<0，往黑走）。 */
 export function shade(color: number, amount: number): number {
@@ -18,58 +56,74 @@ export function shade(color: number, amount: number): number {
   return (channel((color >> 16) & 255) << 16) | (channel((color >> 8) & 255) << 8) | channel(color & 255);
 }
 
-/** 地面软阴影。 */
+/** 地面软阴影（青草上的淡棕绿影）。 */
 export function softShadow(g: Graphics, cx: number, cy: number, rx: number, ry: number, alpha = 0.16): void {
-  g.ellipse(cx, cy, rx, ry).fill({ color: 0x1f2933, alpha });
+  g.ellipse(cx, cy, rx, ry).fill({ color: 0x35532f, alpha });
 }
 
-/** 立体方块的落点几何（细节往上面摆时用）。 */
-export interface BlockGeo {
-  x0: number;
-  x1: number;
-  /** 正面顶边（= 顶面底边）的 y。 */
-  yFront: number;
-  /** 顶面顶边的 y。 */
-  yTop: number;
-  bottom: number;
-}
-
-/** 斜俯视方块：一圈描边的正面 + 顶面。cx=中心 x，by=正面底边 y，h=正面高，d=顶面进深。 */
-export function block(g: Graphics, cx: number, by: number, w: number, h: number, d: number, front: number, top: number = shade(front, 0.2), r = 8): BlockGeo {
-  const x0 = cx - w / 2;
-  const x1 = cx + w / 2;
-  const yFront = by - h;
-  const yTop = yFront - d;
-  const inset = 1.5;
-  g.roundRect(x0, yTop, w, h + d, r).fill(front).stroke({ width: 3, color: INK });
-  g.moveTo(x0 + inset, yFront)
-    .lineTo(x0 + inset, yTop + r)
-    .arcTo(x0 + inset, yTop + inset, x0 + r, yTop + inset, r - inset)
-    .lineTo(x1 - r, yTop + inset)
-    .arcTo(x1 - inset, yTop + inset, x1 - inset, yTop + r, r - inset)
-    .lineTo(x1 - inset, yFront)
-    .closePath()
-    .fill(top);
-  g.moveTo(x0 + inset, yFront).lineTo(x1 - inset, yFront).stroke({ width: 2, color: INK, alpha: 0.22 });
-  g.roundRect(x0 + 7, yFront + 5, w - 14, 4, 2).fill({ color: 0xffffff, alpha: 0.22 });
-  return { x0, x1, yFront, yTop, bottom: by };
-}
-
-/** 一团圆（树冠、云）的并集描边：先各自描边，再整体填色盖掉内部的线。 */
-export function blob(g: Graphics, circles: readonly (readonly [number, number, number])[], fill: number, highlight: number = shade(fill, 0.22)): void {
-  for (const [x, y, r] of circles) g.circle(x, y, r).fill(fill).stroke({ width: 3, color: INK });
+/** 多个圆并成一个圆润剪影：先粗描边再整体填色盖掉内部线。 */
+export function unionCircles(
+  g: Graphics,
+  circles: readonly (readonly [number, number, number])[],
+  fill: number,
+  opts: { stroke?: number; width?: number } = {},
+): void {
+  const stroke = opts.stroke ?? INK;
+  const width = (opts.width ?? 2.2) * 2.2;
+  if (opts.width !== 0) {
+    for (const [x, y, r] of circles) g.circle(x, y, r).fill(fill).stroke({ width, color: stroke });
+  } else {
+    for (const [x, y, r] of circles) g.circle(x, y, r).fill(fill);
+  }
   for (const [x, y, r] of circles) g.circle(x, y, r).fill(fill);
-  for (const [x, y, r] of circles) g.circle(x - r * 0.28, y - r * 0.32, r * 0.42).fill({ color: highlight, alpha: 0.7 });
+}
+
+/** 青青草原的蓬松白云：几团圆弧 + 平底，底沿带一点浅蓝阴影（无粗描边）。 */
+export function puffyCloud(g: Graphics, cx: number, cy: number, s: number, fill: number = CLOUD, shadeColor: number = CLOUD_SHADE): void {
+  const circles: [number, number, number][] = [
+    [cx - 30 * s, cy + 2 * s, 14 * s],
+    [cx - 10 * s, cy - 8 * s, 20 * s],
+    [cx + 14 * s, cy - 3 * s, 16 * s],
+    [cx + 32 * s, cy + 4 * s, 11 * s],
+  ];
+  // 先画浅蓝底影（下沿偏下一点点，露出软边）
+  for (const [x, y, r] of circles) g.circle(x, y + 2.2 * s, r).fill(shadeColor);
+  g.roundRect(cx - 42 * s, cy + 4 * s, 84 * s, 14 * s, 7 * s).fill(shadeColor);
+  for (const [x, y, r] of circles) g.circle(x, y, r).fill(fill);
+  g.roundRect(cx - 42 * s, cy + 2 * s, 84 * s, 14 * s, 7 * s).fill(fill);
+}
+
+/** 圆角面板（带柔棕描边/可选底影）。 */
+export function roundPanel(
+  g: Graphics,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  opts: { fill: number; stroke?: number; width?: number; inner?: number } = { fill: CREAM },
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  if (opts.width !== 0) g.roundRect(x, y, w, h, radius).fill(opts.fill).stroke({ width: opts.width ?? 2.4, color: opts.stroke ?? INK });
+  else g.roundRect(x, y, w, h, radius).fill(opts.fill);
+  if (opts.inner !== undefined) {
+    const inset = 3;
+    g.roundRect(x + inset, y + inset, w - inset * 2, h - inset * 2, Math.max(2, radius - inset)).stroke({ width: 1.2, color: opts.inner, alpha: 0.8 });
+  }
+}
+
+/** 机器人关节：奶油黄圆环 + 柔棕墨心（肩/肘/腕/胯/膝通用）。 */
+export function joint(g: Graphics, x: number, y: number, r: number, fill: number = BUTTER): void {
+  g.circle(x, y, r).fill(fill).stroke({ width: 2, color: INK });
+  g.circle(x, y, Math.max(1, r * 0.34)).fill(INK);
 }
 
 export interface LabelOpts {
   color?: number;
   weight?: '400' | '500' | '600' | '700' | '800';
   align?: 'left' | 'center' | 'right';
-  /** 描边色（压在彩色底上的白字用）。 */
   stroke?: number;
   strokeWidth?: number;
-  /** 换字体（艺术字木牌用 KAITI）。 */
   font?: string;
 }
 
@@ -97,14 +151,14 @@ export function centered(text: string, size: number, opts: LabelOpts = {}): Text
   return view;
 }
 
-/** 铭牌：圆角白底 + 居中字。 */
+/** 铭牌：奶油底圆角木牌 + 暖棕字（青青草原风）。 */
 export function plate(text: string, cx: number, cy: number, opts: { w?: number; size?: number; bg?: number; fg?: number } = {}): Container {
   const size = opts.size ?? 12;
-  const view = centered(text, size, { color: opts.fg ?? INK });
-  const w = opts.w ?? Math.max(44, view.width + 20);
-  const h = size + 11;
+  const view = centered(text, size, { color: opts.fg ?? WOOD_DARK, weight: '800' });
+  const w = opts.w ?? Math.max(48, view.width + 24);
+  const h = size + 12;
   const g = new Graphics();
-  g.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2).fill(opts.bg ?? 0xfffdf5).stroke({ width: 2.5, color: INK });
+  g.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2).fill(opts.bg ?? CREAM).stroke({ width: 2.2, color: INK });
   view.position.set(cx, cy);
   const group = new Container();
   group.addChild(g, view);
@@ -113,11 +167,10 @@ export function plate(text: string, cx: number, cy: number, opts: { w?: number; 
 
 export interface Bubble {
   view: Container;
-  /** 换字并按新字重排底框。 */
   setText: (text: string) => void;
 }
 
-/** 对话气泡：原点在尾巴尖（摆在哪就指向哪）。 */
+/** 对话气泡：原点在尾巴尖（摆在哪就指向哪）；白羊风白底柔棕描边。 */
 export function bubble(text: string, size = 12, opts: { bg?: number; fg?: number; tail?: boolean } = {}): Bubble {
   const bg = opts.bg ?? 0xffffff;
   const g = new Graphics();
@@ -129,10 +182,10 @@ export function bubble(text: string, size = 12, opts: { bg?: number; fg?: number
     const w = words.width + padX * 2;
     const h = words.height + padY * 2;
     g.clear();
-    g.roundRect(-w / 2, -h - 4, w, h, Math.min(12, h / 2)).fill(bg).stroke({ width: 2.5, color: INK });
+    g.roundRect(-w / 2, -h - 4, w, h, Math.min(12, h / 2)).fill(bg).stroke({ width: 2.2, color: INK });
     if (opts.tail !== false) {
-      g.poly([-7, -5, 7, -5, 0, 6]).fill(bg).stroke({ width: 2.5, color: INK, join: 'round' });
-      g.rect(-5.5, -7, 11, 4).fill(bg);
+      g.poly([-7, -5, 7, -5, 0, 6]).fill(bg).stroke({ width: 2.3, color: INK, join: 'round' });
+      g.rect(-5.5, -7.5, 11, 4.5).fill(bg);
     }
     words.position.set(-words.width / 2, -h - 4 + padY);
   };

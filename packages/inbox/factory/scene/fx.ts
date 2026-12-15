@@ -3,7 +3,7 @@
  * 粒子用对象池（三种现生成的贴图），飘字用完即毁；全部挂在场景最上层。
  */
 import { Container, Graphics, Sprite, type Renderer, type Texture } from 'pixi.js';
-import { INK, centered, lerp } from './art';
+import { BUTTER, CREAM, FONT, INK, LEAF, SKY_BLUE, TOMATO, WATER_LIGHT, centered, lerp } from './art';
 
 interface Particle {
   sprite: Sprite;
@@ -44,8 +44,8 @@ export interface Fx {
   destroy: () => void;
 }
 
-const CONFETTI = [0xe05d75, 0xffb020, 0x6fbf5a, 0x4a90d9, 0x9b6dd6, 0x3a9ba8];
-const SPARKS = [0xfff3b0, 0xffd166, 0xff9f43];
+const CONFETTI = [TOMATO, BUTTER, LEAF, CREAM, SKY_BLUE, WATER_LIGHT];
+const SPARKS = [CREAM, BUTTER, SKY_BLUE];
 const MAX_PARTICLES = 420;
 
 export function createFx(renderer: Renderer): Fx {
@@ -167,7 +167,7 @@ export function createFx(renderer: Renderer): Fx {
       }
     },
     floatText: (x, y, text, color = 0xffffff) => {
-      const words = centered(text, 17, { color, stroke: INK, strokeWidth: 4.5, weight: '800' });
+      const words = centered(text, 17, { color, stroke: INK, strokeWidth: 4.5, weight: '800', font: FONT });
       words.position.set(x, y);
       view.addChild(words);
       floats.push({ view: words, x, y, age: 0 });

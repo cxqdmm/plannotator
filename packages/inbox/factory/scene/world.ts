@@ -8,7 +8,7 @@
  */
 import 'pixi.js/unsafe-eval';
 import { Application, Container } from 'pixi.js';
-import { bubble, clamp } from './art';
+import { CREAM, WOOD_DARK, bubble, clamp } from './art';
 import { createSfx } from './audio';
 import { createBuildings, type OpenKey } from './buildings';
 import { createCrates } from './crates';
@@ -48,7 +48,7 @@ export async function createFactoryWorld(
 ): Promise<FactoryWorld> {
   const app = new Application();
   await app.init({
-    background: 0x9ccb70,
+    background: 0x7bc964,
     antialias: true,
     resizeTo: mount,
     resolution: Math.min(window.devicePixelRatio || 1, 2),
@@ -67,7 +67,7 @@ export async function createFactoryWorld(
   };
 
   // 悬停名牌（厂房用；箱子和工人有自己的名字气泡）。
-  const tip = bubble('', 12, { bg: 0x2b3440, fg: 0xffffff });
+  const tip = bubble('', 12, { bg: CREAM, fg: WOOD_DARK });
   tip.view.visible = false;
   fx.view.addChild(tip.view);
   let tipFor: Container | null = null;
@@ -256,13 +256,13 @@ export async function createFactoryWorld(
         case 'new-order': {
           say('pop');
           const at = place(event.req, { x: WORLD_W / 2, y: 430 });
-          fx.floatText(at.x, at.y - 130, xpWord(event.xp, '新工单'), 0xfff3b0);
+          fx.floatText(at.x, at.y - 130, xpWord(event.xp, '新工单'), 0xfff6cf);
           break;
         }
         case 'advance': {
           say('advance');
           const at = place(event.req, { x: WORLD_W / 2, y: 430 });
-          fx.floatText(at.x, at.y - 66, xpWord(event.xp, event.label), 0x7ee2a8);
+          fx.floatText(at.x, at.y - 66, xpWord(event.xp, event.label), 0xa8e2a0);
           break;
         }
         case 'ship': {
@@ -272,7 +272,7 @@ export async function createFactoryWorld(
           workers.cheer(event.req);
           const at = place(event.req, { x: WORLD_W / 2, y: 430 });
           fx.confetti(at.x, at.y - 60, 46);
-          fx.floatText(at.x, at.y - 210, xpWord(event.xp, '完工'), 0xffd166);
+          fx.floatText(at.x, at.y - 210, xpWord(event.xp, '完工'), 0xffd67a);
           break;
         }
         case 'store':
@@ -282,29 +282,29 @@ export async function createFactoryWorld(
         case 'start': {
           say('click');
           const at = place(event.req, { x: WORLD_W / 2, y: 430 });
-          fx.floatText(at.x, at.y - 66, '开工!', 0x7ee2a8);
+          fx.floatText(at.x, at.y - 66, '开工!', 0xa8e2a0);
           break;
         }
         case 'alarm':
           say('alarm');
-          fx.floatText(TOWER.cx, 120, `厂长呼叫 · ${event.count} 件待签`, 0xffb020);
+          fx.floatText(TOWER.cx, 120, `厂长呼叫 · ${event.count} 件待签`, 0xffe08a);
           break;
         case 'stamp':
           say('stamp');
           fx.shake(5);
           fx.confetti(TOWER.cx, 140, 30);
-          fx.floatText(TOWER.cx, 120, '✓ 已签字', 0x7ee2a8);
+          fx.floatText(TOWER.cx, 120, '✓ 已签字', 0xa8e2a0);
           break;
         case 'deliver': {
           say('ding');
           const at = place(event.req, { x: STORE.cx, y: STORE.by });
-          fx.floatText(at.x, at.y - 96, xpWord(event.xp, '交付'), 0x7cc0ff);
+          fx.floatText(at.x, at.y - 96, xpWord(event.xp, '交付'), 0xb3e4f4);
           break;
         }
         case 'verdict': {
           say(event.approved ? 'coin' : 'stamp');
           const at = place(event.req, { x: STORE.cx, y: STORE.by });
-          fx.floatText(at.x, at.y - 96, xpWord(event.xp, event.approved ? '批准' : '退回'), event.approved ? 0xffd166 : 0xff9fb2);
+          fx.floatText(at.x, at.y - 96, xpWord(event.xp, event.approved ? '批准' : '退回'), event.approved ? 0xffd67a : 0xffb3c1);
           if (event.approved) fx.confetti(at.x, at.y - 60, 24);
           break;
         }

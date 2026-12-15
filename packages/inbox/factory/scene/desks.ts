@@ -1,12 +1,26 @@
 /**
- * 园圃 · 需求树圃（owner 2026-12-12「办公桌改园圃种树：需求=树，干活=浇水施肥」）:
- * 一个土堆 = 一张在線工单的需求之树，坑位固定（layout.pitAt），树圃按读书序落坑、离场补洞。
- * 空坑画淡色土圃地贴（标准 2×4=8 常驻，第三排按需现形）；需求木牌立在圃边（crates 画），
- * 树按阶段长个：design=破土芽 → dev=小树 → qa=孕蕾 → code-review=开花 → done=金果满枝；
- * 完工盖金印章 + 亮「入仓」；园丁围着树浇水施肥（workers 画）。点树圃 = 打开这张单的档案。
+ * 猫头鹰重工 2D · 青青草原风需求树圃（owner 2026-12-16「喜羊羊灰太狼那种青青草原风格」）:
+ * 一个土堆 = 一张在线工单的需求之树，坑位固定（layout.pitAt），树圃按读书序落坑。
+ * 树按阶段长个：design=破土芽 → design-review=展叶苗 → dev=小树 → qa=孕蕾 →
+ * code-review=开花 → done=金果满枝。木牌/旗杆/阶段牌/小花灯/入仓钮全部圆润柔色化。
  */
 import { Container, Graphics, Rectangle, type Text } from 'pixi.js';
-import { INK, blob, centered, softShadow } from './art';
+import {
+  BUTTER,
+  CREAM,
+  GRASS_LIGHT,
+  INK,
+  LEAF,
+  LEAF_DARK,
+  LEAF_LIGHT,
+  PATH,
+  TOMATO,
+  WOOD,
+  WOOD_DARK,
+  centered,
+  softShadow,
+  unionCircles,
+} from './art';
 import { DESKS, MAX_DESKS, pitAt } from './layout';
 import { type CrateView } from '../model';
 import { requirementStageLabel } from '@plannotator/core/requirements-types';
@@ -14,13 +28,9 @@ import { requirementStageLabel } from '@plannotator/core/requirements-types';
 interface Desk {
   req: string;
   view: Container;
-  /** 需求之树（相对土堆顶画，阶段变了整株重绘）。 */
   plant: Graphics;
-  /** 完工才现形的「入仓」贴纸按钮。 */
   storeBtn: Container;
-  /** 完工金印章。 */
   stamp: Graphics;
-  /** 旗杆组：小旗（需求色/完工染绿）+ 阶段小牌 + 状态灯笼（独立一根,圃右后方）。 */
   flag: Graphics;
   sign: Graphics;
   stage: Text;
@@ -28,20 +38,15 @@ interface Desk {
   glow: Graphics;
   working: boolean;
   done: boolean;
-  /** 当前阶段（1..6）；变了就重绘树 + 成长弹跳。 */
   step: number;
-  /** 成长弹跳的剩余时长（<=0 不弹）。 */
   grow: number;
-  /** 自己占的坑位（读书序）；补洞时换坑。 */
   slot: number;
   dying: number;
 }
 
 export interface DesksHooks {
   openDossier: (req: string) => void;
-  /** 点完工树旁的「入仓」按钮（owner 2026-12-11「桌旁加入仓按钮,已完成的才能入仓」）。 */
   archive: (req: string) => void;
-  /** 阶段推进时在树冠扬一把土屑（world 接 fx.puff）。 */
   puff: (x: number, y: number, count?: number) => void;
   swallowed: () => boolean;
 }
@@ -52,85 +57,105 @@ export interface Desks {
   setDesks: (list: CrateView[]) => void;
 }
 
-const SOIL = 0xa8845c;
-const SOIL_DARK = 0x8a6a4a;
-const SOIL_TOP = 0xb8966c;
 /** 土堆顶（树根的 y）。 */
 const MTOP = -26;
 
-/** 在 (0,0)=土堆顶处画树：阶段 1-2 是芽/苗，3 起是木干+树冠，越往后越高越大。 */
+/** 圆润小叶子。 */
+function leaf(g: Graphics, x: number, y: number, len: number, ang: number, fill: number): void {
+  const cos = Math.cos(ang);
+  const sin = Math.sin(ang);
+  const nx = -sin;
+  const ny = cos;
+  const w = len * 0.38;
+  g.moveTo(x, y)
+    .quadraticCurveTo(x + cos * len * 0.45 + nx * w, y + sin * len * 0.45 + ny * w, x + cos * len, y + sin * len)
+    .quadraticCurveTo(x + cos * len * 0.45 - nx * w, y + sin * len * 0.45 - ny * w, x, y)
+    .closePath()
+    .fill(fill)
+    .stroke({ width: 2, color: INK, join: 'round' });
+}
+
+/** 小雏菊/樱花。 */
+function blossom(g: Graphics, x: number, y: number, r: number, petal: number, center: number): void {
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
+    g.circle(x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.78).fill(petal);
+  }
+  g.circle(x, y, r * 0.56).fill(center);
+}
+
+/** 圆团树冠（青青草原风）。 */
+function fluffyCanopy(g: Graphics, cx: number, cy: number, r: number): void {
+  unionCircles(
+    g,
+    [
+      [cx - r * 0.5, cy + r * 0.08, r * 0.64],
+      [cx + r * 0.5, cy + r * 0.06, r * 0.66],
+      [cx, cy - r * 0.32, r * 0.8],
+    ],
+    LEAF,
+    { width: 2.2 },
+  );
+  g.circle(cx - r * 0.3, cy - r * 0.38, r * 0.3).fill(LEAF_LIGHT);
+}
+
+/** 在 (0,0)=土堆顶处画树：阶段 1-6。 */
 function drawTree(g: Graphics, step: number): void {
   g.clear();
   const s = Math.max(1, Math.min(6, step));
   if (s <= 2) {
-    // 破土的芽（design）/ 展叶的苗（design-review）
-    const h = s === 1 ? 16 : 28;
-    g.moveTo(0, 2).lineTo(0, -h).stroke({ width: 2.6, color: 0x4d8a3f, cap: 'round' });
+    const h = s === 1 ? 16 : 27;
+    g.moveTo(0, 4).quadraticCurveTo(0, -h * 0.4, 0, -h).stroke({ width: 3.2, color: LEAF_DARK, cap: 'round' });
     if (s === 1) {
-      g.ellipse(-6, -h - 1, 6, 3.6).fill(0x6fbf5a).stroke({ width: 1.8, color: INK });
-      g.ellipse(6, -h - 1, 6, 3.6).fill(0x6fbf5a).stroke({ width: 1.8, color: INK });
+      leaf(g, 0, -h + 2, 11, Math.PI * 0.92 + 0.25, LEAF);
+      leaf(g, 0, -h + 2, 11, -0.25, LEAF_LIGHT);
     } else {
-      g.ellipse(-9, -h + 3, 7, 4.2).fill(0x6fbf5a).stroke({ width: 1.8, color: INK });
-      g.ellipse(9, -h + 3, 7, 4.2).fill(0x6fbf5a).stroke({ width: 1.8, color: INK });
-      g.ellipse(-6, -h - 5, 6, 3.8).fill(0x5ea24e).stroke({ width: 1.8, color: INK });
-      g.ellipse(6, -h - 5, 6, 3.8).fill(0x5ea24e).stroke({ width: 1.8, color: INK });
+      leaf(g, 0, -h + 6, 15, Math.PI * 0.62, LEAF);
+      leaf(g, 0, -h + 6, 15, Math.PI * 0.38, LEAF_LIGHT);
+      leaf(g, 0, -h - 2, 13, -0.55, LEAF_LIGHT);
+      leaf(g, 0, -h - 2, 13, Math.PI + 0.55, LEAF);
+      g.circle(0, -h - 12, 3.2).fill(BUTTER).stroke({ width: 1.5, color: INK });
     }
     return;
   }
-  const grow = (s - 3) / 3; // dev→done 0..1
-  const trunkH = 40 + grow * 48;
-  const trunkW = 6 + grow * 3;
-  const r = 20 + grow * 16;
-  // 树干 + 一根小枝
-  g.roundRect(-trunkW / 2, -trunkH, trunkW, trunkH + 4, 2).fill(0x8a6a4a).stroke({ width: 2.4, color: INK });
-  g.moveTo(0, -trunkH + 8).lineTo(trunkW * 1.7, -trunkH - 10).stroke({ width: 2, color: 0x8a6a4a, cap: 'round' });
-  // 树冠
-  blob(
-    g,
-    [
-      [-r * 0.55, -trunkH - r * 0.35, r * 0.62],
-      [r * 0.55, -trunkH - r * 0.42, r * 0.66],
-      [0, -trunkH - r * 0.92, r * 0.72],
-    ],
-    0x5ea24e,
-  );
-  const cy = -trunkH - r * 0.5;
-  // 孕蕾（qa 起）
+  const grow = (s - 3) / 3;
+  const trunkH = 40 + grow * 44;
+  const trunkW = 8 + grow * 2;
+  const r = 27 + grow * 11;
+  g.moveTo(-trunkW * 0.8, 4)
+    .quadraticCurveTo(-trunkW * 0.55, -trunkH * 0.4, -trunkW * 0.42, -trunkH)
+    .lineTo(trunkW * 0.42, -trunkH)
+    .quadraticCurveTo(trunkW * 0.55, -trunkH * 0.4, trunkW * 0.8, 4)
+    .closePath()
+    .fill(WOOD_DARK)
+    .stroke({ width: 2.5, color: INK, join: 'round' });
+  const cy = -trunkH - r * 0.36;
+  fluffyCanopy(g, 0, cy, r);
   if (s >= 4) {
     for (const [bx, by] of [
-      [-r * 0.7, cy - r * 0.2],
-      [r * 0.75, cy + r * 0.05],
-      [r * 0.1, cy - r * 0.78],
+      [-r * 0.66, cy - r * 0.06],
+      [r * 0.66, cy + r * 0.1],
     ] as const) {
-      g.circle(bx, by, 3.4).fill(0xff9fb2).stroke({ width: 1.6, color: INK });
+      g.circle(bx, by, 3.6).fill(TOMATO);
     }
   }
-  // 开花（code-review 起）：五瓣小白花
   if (s >= 5) {
-    for (const [fx, fy] of [
-      [-r * 0.25, cy - r * 0.45],
-      [r * 0.55, cy - r * 0.35],
-      [-r * 0.6, cy + r * 0.3],
-      [r * 0.15, cy + r * 0.42],
+    for (const [fx, fy, fr] of [
+      [-r * 0.26, cy - r * 0.42, 4.4],
+      [r * 0.58, cy - r * 0.26, 4.2],
+      [-r * 0.56, cy + r * 0.28, 4.2],
     ] as const) {
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2;
-        g.circle(fx + Math.cos(a) * 4, fy + Math.sin(a) * 4, 2.6).fill(0xfffdf5).stroke({ width: 1.2, color: INK });
-      }
-      g.circle(fx, fy, 2.2).fill(0xffd166);
+      blossom(g, fx, fy, fr, 0xfff8f0, BUTTER);
     }
   }
-  // 结金果（done）：金果满枝
   if (s >= 6) {
     for (const [fx, fy] of [
-      [-r * 0.5, cy + r * 0.38],
-      [r * 0.42, cy + r * 0.32],
-      [r * 0.05, cy - r * 0.55],
-      [-r * 0.72, cy - r * 0.08],
-      [r * 0.72, cy - r * 0.14],
+      [-r * 0.5, cy + r * 0.36],
+      [r * 0.42, cy + r * 0.3],
+      [r * 0.05, cy - r * 0.52],
+      [-r * 0.66, cy - r * 0.06],
     ] as const) {
-      g.circle(fx, fy + 2, 5).fill(0xffd166).stroke({ width: 1.8, color: INK });
-      g.circle(fx - 1.4, fy + 0.6, 1.3).fill({ color: 0xfff3b0, alpha: 0.9 });
+      g.circle(fx, fy, 6).fill(BUTTER).stroke({ width: 2, color: INK });
     }
   }
 }
@@ -138,7 +163,6 @@ function drawTree(g: Graphics, step: number): void {
 export function createDesks(hooks: DesksHooks): Desks {
   const view = new Container();
   view.sortableChildren = true;
-  // 坑位地贴压在最底下（树圃 zIndex = 基线 y）。只画几何，不标序号（owner 2026-12-11）。
   const pits = new Container();
   const pitsG = new Graphics();
   pits.zIndex = 1;
@@ -146,24 +170,15 @@ export function createDesks(hooks: DesksHooks): Desks {
   view.addChild(pits);
   const live = new Map<string, Desk>();
 
-  /** 空坑土圃地贴：常驻 2×4=8，第三排按需（有单占到就现形下一整排）。 */
+  /** 空坑：淡色草地虚位 + 小雏菊点缀（常驻 2×4，第三排按需）。 */
   const drawPits = (occupied: Set<number>, count: number): void => {
-    // 重画几何；编号文字摘旧换新（pitsG 常驻，绝不能销毁）。
     pitsG.clear();
-    for (const child of [...pits.children]) {
-      if (child !== pitsG) {
-        pits.removeChild(child);
-        child.destroy({ children: true });
-      }
-    }
     const shownRows = Math.min(3, Math.max(DESKS.pitRows, Math.ceil(Math.min(count, MAX_DESKS) / DESKS.cols)));
     const total = Math.min(MAX_DESKS, shownRows * DESKS.cols);
     for (let i = 0; i < total; i++) {
       if (occupied.has(i)) continue;
       const at = pitAt(i);
-      pitsG.ellipse(at.x, at.by - 6, 88, 17).fill({ color: SOIL_DARK, alpha: 0.1 }).stroke({ width: 2, color: SOIL_DARK, alpha: 0.28 });
-      pitsG.moveTo(at.x - 52, at.by - 8).lineTo(at.x - 20, at.by - 12).stroke({ width: 1.6, color: SOIL_DARK, alpha: 0.3 });
-      pitsG.moveTo(at.x + 16, at.by - 4).lineTo(at.x + 52, at.by - 8).stroke({ width: 1.6, color: SOIL_DARK, alpha: 0.3 });
+      pitsG.ellipse(at.x, at.by - 4, 96, 19).fill({ color: GRASS_LIGHT, alpha: 0.4 }).stroke({ width: 2, color: CREAM, alpha: 0.5 });
     }
   };
 
@@ -171,88 +186,50 @@ export function createDesks(hooks: DesksHooks): Desks {
     const node = new Container();
     const at = pitAt(slot);
     const g = new Graphics();
-    const accent = data.color;
-    // ── 花圃色圈（原需求色地垫的园圃版）:需求色低饱和圈出这块圃的身份 ──
-    g.ellipse(0, 2, 100, 18).fill({ color: accent, alpha: 0.15 }).stroke({ width: 2, color: INK, alpha: 0.22 });
-    // ── 土堆本体 ──
-    softShadow(g, 0, 5, 86, 14, 0.2);
-    g.ellipse(0, -6, 84, 22).fill(SOIL).stroke({ width: 3, color: INK });
-    g.ellipse(-18, -12, 42, 11).fill(SOIL_TOP);
-    g.ellipse(30, -2, 34, 8).fill({ color: SOIL_DARK, alpha: 0.35 });
-    for (const [sx, sy] of [
-      [-52, 2],
-      [-8, 6],
-      [44, 4],
-      [12, -14],
-      [-32, -8],
-    ] as const) {
-      g.circle(sx, sy, 1.8).fill({ color: SOIL_DARK, alpha: 0.5 });
-    }
-    // 基部草丛
-    for (const [gx, s] of [
-      [-78, 1],
-      [72, 0.85],
-      [-58, 0.7],
-      [88, 0.7],
-    ] as const) {
-      for (const [dx, h] of [
-        [-3, 7],
-        [0, 9],
-        [3, 6],
-      ] as const) {
-        g.moveTo(gx + dx * s, 2).lineTo(gx + dx * s + 1, 2 - h * s).stroke({ width: 1.8, color: 0x6fbf5a, cap: 'round' });
-      }
-    }
 
-    // ── 需求之树（树根在土堆顶，风吹轻摆，阶段推进整株重绘）──
+    // ── 花圃边：沙色外圈 + 暖棕土堆（大色块，无碎点/碎草）──
+    softShadow(g, 0, 5, 92, 16, 0.16);
+    g.ellipse(0, 1, 108, 21).fill(PATH).stroke({ width: 2.3, color: INK });
+    g.ellipse(0, -4, 84, 20).fill(0xb07a50).stroke({ width: 2.4, color: INK });
+    g.ellipse(-18, -10, 38, 8).fill(0xc99a6c);
+
+    // ── 需求之树 ──
     const plant = new Graphics();
     plant.position.set(0, MTOP);
     drawTree(plant, data.step);
 
-    // ── 旗杆（独立一根,圃右后方,owner 2026-12-12「旗子与需求牌分离」）:
-    // 顶端小旗（需求色/完工染绿）+ 旗下阶段小牌 + 杆侧状态灯笼 ──
+    // ── 暖木旗杆 + 小彩旗 + 奶油阶段牌 + 小花灯 ──
     const flagPole = new Graphics();
-    flagPole.roundRect(126, -144, 3.5, 144, 1.5).fill(0x9c7a4e).stroke({ width: 1.8, color: INK });
+    flagPole.roundRect(124, -146, 5, 148, 2.5).fill(WOOD).stroke({ width: 2, color: INK });
     const flag = new Graphics();
-    flag.moveTo(0, 0).lineTo(22, 5).lineTo(0, 12).closePath().fill(0xffffff).stroke({ width: 2, color: INK, join: 'round' });
-    flag.tint = accent;
-    flag.position.set(127, -136);
-    // 阶段小牌（完工染绿）
+    flag.poly([0, 0, 28, 4, 21, 9, 28, 15, 0, 13]).fill(0xffffff).stroke({ width: 2, color: INK, join: 'round' });
+    flag.position.set(128, -142);
     const sign = new Graphics();
-    sign.roundRect(102, -112, 52, 20, 4).fill(0xfffdf5).stroke({ width: 2.4, color: INK });
-    sign.circle(128, -112, 2).fill(0x9c7a4e);
-    const stage = centered(requirementStageLabel(data.stage as never), 10, { color: 0x2b3440, weight: '800' });
-    stage.position.set(128, -102);
-    // 状态灯笼：干活呼吸亮 / 完工常亮 / 空闲暗（原台灯的园圃版）
+    sign.roundRect(96, -118, 62, 22, 9).fill(CREAM).stroke({ width: 2, color: INK });
+    const stage = centered(requirementStageLabel(data.stage as never), 10, { color: WOOD_DARK, weight: '800' });
+    stage.position.set(127, -107);
     const glow = new Graphics();
-    glow.circle(116, -66, 15).fill({ color: 0xffd166, alpha: 0.32 });
+    glow.circle(112, -66, 16).fill({ color: BUTTER, alpha: 0.3 });
     const lantern = new Graphics();
-    lantern.moveTo(126, -80).lineTo(116, -74).stroke({ width: 2, color: INK, cap: 'round' });
-    lantern.roundRect(111, -74, 10, 12, 3).fill(0xfff3b0).stroke({ width: 2, color: INK });
-    lantern.roundRect(113, -76, 6, 3, 1.5).fill(0x9c7a4e);
+    lantern.moveTo(124, -82).lineTo(112, -76).stroke({ width: 2, color: WOOD_DARK });
+    lantern.circle(112, -66, 8.5).fill(CREAM).stroke({ width: 2, color: INK });
+    lantern.circle(112, -66, 4).fill(BUTTER);
 
-    // ── 完工金印章（完工才现形，盖在土堆前坡）──
     const stamp = new Graphics();
-    stamp.circle(0, 0, 13).fill(0xffd166).stroke({ width: 2.6, color: INK });
-    stamp.moveTo(-5, 0).lineTo(-1, 5).lineTo(6, -5).stroke({ width: 3, color: 0x2b3440, cap: 'round', join: 'round' });
-    stamp.position.set(58, -26);
+    stamp.circle(58, -26, 13.5).fill(LEAF).stroke({ width: 2.2, color: INK });
+    stamp.moveTo(53, -26).lineTo(57, -21).lineTo(64, -31).stroke({ width: 2.8, color: CREAM, cap: 'round', join: 'round' });
     stamp.visible = false;
 
-    // 入仓按钮（完工才现形，悬在树顶上方）。
     const storeBtn = new Container();
     const btnBg = new Graphics();
-    btnBg.roundRect(-34, -14, 68, 26, 13).fill(0xffb020).stroke({ width: 2.5, color: INK });
-    const btnIcon = new Graphics();
-    btnIcon.roundRect(-26, -7, 13, 11, 2.5).fill(0xfffdf5).stroke({ width: 2, color: INK });
-    btnIcon.moveTo(-26, -2.5).lineTo(-13, -2.5).stroke({ width: 1.5, color: INK });
-    btnIcon.moveTo(-22.5, -7).lineTo(-16.5, -7).lineTo(-19.5, -11).closePath().fill(0xfffdf5).stroke({ width: 1.5, color: INK, join: 'round' });
-    const btnLabel = centered('入仓', 11.5, { color: 0x2b3440, weight: '800' });
-    btnLabel.position.set(7, 0);
-    storeBtn.addChild(btnBg, btnIcon, btnLabel);
-    storeBtn.position.set(0, -192);
+    btnBg.roundRect(-36, -15, 72, 28, 14).fill(CREAM).stroke({ width: 2.2, color: INK });
+    const btnLabel = centered('入仓', 11.5, { color: WOOD_DARK, weight: '800' });
+    btnLabel.position.set(0, -1);
+    storeBtn.addChild(btnBg, btnLabel);
+    storeBtn.position.set(0, -196);
     storeBtn.eventMode = 'static';
     storeBtn.cursor = 'pointer';
-    storeBtn.hitArea = new Rectangle(-36, -16, 72, 30);
+    storeBtn.hitArea = new Rectangle(-40, -17, 80, 32);
     storeBtn.on('pointertap', (event) => {
       event.stopPropagation();
       if (!hooks.swallowed()) hooks.archive(data.req);
@@ -261,7 +238,6 @@ export function createDesks(hooks: DesksHooks): Desks {
     node.addChild(g, plant, flagPole, flag, sign, stage, glow, lantern, stamp, storeBtn);
     node.eventMode = 'static';
     node.cursor = 'pointer';
-    // 命中区盖住树冠顶、右后旗杆顶与入仓钮（-218）；需求木牌在 crates 层有自己的命中区。
     node.hitArea = new Rectangle(-120, -240, 280, 268);
     node.on('pointertap', () => {
       if (!hooks.swallowed()) hooks.openDossier(data.req);
@@ -288,7 +264,6 @@ export function createDesks(hooks: DesksHooks): Desks {
 
     node.position.set(at.x, at.by);
     node.zIndex = at.by;
-
     return desk;
   };
 
@@ -305,7 +280,6 @@ export function createDesks(hooks: DesksHooks): Desks {
         live.set(data.req, desk);
         view.addChild(desk.view);
       }
-      // 补洞：离场把它后面的单往前挪，树圃平滑跳去新坑。
       desk.slot = index;
       const at = pitAt(index);
       desk.view.position.set(at.x, at.by);
@@ -313,18 +287,15 @@ export function createDesks(hooks: DesksHooks): Desks {
       desk.working = data.working;
       const label = requirementStageLabel(data.stage as never);
       if (desk.stage.text !== label) desk.stage.text = label;
-      // 阶段推进：整株重绘 + 成长弹跳 + 扬一把土屑。
       if (desk.step !== data.step) {
         desk.step = data.step;
         drawTree(desk.plant, desk.step);
         desk.grow = 0.5;
         hooks.puff(desk.view.position.x + 18, desk.view.position.y - 96, 5);
       }
-      // 完工：入仓按钮现形、金印章盖上，树上金果满枝（drawTree 里 step=6 画）；
-      // 旗染绿、阶段牌染绿。
       desk.done = data.done;
-      desk.sign.tint = data.done ? 0xbfe8b0 : 0xffffff;
-      desk.flag.tint = data.done ? 0x2fd576 : data.color;
+      desk.sign.tint = data.done ? 0xf0f7dc : 0xffffff;
+      desk.flag.tint = data.done ? 0x8ad97c : data.color;
       desk.stamp.visible = data.done;
       desk.storeBtn.visible = data.done;
     });
@@ -348,7 +319,6 @@ export function createDesks(hooks: DesksHooks): Desks {
           }
           continue;
         }
-        // 树摆：干活时风更欢（园丁围着浇水，树也精神）。
         desk.plant.rotation = Math.sin(t * (desk.working ? 3.1 : 1.7) + desk.slot * 1.7) * (desk.working ? 0.045 : 0.022);
         if (desk.grow > 0) {
           desk.grow = Math.max(0, desk.grow - dt);
@@ -357,13 +327,11 @@ export function createDesks(hooks: DesksHooks): Desks {
         } else {
           desk.plant.scale.set(1);
         }
-        // 入仓按钮:完工树专属,轻轻呼吸引人点。
         if (desk.storeBtn.visible) {
           desk.storeBtn.scale.set(1 + Math.sin(t * 2.2) * 0.05);
         }
-        // 状态灯笼：完工常亮；干活呼吸；空闲暗。小旗迎风轻摆。
-        desk.lantern.alpha = desk.done ? 1 : desk.working ? 0.85 + Math.abs(Math.sin(t * 2.4)) * 0.15 : 0.45;
-        desk.glow.alpha = desk.done ? 0.26 : desk.working ? 0.3 + Math.abs(Math.sin(t * 2.4)) * 0.2 : 0.08;
+        desk.lantern.alpha = desk.done ? 1 : desk.working ? 0.86 + Math.abs(Math.sin(t * 2.4)) * 0.14 : 0.55;
+        desk.glow.alpha = desk.done ? 0.3 : desk.working ? 0.26 + Math.abs(Math.sin(t * 2.4)) * 0.18 : 0.1;
         desk.flag.rotation = Math.sin(t * 2.6 + (desk.slot % 4)) * 0.09;
       }
     },

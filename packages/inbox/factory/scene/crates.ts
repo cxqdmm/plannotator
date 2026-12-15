@@ -8,7 +8,7 @@
  * 牌上带阶段进度点、欠活角标、待签气泡与交付物数量字（点字开交付物面板）。
  */
 import { Container, Graphics, Rectangle, type Text } from 'pixi.js';
-import { INK, KAITI, bubble, centered, clamp, lerp, type Bubble } from './art';
+import { BUTTER, INK, LEAF, PATH_EDGE, TOMATO, WOOD_DARK, WOOD_LIGHT, bubble, centered, clamp, lerp, type Bubble } from './art';
 import { atDesk, deskCrateAt, pitAt } from './layout';
 import type { CrateView, StationId } from '../model';
 
@@ -86,8 +86,8 @@ export interface Crates {
   cheer: (req: string) => void;
 }
 
-const AMBER = 0xffb020;
-/** 命中区：整块宽木牌（两行版高 48）;待签/hover 名牌挂在 world 悬浮层,不占这区。 */
+const AMBER = BUTTER;
+/** 命中区：整块宽牌匾（两行版高 48）;待签/hover 名牌挂在 world 悬浮层,不占这区。 */
 const CRATE_HIT = new Rectangle(-97, -50, 194, 52);
 
 
@@ -102,27 +102,16 @@ export function createCrates(hooks: CrateHooks): Crates {
     const node = new Container();
     const body = new Container();
     const g = new Graphics();
-    g.ellipse(2, 1, 92, 7).fill({ color: 0x1f2933, alpha: 0.2 });
-    // 圃前木牌两行版（owner 2026-12-13「改成木牌;左边的红色去掉;文字改艺术字;
-    // 左右边距 20px,名字尽量展示长」）:暖木色拼板 + 板缝木纹 + 四角钉子,
-    // 第一行楷体艺术字全名,第二行左进度点右「果 ×N」。
-    g.roundRect(-95, -48, 190, 48, 6).fill(0xc9a27a).stroke({ width: 2.6, color: INK });
-    // 拼板缝 + 木纹
-    for (const sy of [-32, -16]) g.moveTo(-93, sy).lineTo(93, sy).stroke({ width: 1.8, color: 0xa0784e, alpha: 0.85 });
-    for (const [gy, gx0, gx1] of [[-40, -70, -20], [-24, 20, 60], [-9, -60, 30]] as const) {
-      g.moveTo(gx0, gy).lineTo(gx1, gy).stroke({ width: 1.2, color: 0xd9b98a, alpha: 0.8 });
-    }
-    // 四角钉子
-    for (const [nx, ny] of [[-80, -42], [80, -42], [-80, -6], [80, -6]] as const) {
-      g.circle(nx, ny, 1.8).fill(0x5b3f24);
-    }
+    g.ellipse(2, 3, 94, 8).fill({ color: 0x35532f, alpha: 0.14 });
+    // 圃前浅木牌（简化版）:一整块圆角浅木板 + 单一描边，内部只留文字/进度点/果数。
+    g.roundRect(-95, -48, 190, 48, 10).fill(WOOD_LIGHT).stroke({ width: 2.4, color: INK });
     const dots = new Graphics();
-    // 字用奶油白 + 深棕描边（画招牌的彩绘感,在木板上最清楚）
-    const title = centered(data.title.slice(0, 12), 13, { color: 0xfff8ec, stroke: 0x5b3f24, strokeWidth: 3.5, weight: '800', font: KAITI });
+    // 字用暖棕墨色（浅木牌上清晰又柔和）
+    const title = centered(data.title.slice(0, 12), 13, { color: INK, weight: '800' });
     title.position.set(0, -33);
-    // 交付物数量（文字;点击开交付物面板,接替退役的果子图标）
+    // 交付物数量（文字;点击开交付物面板）
     const dlvTag = new Container();
-    const dlvText = centered('果 ×0', 11, { color: 0xfff8ec, stroke: 0x5b3f24, strokeWidth: 3, weight: '800', font: KAITI });
+    const dlvText = centered('果 ×0', 11, { color: WOOD_DARK, weight: '800' });
     dlvTag.addChild(dlvText);
     dlvTag.position.set(56, -13);
     dlvTag.eventMode = 'static';
@@ -132,8 +121,8 @@ export function createCrates(hooks: CrateHooks): Crates {
 
     const badge = new Container();
     const badgeBg = new Graphics();
-    badgeBg.circle(0, 0, 9.5).fill(0xe05d75).stroke({ width: 2.5, color: INK });
-    const badgeText = centered('', 10.5, { color: 0xffffff, weight: '800' });
+    badgeBg.circle(0, 0, 9.5).fill(TOMATO).stroke({ width: 2.1, color: INK });
+    const badgeText = centered('', 10.5, { color: 0xfff8f2, weight: '800' });
     badge.addChild(badgeBg, badgeText);
     badge.position.set(86, -32);
 
@@ -162,7 +151,7 @@ export function createCrates(hooks: CrateHooks): Crates {
 
     // 等你留言红条（owner 2026-12-15「等你留言放在需求园圃上」）:木牌下方直接展示条数+摘要,
     // 点它开这个需求的等你面板（展开读全文/回复）。
-    const wait = bubble('', 9, { bg: 0xe05d75, fg: 0xffffff, tail: false });
+    const wait = bubble('', 9, { bg: 0xffe6df, fg: 0xa84f42, tail: false });
     wait.view.eventMode = 'static';
     wait.view.cursor = 'pointer';
     wait.view.visible = false;
@@ -173,11 +162,10 @@ export function createCrates(hooks: CrateHooks): Crates {
     });
 
     const ring = new Graphics();
-    ring.ellipse(0, 0, 35, 11).stroke({ width: 5, color: 0xffffff });
-    ring.ellipse(0, 0, 38, 13).stroke({ width: 2, color: INK, alpha: 0.5 });
+    ring.ellipse(0, 0, 102, 27).stroke({ width: 5, color: BUTTER });
     ring.visible = false;
     const marker = new Graphics();
-    marker.poly([-9, -13, 9, -13, 0, 0]).fill(AMBER).stroke({ width: 2.5, color: INK, join: 'round' });
+    marker.poly([-10, -13, 10, -13, 0, 0]).fill(BUTTER).stroke({ width: 2.2, color: INK, join: 'round' });
     marker.visible = false;
 
     node.addChild(ring, body, badge, marker);
@@ -251,7 +239,7 @@ export function createCrates(hooks: CrateHooks): Crates {
       crate.step = data.step;
       crate.dots.clear();
       for (let i = 0; i < 6; i++) {
-        crate.dots.circle(-80 + i * 9, -14, 2.6).fill(i < data.step ? data.color : { color: 0x5b3f24, alpha: 0.35 });
+        crate.dots.circle(-80 + i * 9, -14, 2.7).fill(i < data.step ? LEAF : { color: PATH_EDGE, alpha: 0.8 });
       }
     }
     if (crate.flag !== data.flag) {
