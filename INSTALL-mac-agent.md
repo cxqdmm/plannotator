@@ -169,3 +169,35 @@ opencode2 plugin list
 3. 收件箱地址 URL，以及「数字化工厂」入口在侧栏；
 4. 若装了 OpenCode 插件，说明已写入哪个配置文件、要重启 OpenCode；
 5. 中途哪一步没做成/需要用户手动做什么。
+
+## 8. 更新（已有安装，升级到新包）
+
+数据与代码分开存放，**换包不动数据**——收件箱/需求/审批、管家台账、聊天历史、
+偏好开关、电话簿、模型大脑会话（`~/plannotator-butler/state.json` 里的 sessionId，
+新二进制启动时自动续上）全部保留。启动时被覆盖的只有三样**配置类**文件：
+`~/plannotator-butler/AGENTS.md`（人设，含最新规则）、`opencode.json`、
+`.opencode/skills/butler-*`（技能）——这正是规则升级的生效通道，无需手动迁移。
+
+按顺序执行：
+
+1. **备份（保险）**：
+   ```bash
+   mkdir -p ~/plannotator-backup && cp -R ~/.plannotator ~/plannotator-butler ~/plannotator-backup/$(date +%Y%m%d)/ 2>/dev/null || true
+   ```
+   （首次更新时 `~/plannotator-backup` 可能不存在导致 `-R` 报错，忽略即可；两个目录都在就成功了。）
+2. **停服务**：`"$HOME/.local/bin/plannotator" inbox stop`（旧二进制路径以用户实际为准）。
+3. **换二进制**：解压新 `plannotator-darwin-<架构>.tar.xz`，覆盖 `~/.local/bin/plannotator`；
+   有 quarantine 就 `xattr -d com.apple.quarantine`。
+4. **换 Claude Code 插件**：解压新 `plannotator-plugin-*.zip` 到原 marketplace 目录
+   （覆盖旧内容），然后 `claude plugin update plannotator@plannotator`，`claude plugin list` 确认。
+5. **换 OpenCode 插件（如装过）**：解压新 `plannotator-opencode-plugin-*.zip` 覆盖原目录，
+   在其中跑 `node scripts/postinstall.cjs` 刷新命令存根与技能，然后重启 OpenCode。
+6. **启动**：`"$HOME/.local/bin/plannotator" inbox`（与原来相同的启动方式）。
+   启动日志会自动重写人设与技能。
+7. **验证（数据没丢的铁证）**：
+   - 打开收件箱：线程/需求/审批记录都在；
+   - 管家页：聊天历史、各需求台账都在；
+   - 让用户随口问管家一件之前聊过的事，确认它记得（大脑会话已续上）。
+
+任何一步失败：停下报告，**不要**删 `~/.plannotator` 或 `~/plannotator-butler` 里的任何东西——
+那是用户的全部数据。回退方式：把备份目录原样拷回去 + 换回旧二进制。
