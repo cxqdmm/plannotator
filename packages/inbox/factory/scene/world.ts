@@ -1,23 +1,19 @@
 /**
- * 数字化工厂 · 世界：Pixi 应用、图层、镜头、每帧循环。
- *
- * 对外只有五个动作：setView（数据变了）/ fx（演出）/ setSelected / focus / resetCamera。
- * 数据怎么来的、面板怎么开的，都在 React 那边；这里只管把「工厂此刻长什么样」画出来。
- *
- * 镜头：默认整座工厂等比铺满窗口；滚轮放大（1–3 倍，绕着指针），拖动平移。
+ * 猫头鹰重工 2D · SVG/DOM 世界（owner 2026-12-16「2D 模式改造成 SVG DOM 结构」）：
+ * 不再用 PixiJS/WebGL——整幅场景是原生 SVG + HTML 气泡：静态底景/建筑只画一次；
+ * 动效优先 CSS（云、树摆、旗、灯、猫头鹰、狗、机器人水滴）；只有机器人关节/木牌落位
+ * 这类需要逻辑的补间才开一个轻量 requestAnimationFrame，闲下来就停表。
+ * 对外动作与 3D 场景完全同一套（FactoryWorld）：setView / fx / setSelected / focus / resetCamera / setMuted / setPaused / destroy。
  */
-import 'pixi.js/unsafe-eval';
-import { Application, Container } from 'pixi.js';
-import { CREAM, WOOD_DARK, bubble, clamp } from './art';
-import { createSfx } from './audio';
-import { createBuildings, type OpenKey } from './buildings';
+import { createSfx, type SfxName } from './audio';
 import { createCrates } from './crates';
 import { createDesks } from './desks';
 import { createFx } from './fx';
+import { createBubble, GRASS, hex } from './gfx';
 import { STORE, TOWER, WORLD_H, WORLD_W } from './layout';
-import { createOwl } from './owl';
-import { createCloudShadows, drawTerrain } from './terrain';
+import { terrainSvg } from './terrain';
 import { createWorkers } from './workers';
+import { createYard } from './yard';
 import type { FactoryView, FxEvent } from '../model';
 
 export interface WorldHandlers {
@@ -30,81 +26,99 @@ export interface FactoryWorld {
   setView: (view: FactoryView) => void;
   fx: (events: FxEvent[]) => void;
   setSelected: (req: string | null) => void;
-  /** 镜头拉近时把某只箱子放到画面中央。 */
   focus: (req: string) => void;
   resetCamera: () => void;
   setMuted: (muted: boolean) => void;
-  /** 全屏弹层盖住画布时暂停整场（2D 回退同样照办）。 */
-  setPaused?: (paused: boolean) => void;
-  /** 低多边形场景的镜头方位（度）；2D 回退没有这个动作。 */
+  /** 低多边形场景的镜头方位（度）；2D 没有这个动作。 */
   setYaw?: (deg: number) => void;
+  setPaused?: (paused: boolean) => void;
   destroy: () => void;
 }
 
 const xpWord = (xp: number, word: string): string => (xp > 0 ? `+${xp} 经验 · ${word}` : word);
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 export async function createFactoryWorld(
   mount: HTMLElement,
   handlers: WorldHandlers,
   initial: { view: FactoryView | null; selected: string | null; muted: boolean; /** 3D 场景才有；2D 忽略。 */ yaw?: number },
 ): Promise<FactoryWorld> {
-  const app = new Application();
-  await app.init({
-    background: 0x7bc964,
-    antialias: true,
-    resizeTo: mount,
-    resolution: Math.min(window.devicePixelRatio || 1, 2),
-    autoDensity: true,
-    preference: 'webgl',
-  });
-  mount.appendChild(app.canvas);
+  mount.classList.add('fct-svg-mount');
+  mount.style.background = hex(GRASS);
 
-  const world = new Container();
+  const camera = document.createElement('div');
+  camera.className = 'fct-svg-camera';
+  const world = document.createElement('div');
+  world.className = 'fct-svg-world';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'fct-svg-stage');
+  svg.setAttribute('width', String(WORLD_W));
+  svg.setAttribute('height', String(WORLD_H));
+  svg.setAttribute('viewBox', `0 0 ${WORLD_W} ${WORLD_H}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const terrainG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  terrainG.setAttribute('class', 'svg-terrain');
+  terrainG.innerHTML = terrainSvg();
+  svg.appendChild(terrainG);
+  const mkLayer = (cls: string): SVGGElement => {
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', cls);
+    svg.appendChild(g);
+    return g;
+  };
+  const desksLayer = mkLayer('svg-layer-desks');
+  const buildingsLayer = mkLayer('svg-layer-buildings');
+  const cratesLayer = mkLayer('svg-layer-crates');
+  const workersLayer = mkLayer('svg-layer-workers');
+  const overlay = document.createElement('div');
+  overlay.className = 'fct-svg-overlay';
+  world.appendChild(svg);
+  world.appendChild(overlay);
+  camera.appendChild(world);
+  mount.appendChild(camera);
+
   const sfx = createSfx();
   sfx.setMuted(initial.muted);
-  const fx = createFx(app.renderer);
-  /** 页面在后台时只画不说：不出声。 */
-  const say = (name: Parameters<typeof sfx.play>[0]): void => {
+  const say = (name: SfxName): void => {
     if (document.visibilityState === 'visible') sfx.play(name);
   };
 
-  // 悬停名牌（厂房用；箱子和工人有自己的名字气泡）。
-  const tip = bubble('', 12, { bg: CREAM, fg: WOOD_DARK });
-  tip.view.visible = false;
-  fx.view.addChild(tip.view);
-  let tipFor: Container | null = null;
-  let tipName: string | null = null;
-  const showTip = (view: Container, name: string | null): void => {
-    if (!name) {
-      tip.view.visible = false;
-      tipFor = null;
-      tipName = null;
-      return;
-    }
-    tipName = name;
-    const bounds = view.getBounds();
-    const at = world.toLocal({ x: bounds.x + bounds.width / 2, y: bounds.y });
-    tip.setText(name);
-    tip.view.position.set(at.x, at.y - 2);
-    tip.view.visible = true;
-    tipFor = view;
-  };
-
-  // 镜头拖拽：移动超过 6px 就算拖，这一轮松手不再算点击。
+  /* ── 镜头拖拽 / 滚轮缩放 ── */
   let down: { x: number; y: number } | null = null;
   let dragged = false;
   const swallowed = (): boolean => dragged;
+  const cam = { zoom: 1, cx: WORLD_W / 2, cy: WORLD_H / 2 };
+  let width = 1;
+  let height = 1;
+  let camScale = 1;
+  let camX = 0;
+  let camY = 0;
+  const applyCamera = (): void => {
+    const scale = Math.min(width / WORLD_W, height / WORLD_H) * cam.zoom;
+    const halfW = width / scale / 2;
+    const halfH = height / scale / 2;
+    cam.cx = clamp(cam.cx, Math.min(WORLD_W / 2, halfW - 140), Math.max(WORLD_W / 2, WORLD_W - halfW + 140));
+    cam.cy = clamp(cam.cy, Math.min(WORLD_H / 2, halfH - 90), Math.max(WORLD_H / 2, WORLD_H - halfH + 90));
+    camScale = scale;
+    camX = width / 2 - cam.cx * scale;
+    camY = height / 2 - cam.cy * scale;
+    camera.style.transform = `translate(${camX.toFixed(2)}px, ${camY.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+  };
 
-  const buildings = createBuildings({
-    open: (key: OpenKey) => {
-      say('click');
-      handlers.open(key);
-    },
-    tip: showTip,
-    spark: (x, y) => fx.sparks(x, y),
-    puff: (x, y) => fx.puff(x, y),
-  });
-  const desks = createDesks({
+  const fx = createFx(overlay, world);
+  const tip = createBubble(overlay, 'svg-tip');
+  tip.setVisible(false);
+  const showTip = (name: string | null, x?: number, y?: number): void => {
+    if (!name) {
+      tip.setVisible(false);
+      return;
+    }
+    tip.setText(name);
+    tip.setPos(Number.isFinite(x) ? (x as number) : WORLD_W / 2, Number.isFinite(y) ? (y as number) - 8 : 100);
+    tip.setVisible(true);
+  };
+
+  const desks = createDesks(desksLayer, {
     openDossier: (req) => {
       say('click');
       handlers.open('dossier', req);
@@ -116,9 +130,8 @@ export async function createFactoryWorld(
     puff: (x, y, count) => fx.puff(x, y, count),
     swallowed,
   });
-  // 悬浮层：hover 名牌 / 待签气泡等「必须在最顶」的浮动件（world 最后一个孩子）。
-  const overlay = new Container();
-  const crates = createCrates({
+
+  const crates = createCrates(cratesLayer, overlay, {
     select: (req) => {
       say('select');
       handlers.select(req);
@@ -135,102 +148,143 @@ export async function createFactoryWorld(
       say('click');
       handlers.open('waiting', req);
     },
-    overlay,
-    swallowed,
     land: (x, y) => fx.puff(x, y, 3),
+    swallowed,
   });
-  const workers = createWorkers({
+
+  const workers = createWorkers(workersLayer, overlay, {
     open: (threadId) => {
       say('click');
       handlers.open('thread', threadId);
     },
     swallowed,
   });
-  const owl = createOwl();
-  buildings.owlSlot.addChild(owl.view);
 
-  const terrain = drawTerrain();
-  terrain.cacheAsTexture(true);
-  const cloud = createCloudShadows();
-  // 园丁站位居已后撤到土堆后沿之外（dy=-26），与土堆几乎无像素重叠，
-  // 图层保持原始顺序（园丁最上）——点击判定「后画的优先」，园丁才能点到开直播（owner 2026-12-12）。
-  world.addChild(terrain, cloud.view, desks.view, buildings.view, crates.view, buildings.over, workers.view, fx.view, overlay);
-  app.stage.addChild(world);
+  const yard = createYard(buildingsLayer, overlay, {
+    say,
+    swallowed,
+    open: (key) => {
+      handlers.open(key);
+    },
+    tip: showTip,
+  });
 
-  /* ── 镜头 ── */
-  const cam = { zoom: 1, cx: WORLD_W / 2, cy: WORLD_H / 2 };
-  const applyCamera = (): void => {
-    const { width, height } = app.screen;
-    const scale = Math.min(width / WORLD_W, height / WORLD_H) * cam.zoom;
-    const halfW = width / scale / 2;
-    const halfH = height / scale / 2;
-    // 画面比工厂大时居中；比工厂小时不许拖出边界（留一点余量给边缘的树）。
-    cam.cx = clamp(cam.cx, Math.min(WORLD_W / 2, halfW - 140), Math.max(WORLD_W / 2, WORLD_W - halfW + 140));
-    cam.cy = clamp(cam.cy, Math.min(WORLD_H / 2, halfH - 90), Math.max(WORLD_H / 2, WORLD_H - halfH + 90));
-    world.scale.set(scale);
-    world.position.set(width / 2 - cam.cx * scale + fx.offset.x, height / 2 - cam.cy * scale + fx.offset.y);
+  /* ── 轻量主循环：只有机器人/木牌补间需要时才跑，闲下来自动停表 ── */
+  let paused = false;
+  let destroyed = false;
+  let running = false;
+  let raf = 0;
+  let time = 0;
+  let last = performance.now();
+  const frame = (now: number): void => {
+    raf = 0;
+    if (destroyed || paused || document.hidden) {
+      running = false;
+      return;
+    }
+    const raw = (now - last) / 1000;
+    last = now;
+    const dt = Math.min(raw, 0.1);
+    time += dt;
+    const crateActive = crates.tick(dt, time);
+    const workerActive = workers.tick(dt, time);
+    if (crateActive || workerActive) {
+      raf = requestAnimationFrame(frame);
+    } else {
+      running = false;
+    }
+  };
+  const wake = (): void => {
+    if (destroyed || paused || document.hidden || running) return;
+    running = true;
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
   };
 
-  app.stage.eventMode = 'static';
-  app.stage.hitArea = app.screen;
-  app.stage.on('pointerdown', (event) => {
-    down = { x: event.global.x, y: event.global.y };
+  const onResize = (): void => {
+    width = mount.clientWidth || 1;
+    height = mount.clientHeight || 1;
+    applyCamera();
+  };
+  const observer = new ResizeObserver(onResize);
+  observer.observe(mount);
+  width = mount.clientWidth || 1;
+  height = mount.clientHeight || 1;
+  applyCamera();
+
+  const onDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    down = { x: event.clientX, y: event.clientY };
     dragged = false;
     sfx.unlock();
-  });
-  app.stage.on('pointermove', (event) => {
-    if (!down) return;
-    const dx = event.global.x - down.x;
-    const dy = event.global.y - down.y;
-    if (!dragged && Math.hypot(dx, dy) < 6) return;
-    dragged = true;
-    cam.cx -= dx / world.scale.x;
-    cam.cy -= dy / world.scale.y;
-    down = { x: event.global.x, y: event.global.y };
-    applyCamera();
-  });
-  const release = (): void => {
-    down = null;
   };
-  app.stage.on('pointerup', release);
-  app.stage.on('pointerupoutside', release);
-  app.stage.on('pointertap', (event) => {
-    if (event.target === app.stage && !dragged) handlers.select(null);
-  });
-
+  const onMove = (event: PointerEvent): void => {
+    if (!down) return;
+    const dx = event.clientX - down.x;
+    const dy = event.clientY - down.y;
+    if (!dragged && Math.hypot(dx, dy) < 6) return;
+    if (!dragged) {
+      // 只有真的拖起来才捕获指针，避免普通点击被重定向到挂载容器。
+      try {
+        mount.setPointerCapture(event.pointerId);
+      } catch {
+        /* 忽略 */
+      }
+    }
+    dragged = true;
+    mount.classList.add('is-dragging');
+    cam.cx -= dx / camScale;
+    cam.cy -= dy / camScale;
+    down = { x: event.clientX, y: event.clientY };
+    applyCamera();
+  };
+  const release = (event?: PointerEvent): void => {
+    if (event && mount.hasPointerCapture(event.pointerId)) {
+      try {
+        mount.releasePointerCapture(event.pointerId);
+      } catch {
+        /* 忽略 */
+      }
+    }
+    down = null;
+    mount.classList.remove('is-dragging');
+  };
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault();
-    const rect = app.canvas.getBoundingClientRect();
-    const pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    const before = world.toLocal(pointer);
+    const rect = mount.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    const beforeX = (px - camX) / camScale;
+    const beforeY = (py - camY) / camScale;
     cam.zoom = clamp(cam.zoom * Math.exp(-event.deltaY * 0.0015), 1, 3);
     applyCamera();
-    const after = world.toLocal(pointer);
-    cam.cx += before.x - after.x;
-    cam.cy += before.y - after.y;
+    const afterX = (px - camX) / camScale;
+    const afterY = (py - camY) / camScale;
+    cam.cx += beforeX - afterX;
+    cam.cy += beforeY - afterY;
     applyCamera();
   };
-  app.canvas.addEventListener('wheel', onWheel, { passive: false });
-  app.renderer.on('resize', () => {
-    app.stage.hitArea = app.screen;
-    applyCamera();
-  });
-
-  /* ── 每帧 ── */
-  let time = 0;
-  app.ticker.add((ticker) => {
-    const dt = Math.min(ticker.deltaMS / 1000, 0.1);
-    time += dt;
-    cloud.tick(dt);
-    desks.tick(dt, time);
-    buildings.tick(dt, time);
-    crates.tick(dt, time);
-    workers.tick(dt, time);
-    owl.tick(dt, time);
-    fx.tick(dt);
-    if (tipFor && tipName) showTip(tipFor, tipName);
-    applyCamera();
-  });
+  const onBackgroundClick = (): void => {
+    if (!dragged) handlers.select(null);
+  };
+  const onVisibility = (): void => {
+    if (document.hidden) {
+      running = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    } else if (!paused) {
+      wake();
+    }
+  };
+  const onLeave = (): void => release();
+  mount.addEventListener('pointerdown', onDown);
+  mount.addEventListener('pointermove', onMove);
+  mount.addEventListener('pointerup', release);
+  mount.addEventListener('pointercancel', release);
+  mount.addEventListener('pointerleave', onLeave);
+  mount.addEventListener('wheel', onWheel, { passive: false });
+  mount.addEventListener('click', onBackgroundClick);
+  document.addEventListener('visibilitychange', onVisibility);
 
   /* ── 数据 ── */
   const setView = (view: FactoryView): void => {
@@ -241,12 +295,12 @@ export async function createFactoryWorld(
     for (const crate of view.crates) {
       if (crate.station === 'store') store++;
     }
-    buildings.setStoreCount(store);
-    buildings.setWatchdog(view.watchdog);
-    owl.setState({ busy: view.foremanBusy, sleeping: view.foremanSleeping });
+    yard.setStoreCount(store);
+    yard.setWatchdog(view.watchdog);
+    yard.setOwlState({ busy: view.foremanBusy, sleeping: view.foremanSleeping });
+    wake();
   };
 
-  // 演出落点：箱子所在桌的桌前（仓库里的箱子落在仓库门口）。
   const place = (req: string, fallback: { x: number; y: number }): { x: number; y: number } => {
     const at = crates.positionOf(req);
     return at && (at.x !== 0 || at.y !== 0) ? at : fallback;
@@ -268,7 +322,6 @@ export async function createFactoryWorld(
           break;
         }
         case 'ship': {
-          // 完工留在圃里（owner 2026-12-11 定稿,2026-12-12 园圃化）：树上结金果庆祝，归档才走。
           say('ship');
           crates.cheer(event.req);
           workers.cheer(event.req);
@@ -311,11 +364,11 @@ export async function createFactoryWorld(
           break;
         }
         case 'speech':
-          owl.say(event.text);
+          yard.sayOwl(event.text);
           say('speech');
           break;
         case 'telegram':
-          buildings.pulseSpeaker();
+          yard.pulseSpeaker();
           say('telegram');
           break;
         case 'levelup':
@@ -329,6 +382,7 @@ export async function createFactoryWorld(
           break;
       }
     }
+    wake();
   };
 
   if (initial.view) setView(initial.view);
@@ -353,15 +407,41 @@ export async function createFactoryWorld(
       applyCamera();
     },
     setMuted: (muted) => sfx.setMuted(muted),
-    setPaused: (paused) => {
-      // 弹层全屏盖住画布时停 Pixi ticker：磨砂层下的重绘是纯浪费（同 3D 场景的根因）。
-      if (paused) app.ticker.stop();
-      else app.ticker.start();
+    setPaused: (value) => {
+      if (paused === value) return;
+      paused = value;
+      mount.classList.toggle('fct-svg-paused', paused);
+      if (paused) {
+        running = false;
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+      } else {
+        last = performance.now();
+        wake();
+      }
     },
     destroy: () => {
-      app.canvas.removeEventListener('wheel', onWheel);
+      destroyed = true;
+      running = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      observer.disconnect();
+      mount.removeEventListener('pointerdown', onDown);
+      mount.removeEventListener('pointermove', onMove);
+      mount.removeEventListener('pointerup', release);
+      mount.removeEventListener('pointercancel', release);
+      mount.removeEventListener('pointerleave', onLeave);
+      mount.removeEventListener('wheel', onWheel);
+      mount.removeEventListener('click', onBackgroundClick);
+      document.removeEventListener('visibilitychange', onVisibility);
+      desks.destroy();
+      crates.destroy();
+      workers.destroy();
+      yard.destroy();
+      tip.destroy();
       fx.destroy();
-      app.destroy(true, { children: true, texture: true });
+      camera.remove();
+      mount.classList.remove('fct-svg-mount', 'fct-svg-paused', 'is-dragging');
     },
   };
 }

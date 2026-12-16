@@ -3,7 +3,7 @@
  * 世界是命令式的（同一套 FactoryWorld 动作），这里只做三件事：创建、转发、销毁。
  *
  * 默认是低多边形 3D 场景（scene3d/world.ts，owner 2026-12-14 拍板）；
- * 地址带 `fct2d`（`?fct2d` 或 `#…&fct2d`）回退到 Pixi 2D 场景（scene/world.ts）。
+ * 地址带 `fct2d`（`?fct2d` 或 `#…&fct2d`）回退到 SVG/DOM 2D 园圃场景（scene/world.ts，不再用 PixiJS/WebGL）。
  */
 import { useEffect, useRef, useState } from 'react';
 import type { FactoryView } from './model';

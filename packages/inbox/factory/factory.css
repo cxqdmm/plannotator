@@ -1759,3 +1759,174 @@ body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; widt
 .fct-qccard .qc-go:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(43, 52, 64, 0.28); }
 .fct-qccard .qc-go:disabled { opacity: 0.55; cursor: default; box-shadow: none; transform: none; }
 .fct-qccard .qc-gate-note { margin: 0; max-width: 340px; font-size: 12px; line-height: 1.7; color: var(--fct-dim); }
+
+/* ═══ 2D 青青草原 SVG/DOM 场景（owner 2026-12-16「2D 改 SVG DOM」）═══
+   静态整幅 SVG；动效优先 CSS（transform/opacity），只有机器人关节/木牌落位才跑轻量 JS 循环。 */
+.fct-svg-mount { position: absolute; inset: 0; overflow: hidden; background: #7bc964; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.fct-svg-mount.is-dragging { cursor: grabbing; }
+.fct-svg-camera { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; transform-origin: 0 0; will-change: transform; }
+.fct-svg-world { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; }
+.fct-svg-stage { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; overflow: visible; display: block; font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif; }
+.fct-svg-stage text { user-select: none; -webkit-user-select: none; }
+.fct-svg-overlay { position: absolute; inset: 0; pointer-events: none; }
+.fct-svg-overlay > * { pointer-events: none; }
+.fct-svg-mount.fct-svg-paused .fct-svg-world *,
+.fct-svg-mount.fct-svg-paused .fct-svg-world *::before,
+.fct-svg-mount.fct-svg-paused .fct-svg-world *::after { animation-play-state: paused !important; }
+
+/* 气泡（HTML，世界坐标锚点；随镜头一起缩放） */
+.svg-bubble-anchor { position: absolute; width: 0; height: 0; pointer-events: none; z-index: 5; }
+.svg-bubble-body {
+  position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%);
+  white-space: nowrap; padding: 4px 10px; border-radius: 12px;
+  border: 2.2px solid #4b3d33; background: var(--bubble-bg, #fff); color: #4b3d33;
+  font-size: 12px; font-weight: 700; line-height: 1.35;
+  box-shadow: 0 2px 6px rgba(31, 41, 51, 0.12);
+}
+.svg-bubble-body::after {
+  content: ""; position: absolute; left: 50%; bottom: -7px; margin-left: -6px;
+  width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent;
+  border-top: 7px solid #4b3d33;
+}
+.svg-bubble-body::before {
+  content: ""; position: absolute; left: 50%; bottom: -4px; margin-left: -4.5px; z-index: 1;
+  width: 0; height: 0; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent;
+  border-top: 5.5px solid var(--bubble-bg, #fff);
+}
+.svg-bubble-anchor.notail .svg-bubble-body::before,
+.svg-bubble-anchor.notail .svg-bubble-body::after { display: none; }
+.svg-bubble-anchor.notail .svg-bubble-body { bottom: 0; }
+.svg-sign { --bubble-bg: #ffd67a; }
+.svg-sign .svg-bubble-body { pointer-events: auto; cursor: pointer; animation: svg-bubble-bob 2.1s ease-in-out infinite; }
+@keyframes svg-bubble-bob { 0%, 100% { transform: translateX(-50%) translateY(0); } 50% { transform: translateX(-50%) translateY(-3px); } }
+.svg-wait { --bubble-bg: #ffe6df; }
+.svg-wait .svg-bubble-body { pointer-events: auto; cursor: pointer; font-size: 9px; padding: 3px 9px; color: #a84f42; }
+.svg-wait.is-read { --bubble-bg: #f1f3f5; }
+.svg-wait.is-read .svg-bubble-body { color: #59636f; }
+.svg-name .svg-bubble-body { background: #fff; font-size: 11px; }
+.svg-tip { --bubble-bg: #fff6e6; z-index: 30; }
+.svg-tip .svg-bubble-body { font-size: 12px; color: #4b3d33; }
+.svg-woof { --bubble-bg: #ffd67a; }
+.svg-woof.is-alert .svg-bubble-body { animation: svg-woof-pop 2.6s infinite; }
+@keyframes svg-woof-pop { 0%, 22% { opacity: 1; transform: translateX(-50%) translateY(0); } 23%, 100% { opacity: 0; transform: translateX(-50%) translateY(-4px); } }
+.svg-typing .svg-bubble-body { --bubble-bg: #fff3dc; animation: svg-typing-pulse 1.1s ease-in-out infinite; }
+@keyframes svg-typing-pulse { 50% { opacity: 0.55; } }
+
+/* 静态底景 / 云 / 云影 */
+.svg-cloud { animation: svg-cloud-float 26s ease-in-out infinite alternate; }
+@keyframes svg-cloud-float { from { transform: translateX(-14px); } to { transform: translateX(14px); } }
+.svg-cloud-shadow { animation: svg-cloud-drift 70s linear infinite; opacity: 0.07; }
+.svg-cloud-shadow circle, .svg-cloud-shadow rect { fill: #3f7d45 !important; }
+@keyframes svg-cloud-drift { from { transform: translateX(-320px); } to { transform: translateX(1920px); } }
+
+/* 场景交互 */
+.svg-hot { cursor: pointer; }
+.svg-stage:hover .svg-owl-bird { animation-duration: 1.5s; }
+
+/* 看台猫头鹰 */
+.svg-owl .svg-owl-bird { animation: svg-owl-bob 2.6s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+.svg-owl.is-busy .svg-owl-bird { animation-duration: 1.1s; }
+@keyframes svg-owl-bob { from { transform: translateY(-1px) rotate(-1.4deg); } to { transform: translateY(1px) rotate(1.4deg); } }
+.svg-owl .svg-owl-wing { animation: svg-owl-wing 2.8s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 0%; }
+.svg-owl.is-busy .svg-owl-wing { animation-duration: 0.9s; }
+@keyframes svg-owl-wing { from { transform: rotate(-5deg); } to { transform: rotate(10deg); } }
+.svg-owl .svg-owl-gaze { animation: svg-owl-gaze 4.2s ease-in-out infinite alternate; }
+@keyframes svg-owl-gaze { from { transform: translate(-3px, 1.5px); } to { transform: translate(3px, -1.5px); } }
+.svg-owl .svg-owl-lids { opacity: 0; animation: svg-owl-blink 6s infinite; }
+@keyframes svg-owl-blink { 0%, 92%, 100% { opacity: 0; } 94%, 97% { opacity: 1; } }
+.svg-owl.is-sleeping .svg-owl-lids { opacity: 1 !important; animation: none; }
+.svg-owl.is-sleeping .svg-owl-pupils { opacity: 0; }
+.svg-owl .svg-owl-zzz { opacity: 0; }
+.svg-owl.is-sleeping .svg-owl-zzz { opacity: 1; animation: svg-zzz-float 1.9s linear infinite; }
+@keyframes svg-zzz-float { 0% { transform: translate(0, 6px); opacity: 0; } 30% { opacity: 0.9; } 100% { transform: translate(8px, -18px); opacity: 0; } }
+
+/* 电报风铃 */
+.svg-speaker .svg-ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.svg-speaker.is-pulsing .svg-ring { animation: svg-speaker-ring 1.2s ease-out infinite; }
+.svg-speaker.is-pulsing .svg-ring.r2 { animation-delay: 0.12s; }
+@keyframes svg-speaker-ring { 0% { opacity: 0.75; transform: scale(0.6); } 100% { opacity: 0; transform: scale(1.5); } }
+
+/* 看门狗 */
+.svg-dog-head { animation: svg-dog-head 3.2s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes svg-dog-head { from { transform: translateY(-0.4px); } to { transform: translateY(0.8px); } }
+.svg-dog-gaze { animation: svg-dog-gaze 5s ease-in-out infinite alternate; }
+@keyframes svg-dog-gaze { from { transform: translateX(-0.9px); } to { transform: translateX(0.9px); } }
+.svg-dog-lids { opacity: 0; animation: svg-dog-blink 8s infinite; }
+@keyframes svg-dog-blink { 0%, 96%, 100% { opacity: 0; } 97.5% { opacity: 1; } }
+.svg-dog-hit.is-alert .svg-dog-figure { animation: svg-dog-bark 2.6s ease-in-out infinite; }
+@keyframes svg-dog-bark { 0%, 24%, 100% { transform: translateY(0); } 6%, 16% { transform: translateY(-10px); } 11% { transform: translateY(-6px); } }
+
+/* 树圃 */
+.svg-desk .svg-tree-grow { transform-box: fill-box; transform-origin: 50% 100%; }
+.svg-desk.is-dying { opacity: 0; transition: opacity 0.35s ease; }
+.svg-desk .svg-tree { animation: svg-tree-sway 4.8s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+.svg-desk.is-working .svg-tree { animation-duration: 2.6s; }
+@keyframes svg-tree-sway { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
+.svg-desk .svg-tree-grow.is-growing { animation: svg-tree-grow 0.5s ease-out; }
+@keyframes svg-tree-grow { 0% { transform: scale(1); } 50% { transform: scale(1.13); } 100% { transform: scale(1); } }
+.svg-desk .svg-flag { transform-box: fill-box; transform-origin: 0% 50%; animation: svg-flag-sway 2.8s ease-in-out infinite alternate; }
+.svg-desk:nth-child(2n) .svg-flag { animation-delay: -0.9s; }
+.svg-desk:nth-child(3n) .svg-flag { animation-delay: -1.6s; }
+@keyframes svg-flag-sway { from { transform: rotate(-4deg); } to { transform: rotate(3deg); } }
+.svg-desk .svg-lantern { opacity: 0.55; transition: opacity 0.3s ease; }
+.svg-desk.is-working .svg-lantern { opacity: 0.95; }
+.svg-desk.is-done .svg-lantern { opacity: 1; }
+.svg-desk .svg-glow { opacity: 0.1; }
+.svg-desk.is-working .svg-glow { animation: svg-glow 2.4s ease-in-out infinite alternate; }
+.svg-desk.is-done .svg-glow { opacity: 0.3; animation: none; }
+@keyframes svg-glow { from { opacity: 0.12; } to { opacity: 0.46; } }
+.svg-desk .svg-stamp, .svg-desk .svg-storebtn { display: none; }
+.svg-desk.is-done .svg-stamp { display: inline; }
+.svg-desk.is-done .svg-storebtn { display: inline; cursor: pointer; animation: svg-pop-btn 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes svg-pop-btn { 50% { transform: scale(1.05); } }
+
+/* 需求木牌 */
+.svg-crate { cursor: pointer; }
+.svg-crate.is-dying { opacity: 0; transition: opacity 0.35s ease; }
+.svg-crate .svg-crate-inner { transform-box: fill-box; transform-origin: 50% 100%; }
+.svg-crate.is-working .svg-crate-inner { animation: svg-crate-bob 0.9s ease-in-out infinite; }
+@keyframes svg-crate-bob { 50% { transform: translateY(-2px); } }
+.svg-crate .svg-sel-ring, .svg-crate .svg-sel-marker { display: none; }
+.svg-crate.is-selected .svg-sel-ring { display: inline; animation: svg-ring-pulse 1.2s ease-in-out infinite alternate; }
+.svg-crate.is-selected .svg-sel-marker { display: inline; animation: svg-marker-bob 1s ease-in-out infinite alternate; }
+@keyframes svg-ring-pulse { from { opacity: 0.35; } to { opacity: 0.95; } }
+@keyframes svg-marker-bob { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+
+/* 机器人 */
+.svg-worker { cursor: pointer; }
+.svg-worker.is-dying { opacity: 0; transition: opacity 0.32s ease; }
+.svg-worker .svg-eye-closed { display: none; }
+.svg-worker.is-dozing .svg-eye-open { display: none; }
+.svg-worker.is-dozing .svg-eye-closed { display: inline; }
+.svg-worker.is-dozing .svg-antenna { fill: #d8c7a6; }
+.svg-worker .svg-worker-zzz { opacity: 0; }
+.svg-worker.is-dozing .svg-worker-zzz { opacity: 1; animation: svg-zzz-float 1.8s linear infinite; }
+.svg-worker .svg-tool { display: none; }
+.svg-worker.mode-water .svg-tool-can { display: inline; }
+.svg-worker.mode-feed .svg-tool-trowel { display: inline; }
+.svg-worker .svg-w-drops { display: none; }
+.svg-worker.mode-water .svg-w-drops, .svg-worker.mode-feed .svg-w-drops { display: inline; }
+.svg-worker .svg-drops-water, .svg-worker .svg-drops-feed { display: none; }
+.svg-worker.mode-water .svg-drops-water { display: inline; }
+.svg-worker.mode-feed .svg-drops-feed { display: inline; }
+.svg-worker .svg-drop { opacity: 0; animation: svg-drop 1.1s linear infinite; }
+.svg-worker .svg-drop:nth-child(2) { animation-delay: 0.22s; }
+.svg-worker .svg-drop:nth-child(3) { animation-delay: 0.44s; }
+.svg-worker .svg-drop:nth-child(4) { animation-delay: 0.66s; }
+@keyframes svg-drop { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 0.95; } 100% { transform: translateY(24px); opacity: 0; } }
+.svg-worker .svg-eye { animation: svg-eye-blink 5.4s infinite; }
+@keyframes svg-eye-blink { 0%, 95%, 100% { opacity: 1; } 97% { opacity: 0.15; } }
+
+/* 演出粒子 / 飘字（DOM，WAAPI 驱动） */
+.svg-fx-layer { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 8; }
+.svg-fx-dot { position: absolute; border-radius: 50%; pointer-events: none; }
+.svg-fx-confetti { position: absolute; width: 12px; height: 8px; border-radius: 2px; pointer-events: none; }
+.svg-float-text {
+  position: absolute; pointer-events: none; white-space: nowrap;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 17px; font-weight: 800; -webkit-text-stroke: 4px #4b3d33; paint-order: stroke fill;
+  text-shadow: 0 1px 2px rgba(31, 41, 51, 0.25);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fct-svg-world *, .fct-svg-world *::before, .fct-svg-world *::after { animation: none !important; }
+}

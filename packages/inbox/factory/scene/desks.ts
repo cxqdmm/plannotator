@@ -1,10 +1,8 @@
 /**
- * 猫头鹰重工 2D · 青青草原风需求树圃（owner 2026-12-16「喜羊羊灰太狼那种青青草原风格」）:
- * 一个土堆 = 一张在线工单的需求之树，坑位固定（layout.pitAt），树圃按读书序落坑。
- * 树按阶段长个：design=破土芽 → design-review=展叶苗 → dev=小树 → qa=孕蕾 →
- * code-review=开花 → done=金果满枝。木牌/旗杆/阶段牌/小花灯/入仓钮全部圆润柔色化。
+ * 猫头鹰重工 2D · 青青草原需求树圃 SVG 版：
+ * 每个需求 = 一块花圃 + 阶段树 + 暖木旗杆/阶段牌/小花灯 + 完工入仓钮；静态形状用 SVG 画一次，
+ * 生长/摆动/灯光全走 CSS 动画；只有数据变化时才改 DOM。
  */
-import { Container, Graphics, Rectangle, type Text } from 'pixi.js';
 import {
   BUTTER,
   CREAM,
@@ -17,32 +15,12 @@ import {
   TOMATO,
   WOOD,
   WOOD_DARK,
-  centered,
-  softShadow,
+  hex,
   unionCircles,
-} from './art';
+} from './gfx';
 import { DESKS, MAX_DESKS, pitAt } from './layout';
 import { type CrateView } from '../model';
 import { requirementStageLabel } from '@plannotator/core/requirements-types';
-
-interface Desk {
-  req: string;
-  view: Container;
-  plant: Graphics;
-  storeBtn: Container;
-  stamp: Graphics;
-  flag: Graphics;
-  sign: Graphics;
-  stage: Text;
-  lantern: Graphics;
-  glow: Graphics;
-  working: boolean;
-  done: boolean;
-  step: number;
-  grow: number;
-  slot: number;
-  dying: number;
-}
 
 export interface DesksHooks {
   openDossier: (req: string) => void;
@@ -51,290 +29,234 @@ export interface DesksHooks {
   swallowed: () => boolean;
 }
 
-export interface Desks {
-  view: Container;
-  tick: (dt: number, t: number) => void;
+export interface DesksController {
   setDesks: (list: CrateView[]) => void;
+  destroy: () => void;
 }
 
-/** 土堆顶（树根的 y）。 */
-const MTOP = -26;
+interface DeskNode {
+  req: string;
+  el: SVGGElement;
+  grow: SVGGElement;
+  tree: SVGGElement;
+  flag: SVGGElement;
+  signBg: SVGGElement;
+  stage: SVGTextElement;
+  storeBtn: SVGGElement;
+  step: number;
+  done: boolean;
+  working: boolean;
+}
 
-/** 圆润小叶子。 */
-function leaf(g: Graphics, x: number, y: number, len: number, ang: number, fill: number): void {
-  const cos = Math.cos(ang);
-  const sin = Math.sin(ang);
-  const nx = -sin;
-  const ny = cos;
+function leafPath(x: number, y: number, len: number, ang: number, fill: number): string {
+  const c = Math.cos(ang);
+  const s = Math.sin(ang);
+  const nx = -s;
+  const ny = c;
   const w = len * 0.38;
-  g.moveTo(x, y)
-    .quadraticCurveTo(x + cos * len * 0.45 + nx * w, y + sin * len * 0.45 + ny * w, x + cos * len, y + sin * len)
-    .quadraticCurveTo(x + cos * len * 0.45 - nx * w, y + sin * len * 0.45 - ny * w, x, y)
-    .closePath()
-    .fill(fill)
-    .stroke({ width: 2, color: INK, join: 'round' });
+  const p1x = x + c * len * 0.45 + nx * w;
+  const p1y = y + s * len * 0.45 + ny * w;
+  const tx = x + c * len;
+  const ty = y + s * len;
+  const p2x = x + c * len * 0.45 - nx * w;
+  const p2y = y + s * len * 0.45 - ny * w;
+  return `<path d="M${x.toFixed(1)} ${y.toFixed(1)} Q${p1x.toFixed(1)} ${p1y.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)} Q${p2x.toFixed(1)} ${p2y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)} Z" fill="${hex(fill)}" stroke="${hex(INK)}" stroke-width="2" stroke-linejoin="round"/>`;
 }
 
-/** 小雏菊/樱花。 */
-function blossom(g: Graphics, x: number, y: number, r: number, petal: number, center: number): void {
+function blossom(x: number, y: number, r: number, petal: number, center: number): string {
+  let out = '';
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
-    g.circle(x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.78).fill(petal);
+    out += `<circle cx="${(x + Math.cos(a) * r).toFixed(1)}" cy="${(y + Math.sin(a) * r).toFixed(1)}" r="${(r * 0.78).toFixed(1)}" fill="${hex(petal)}"/>`;
   }
-  g.circle(x, y, r * 0.56).fill(center);
+  out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r * 0.56).toFixed(1)}" fill="${hex(center)}"/>`;
+  return out;
 }
 
-/** 圆团树冠（青青草原风）。 */
-function fluffyCanopy(g: Graphics, cx: number, cy: number, r: number): void {
-  unionCircles(
-    g,
-    [
-      [cx - r * 0.5, cy + r * 0.08, r * 0.64],
-      [cx + r * 0.5, cy + r * 0.06, r * 0.66],
-      [cx, cy - r * 0.32, r * 0.8],
-    ],
-    LEAF,
-    { width: 2.2 },
-  );
-  g.circle(cx - r * 0.3, cy - r * 0.38, r * 0.3).fill(LEAF_LIGHT);
-}
-
-/** 在 (0,0)=土堆顶处画树：阶段 1-6。 */
-function drawTree(g: Graphics, step: number): void {
-  g.clear();
+/** 树（本地坐标：原点=树根，向上长）。 */
+function treeMarkup(step: number): string {
   const s = Math.max(1, Math.min(6, step));
+  let out = '';
   if (s <= 2) {
     const h = s === 1 ? 16 : 27;
-    g.moveTo(0, 4).quadraticCurveTo(0, -h * 0.4, 0, -h).stroke({ width: 3.2, color: LEAF_DARK, cap: 'round' });
+    out += `<path d="M0,4 Q0,${(-h * 0.4).toFixed(1)} 0,${-h}" fill="none" stroke="${hex(LEAF_DARK)}" stroke-width="3.2" stroke-linecap="round"/>`;
     if (s === 1) {
-      leaf(g, 0, -h + 2, 11, Math.PI * 0.92 + 0.25, LEAF);
-      leaf(g, 0, -h + 2, 11, -0.25, LEAF_LIGHT);
+      out += leafPath(0, -h + 2, 11, Math.PI * 0.92 + 0.25, LEAF);
+      out += leafPath(0, -h + 2, 11, -0.25, LEAF_LIGHT);
     } else {
-      leaf(g, 0, -h + 6, 15, Math.PI * 0.62, LEAF);
-      leaf(g, 0, -h + 6, 15, Math.PI * 0.38, LEAF_LIGHT);
-      leaf(g, 0, -h - 2, 13, -0.55, LEAF_LIGHT);
-      leaf(g, 0, -h - 2, 13, Math.PI + 0.55, LEAF);
-      g.circle(0, -h - 12, 3.2).fill(BUTTER).stroke({ width: 1.5, color: INK });
+      out += leafPath(0, -h + 6, 15, Math.PI * 0.62, LEAF);
+      out += leafPath(0, -h + 6, 15, Math.PI * 0.38, LEAF_LIGHT);
+      out += leafPath(0, -h - 2, 13, -0.55, LEAF_LIGHT);
+      out += leafPath(0, -h - 2, 13, Math.PI + 0.55, LEAF);
+      out += `<circle cx="0" cy="${-h - 12}" r="3.2" fill="${hex(BUTTER)}" stroke="${hex(INK)}" stroke-width="1.5"/>`;
     }
-    return;
+    return out;
   }
   const grow = (s - 3) / 3;
   const trunkH = 40 + grow * 44;
   const trunkW = 8 + grow * 2;
   const r = 27 + grow * 11;
-  g.moveTo(-trunkW * 0.8, 4)
-    .quadraticCurveTo(-trunkW * 0.55, -trunkH * 0.4, -trunkW * 0.42, -trunkH)
-    .lineTo(trunkW * 0.42, -trunkH)
-    .quadraticCurveTo(trunkW * 0.55, -trunkH * 0.4, trunkW * 0.8, 4)
-    .closePath()
-    .fill(WOOD_DARK)
-    .stroke({ width: 2.5, color: INK, join: 'round' });
+  // 树干（根脚外撇）
+  out += `<path d="M${(-trunkW * 0.8).toFixed(1)},4 Q${(-trunkW * 0.55).toFixed(1)},${(-trunkH * 0.4).toFixed(1)} ${(-trunkW * 0.42).toFixed(1)},${-trunkH} L${(trunkW * 0.42).toFixed(1)},${-trunkH} Q${(trunkW * 0.55).toFixed(1)},${(-trunkH * 0.4).toFixed(1)} ${(trunkW * 0.8).toFixed(1)},4 Z" fill="${hex(WOOD_DARK)}" stroke="${hex(INK)}" stroke-width="2.5" stroke-linejoin="round"/>`;
   const cy = -trunkH - r * 0.36;
-  fluffyCanopy(g, 0, cy, r);
+  out += unionCircles([
+    [-r * 0.5, cy + r * 0.08, r * 0.64],
+    [r * 0.5, cy + r * 0.06, r * 0.66],
+    [0, cy - r * 0.32, r * 0.8],
+  ], LEAF, { width: 2.2 });
+  out += `<circle cx="${(-r * 0.3).toFixed(1)}" cy="${(cy - r * 0.38).toFixed(1)}" r="${(r * 0.3).toFixed(1)}" fill="${hex(LEAF_LIGHT)}"/>`;
   if (s >= 4) {
-    for (const [bx, by] of [
-      [-r * 0.66, cy - r * 0.06],
-      [r * 0.66, cy + r * 0.1],
-    ] as const) {
-      g.circle(bx, by, 3.6).fill(TOMATO);
+    for (const [bx, by] of [[-r * 0.66, cy - r * 0.06], [r * 0.66, cy + r * 0.1]] as const) {
+      out += `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="3.6" fill="${hex(TOMATO)}"/>`;
     }
   }
   if (s >= 5) {
-    for (const [fx, fy, fr] of [
-      [-r * 0.26, cy - r * 0.42, 4.4],
-      [r * 0.58, cy - r * 0.26, 4.2],
-      [-r * 0.56, cy + r * 0.28, 4.2],
-    ] as const) {
-      blossom(g, fx, fy, fr, 0xfff8f0, BUTTER);
+    for (const [fx, fy, fr] of [[-r * 0.26, cy - r * 0.42, 4.4], [r * 0.58, cy - r * 0.26, 4.2], [-r * 0.56, cy + r * 0.28, 4.2]] as const) {
+      out += blossom(fx, fy, fr, 0xfff8f0, BUTTER);
     }
   }
   if (s >= 6) {
-    for (const [fx, fy] of [
-      [-r * 0.5, cy + r * 0.36],
-      [r * 0.42, cy + r * 0.3],
-      [r * 0.05, cy - r * 0.52],
-      [-r * 0.66, cy - r * 0.06],
-    ] as const) {
-      g.circle(fx, fy, 6).fill(BUTTER).stroke({ width: 2, color: INK });
+    for (const [fx, fy] of [[-r * 0.5, cy + r * 0.36], [r * 0.42, cy + r * 0.3], [r * 0.05, cy - r * 0.52], [-r * 0.66, cy - r * 0.06]] as const) {
+      out += `<circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="6" fill="${hex(BUTTER)}" stroke="${hex(INK)}" stroke-width="2"/>`;
     }
   }
+  return out;
 }
 
-export function createDesks(hooks: DesksHooks): Desks {
-  const view = new Container();
-  view.sortableChildren = true;
-  const pits = new Container();
-  const pitsG = new Graphics();
-  pits.zIndex = 1;
-  pits.addChild(pitsG);
-  view.addChild(pits);
-  const live = new Map<string, Desk>();
+function deskBaseMarkup(): string {
+  let s = '';
+  s += `<ellipse cx="0" cy="5" rx="92" ry="16" fill="#35532f" fill-opacity="0.16"/>`;
+  s += `<ellipse cx="0" cy="1" rx="108" ry="21" fill="${hex(PATH)}" stroke="${hex(INK)}" stroke-width="2.3"/>`;
+  s += `<ellipse cx="0" cy="-4" rx="84" ry="20" fill="#b07a50" stroke="${hex(INK)}" stroke-width="2.4"/>`;
+  s += `<ellipse cx="-18" cy="-10" rx="38" ry="8" fill="#c99a6c"/>`;
+  return s;
+}
 
-  /** 空坑：淡色草地虚位 + 小雏菊点缀（常驻 2×4，第三排按需）。 */
-  const drawPits = (occupied: Set<number>, count: number): void => {
-    pitsG.clear();
-    const shownRows = Math.min(3, Math.max(DESKS.pitRows, Math.ceil(Math.min(count, MAX_DESKS) / DESKS.cols)));
-    const total = Math.min(MAX_DESKS, shownRows * DESKS.cols);
-    for (let i = 0; i < total; i++) {
-      if (occupied.has(i)) continue;
-      const at = pitAt(i);
-      pitsG.ellipse(at.x, at.by - 4, 96, 19).fill({ color: GRASS_LIGHT, alpha: 0.4 }).stroke({ width: 2, color: CREAM, alpha: 0.5 });
-    }
-  };
+function deskMarkup(req: string): string {
+  let s = '';
+  s += `<rect x="-120" y="-240" width="280" height="268" fill="transparent" pointer-events="all"/>`;
+  s += deskBaseMarkup();
+  s += `<g class="svg-tree-grow"><g class="svg-tree"></g></g>`;
+  // 旗杆 + 小旗 + 阶段牌 + 花灯
+  s += `<rect x="124" y="-146" width="5" height="148" rx="2.5" fill="${hex(WOOD)}" stroke="${hex(INK)}" stroke-width="2"/>`;
+  s += `<g class="svg-flag"><polygon points="128,-142 156,-138 149,-133 156,-127 128,-129" fill="#ffffff" stroke="${hex(INK)}" stroke-width="2" stroke-linejoin="round"/></g>`;
+  s += `<g class="svg-desk-sign"><rect class="svg-desk-sign-bg" x="96" y="-118" width="62" height="22" rx="9" fill="${hex(CREAM)}" stroke="${hex(INK)}" stroke-width="2"/><text class="svg-desk-stage" x="127" y="-107" dy="0.35em" font-size="10" font-weight="800" text-anchor="middle" fill="${hex(WOOD_DARK)}"></text></g>`;
+  s += `<g class="svg-glow"><circle cx="112" cy="-66" r="16" fill="${hex(BUTTER)}"/></g>`;
+  s += `<g class="svg-lantern"><line x1="124" y1="-82" x2="112" y2="-76" stroke="${hex(WOOD_DARK)}" stroke-width="2"/><circle cx="112" cy="-66" r="8.5" fill="${hex(CREAM)}" stroke="${hex(INK)}" stroke-width="2"/><circle cx="112" cy="-66" r="4" fill="${hex(BUTTER)}"/></g>`;
+  s += `<g class="svg-stamp"><circle cx="58" cy="-26" r="13.5" fill="${hex(LEAF)}" stroke="${hex(INK)}" stroke-width="2.2"/><path d="M53,-26 L57,-21 L64,-31" fill="none" stroke="${hex(CREAM)}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  s += `<g class="svg-storebtn"><rect x="-36" y="-15" width="72" height="28" rx="14" fill="${hex(CREAM)}" stroke="${hex(INK)}" stroke-width="2.2"/><text x="0" y="-1" dy="0.35em" font-size="11.5" font-weight="800" text-anchor="middle" fill="${hex(WOOD_DARK)}">入仓</text></g>`;
+  s += `<g class="svg-desk-req" data-req="${req}"></g>`;
+  return s;
+}
 
-  const make = (data: CrateView, slot: number): Desk => {
-    const node = new Container();
-    const at = pitAt(slot);
-    const g = new Graphics();
+function pitsMarkup(occupied: Set<number>, count: number): string {
+  const shownRows = Math.min(3, Math.max(DESKS.pitRows, Math.ceil(Math.min(count, MAX_DESKS) / DESKS.cols)));
+  const total = Math.min(MAX_DESKS, shownRows * DESKS.cols);
+  let out = '';
+  for (let i = 0; i < total; i++) {
+    if (occupied.has(i)) continue;
+    const at = pitAt(i);
+    out += `<ellipse cx="${at.x}" cy="${at.by - 4}" rx="96" ry="19" fill="${hex(GRASS_LIGHT)}" fill-opacity="0.4" stroke="${hex(CREAM)}" stroke-opacity="0.5" stroke-width="2"/>`;
+  }
+  return out;
+}
 
-    // ── 花圃边：沙色外圈 + 暖棕土堆（大色块，无碎点/碎草）──
-    softShadow(g, 0, 5, 92, 16, 0.16);
-    g.ellipse(0, 1, 108, 21).fill(PATH).stroke({ width: 2.3, color: INK });
-    g.ellipse(0, -4, 84, 20).fill(0xb07a50).stroke({ width: 2.4, color: INK });
-    g.ellipse(-18, -10, 38, 8).fill(0xc99a6c);
+export function createDesks(layer: SVGGElement, hooks: DesksHooks): DesksController {
+  const root = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  root.setAttribute('class', 'svg-desks-layer');
+  const pitsG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  pitsG.setAttribute('class', 'svg-pits');
+  root.appendChild(pitsG);
+  layer.appendChild(root);
+  const live = new Map<string, DeskNode>();
+  const growTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-    // ── 需求之树 ──
-    const plant = new Graphics();
-    plant.position.set(0, MTOP);
-    drawTree(plant, data.step);
-
-    // ── 暖木旗杆 + 小彩旗 + 奶油阶段牌 + 小花灯 ──
-    const flagPole = new Graphics();
-    flagPole.roundRect(124, -146, 5, 148, 2.5).fill(WOOD).stroke({ width: 2, color: INK });
-    const flag = new Graphics();
-    flag.poly([0, 0, 28, 4, 21, 9, 28, 15, 0, 13]).fill(0xffffff).stroke({ width: 2, color: INK, join: 'round' });
-    flag.position.set(128, -142);
-    const sign = new Graphics();
-    sign.roundRect(96, -118, 62, 22, 9).fill(CREAM).stroke({ width: 2, color: INK });
-    const stage = centered(requirementStageLabel(data.stage as never), 10, { color: WOOD_DARK, weight: '800' });
-    stage.position.set(127, -107);
-    const glow = new Graphics();
-    glow.circle(112, -66, 16).fill({ color: BUTTER, alpha: 0.3 });
-    const lantern = new Graphics();
-    lantern.moveTo(124, -82).lineTo(112, -76).stroke({ width: 2, color: WOOD_DARK });
-    lantern.circle(112, -66, 8.5).fill(CREAM).stroke({ width: 2, color: INK });
-    lantern.circle(112, -66, 4).fill(BUTTER);
-
-    const stamp = new Graphics();
-    stamp.circle(58, -26, 13.5).fill(LEAF).stroke({ width: 2.2, color: INK });
-    stamp.moveTo(53, -26).lineTo(57, -21).lineTo(64, -31).stroke({ width: 2.8, color: CREAM, cap: 'round', join: 'round' });
-    stamp.visible = false;
-
-    const storeBtn = new Container();
-    const btnBg = new Graphics();
-    btnBg.roundRect(-36, -15, 72, 28, 14).fill(CREAM).stroke({ width: 2.2, color: INK });
-    const btnLabel = centered('入仓', 11.5, { color: WOOD_DARK, weight: '800' });
-    btnLabel.position.set(0, -1);
-    storeBtn.addChild(btnBg, btnLabel);
-    storeBtn.position.set(0, -196);
-    storeBtn.eventMode = 'static';
-    storeBtn.cursor = 'pointer';
-    storeBtn.hitArea = new Rectangle(-40, -17, 80, 32);
-    storeBtn.on('pointertap', (event) => {
+  const make = (data: CrateView, index: number): DeskNode => {
+    const at = pitAt(index);
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    el.setAttribute('class', 'svg-desk');
+    el.setAttribute('transform', `translate(${at.x} ${at.by})`);
+    el.setAttribute('data-req', data.req);
+    el.innerHTML = deskMarkup(data.req);
+    const tree = el.querySelector('.svg-tree') as SVGGElement;
+    const grow = el.querySelector('.svg-tree-grow') as SVGGElement;
+    tree.innerHTML = treeMarkup(data.step);
+    const stage = el.querySelector('.svg-desk-stage') as SVGTextElement;
+    stage.textContent = requirementStageLabel(data.stage as never);
+    const flag = el.querySelector('.svg-flag') as SVGGElement;
+    const flagPoly = flag.querySelector('polygon') as SVGPolygonElement;
+    flagPoly.setAttribute('fill', hex(data.done ? LEAF_LIGHT : data.color));
+    const signBg = el.querySelector('.svg-desk-sign-bg') as SVGGElement;
+    signBg.setAttribute('fill', hex(data.done ? 0xf0f7dc : CREAM));
+    const storeBtn = el.querySelector('.svg-storebtn') as SVGGElement;
+    el.addEventListener('click', () => {
+      if (!hooks.swallowed()) hooks.openDossier(data.req);
+    });
+    storeBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       if (!hooks.swallowed()) hooks.archive(data.req);
     });
-
-    node.addChild(g, plant, flagPole, flag, sign, stage, glow, lantern, stamp, storeBtn);
-    node.eventMode = 'static';
-    node.cursor = 'pointer';
-    node.hitArea = new Rectangle(-120, -240, 280, 268);
-    node.on('pointertap', () => {
-      if (!hooks.swallowed()) hooks.openDossier(data.req);
-    });
-
-    const desk: Desk = {
-      req: data.req,
-      view: node,
-      plant,
-      storeBtn,
-      stamp,
-      flag,
-      sign,
-      stage,
-      lantern,
-      glow,
-      working: data.working,
-      done: data.done,
-      step: data.step,
-      grow: 0.4,
-      slot,
-      dying: -1,
-    };
-
-    node.position.set(at.x, at.by);
-    node.zIndex = at.by;
-    return desk;
-  };
-
-  const setDesks = (list: CrateView[]): void => {
-    const onLine = list.filter((data) => data.station !== 'store');
-    const seen = new Set<string>();
-    const occupied = new Set<number>();
-    onLine.forEach((data, index) => {
-      seen.add(data.req);
-      occupied.add(index);
-      let desk = live.get(data.req);
-      if (!desk) {
-        desk = make(data, index);
-        live.set(data.req, desk);
-        view.addChild(desk.view);
-      }
-      desk.slot = index;
-      const at = pitAt(index);
-      desk.view.position.set(at.x, at.by);
-      desk.view.zIndex = at.by;
-      desk.working = data.working;
-      const label = requirementStageLabel(data.stage as never);
-      if (desk.stage.text !== label) desk.stage.text = label;
-      if (desk.step !== data.step) {
-        desk.step = data.step;
-        drawTree(desk.plant, desk.step);
-        desk.grow = 0.5;
-        hooks.puff(desk.view.position.x + 18, desk.view.position.y - 96, 5);
-      }
-      desk.done = data.done;
-      desk.sign.tint = data.done ? 0xf0f7dc : 0xffffff;
-      desk.flag.tint = data.done ? 0x8ad97c : data.color;
-      desk.stamp.visible = data.done;
-      desk.storeBtn.visible = data.done;
-    });
-    drawPits(occupied, onLine.length);
-    for (const [req, desk] of live) {
-      if (!seen.has(req) && desk.dying < 0) desk.dying = 0.35;
-    }
+    root.appendChild(el);
+    return { req: data.req, el, grow, tree, flag, signBg, stage, storeBtn, step: data.step, done: data.done, working: data.working };
   };
 
   return {
-    view,
-    tick: (dt, t) => {
-      for (const desk of live.values()) {
-        if (desk.dying >= 0) {
-          desk.dying -= dt;
-          desk.view.alpha = Math.max(0, desk.dying / 0.35);
-          if (desk.dying <= 0) {
-            view.removeChild(desk.view);
-            desk.view.destroy({ children: true });
-            live.delete(desk.req);
-          }
-          continue;
+    setDesks: (list) => {
+      const onLine = list.filter((data) => data.station !== 'store');
+      const seen = new Set<string>();
+      const occupied = new Set<number>();
+      onLine.forEach((data, index) => {
+        seen.add(data.req);
+        occupied.add(index);
+        let desk = live.get(data.req);
+        if (!desk) {
+          desk = make(data, index);
+          live.set(data.req, desk);
         }
-        desk.plant.rotation = Math.sin(t * (desk.working ? 3.1 : 1.7) + desk.slot * 1.7) * (desk.working ? 0.045 : 0.022);
-        if (desk.grow > 0) {
-          desk.grow = Math.max(0, desk.grow - dt);
-          const p = 1 - desk.grow / 0.5;
-          desk.plant.scale.set(1 + Math.sin(Math.min(1, p) * Math.PI) * 0.13);
-        } else {
-          desk.plant.scale.set(1);
+        const at = pitAt(index);
+        desk.el.setAttribute('transform', `translate(${at.x} ${at.by})`);
+        desk.working = data.working;
+        desk.done = data.done;
+        const label = requirementStageLabel(data.stage as never);
+        if (desk.stage.textContent !== label) desk.stage.textContent = label;
+        const cls = `svg-desk${data.working ? ' is-working' : ''}${data.done ? ' is-done' : ''}`;
+        if (desk.el.getAttribute('class') !== cls) desk.el.setAttribute('class', cls);
+        if (desk.step !== data.step) {
+          desk.step = data.step;
+          desk.tree.innerHTML = treeMarkup(data.step);
+          hooks.puff(at.x + 18, at.by - 96, 5);
+          desk.grow.classList.remove('is-growing');
+          void desk.grow.getBoundingClientRect();
+          desk.grow.classList.add('is-growing');
+          const prev = growTimers.get(data.req);
+          if (prev) clearTimeout(prev);
+          growTimers.set(data.req, setTimeout(() => {
+            desk?.grow.classList.remove('is-growing');
+            growTimers.delete(data.req);
+          }, 520));
         }
-        if (desk.storeBtn.visible) {
-          desk.storeBtn.scale.set(1 + Math.sin(t * 2.2) * 0.05);
+        const flagPoly = desk.flag.querySelector('polygon') as SVGPolygonElement;
+        flagPoly.setAttribute('fill', hex(data.done ? LEAF_LIGHT : data.color));
+        desk.signBg.setAttribute('fill', hex(data.done ? 0xf0f7dc : CREAM));
+      });
+      pitsG.innerHTML = pitsMarkup(occupied, onLine.length);
+      for (const [req, desk] of live) {
+        if (seen.has(req)) continue;
+        live.delete(req);
+        const timer = growTimers.get(req);
+        if (timer) {
+          clearTimeout(timer);
+          growTimers.delete(req);
         }
-        desk.lantern.alpha = desk.done ? 1 : desk.working ? 0.86 + Math.abs(Math.sin(t * 2.4)) * 0.14 : 0.55;
-        desk.glow.alpha = desk.done ? 0.3 : desk.working ? 0.26 + Math.abs(Math.sin(t * 2.4)) * 0.18 : 0.1;
-        desk.flag.rotation = Math.sin(t * 2.6 + (desk.slot % 4)) * 0.09;
+        desk.el.classList.add('is-dying');
+        setTimeout(() => desk.el.remove(), 380);
       }
     },
-    setDesks,
+    destroy: () => {
+      for (const timer of growTimers.values()) clearTimeout(timer);
+      growTimers.clear();
+      live.clear();
+      root.remove();
+    },
   };
 }

@@ -27,7 +27,6 @@ interface Gardener {
   req: string;
   slot: number;
   working: boolean;
-  kind: WorkerView['kind'];
   group: THREE.Group;
   body: THREE.Group;
   legL: THREE.Mesh;
@@ -135,7 +134,6 @@ export function createGardeners(ctx: Ctx, options: GardenersOptions): Gardeners 
       req: data.req,
       slot: 0,
       working: data.working,
-      kind: data.kind,
       group: node,
       body,
       legL,
@@ -208,7 +206,6 @@ export function createGardeners(ctx: Ctx, options: GardenersOptions): Gardeners 
         gardener.req = data.req;
         gardener.slot = slot;
         gardener.working = data.working;
-        gardener.kind = data.kind;
         gardener.tx = tx;
         gardener.tz = tz;
         gardener.px = pit ? pit.x : tx;
@@ -265,7 +262,7 @@ export function createGardeners(ctx: Ctx, options: GardenersOptions): Gardeners 
           gardener.cheer = Math.max(0, gardener.cheer - dt);
           lift += Math.abs(Math.sin(gardener.cheer * Math.PI * 3)) * 2.6;
           wantArm = -2.9;
-        } else if (gardener.working && !moving && gardener.kind !== 'done') {
+        } else if (gardener.working && !moving) {
           // 浇水 / 施肥随机轮换：动作只是日常劳作，与审查无关。
           gardening = Math.floor(t / 6 + gardener.seed * 2.7) % 2 === 1 ? 'feed' : 'water';
           if (gardening === 'water') {

@@ -83,8 +83,6 @@ export interface WorkerView {
   req: string;
   label: string;
   working: boolean;
-  /** 手上拿什么（owner 2026-12-11「工人按阶段换工具」）:设计拿画笔、实现抡锤、完工收工。 */
-  kind: 'design' | 'build' | 'done';
 }
 
 export interface TelegramView {
@@ -194,7 +192,9 @@ export function buildView(input: FactoryInput): FactoryView | null {
     const visibleThreads = input.activeThreadIds ? threads.filter((threadId) => input.activeThreadIds!.has(threadId)) : threads;
     const station = stationOf(row, visibleThreads.length > 0);
     const done = row.stage === 'done';
-    const working = station !== 'store' && !done && visibleThreads.length > 0 && row.live?.working === true;
+    // 会话真正在跑就算出活，阶段 done 不压掉它（owner 2026-12-16「完工的机器人站着不动」：
+    // 管家台会话明明「工作中」，机器人却不能既不算干活也不算打盹）。运转率/分母下面仍不含完工单。
+    const working = station !== 'store' && visibleThreads.length > 0 && row.live?.working === true;
     const wait = input.waitingByReq?.get(row.req);
     crates.push({
       req: row.req,
@@ -232,7 +232,6 @@ export function buildView(input: FactoryInput): FactoryView | null {
         req: row.req,
         label: shortName(threadRow?.subject?.trim() || `会话 …${threadId.slice(-6)}`, 14),
         working: threadRow?.run === 'working' || threadRow?.busy === true,
-        kind: done ? 'done' : station === 'design' ? 'design' : 'build',
       });
     }
   }

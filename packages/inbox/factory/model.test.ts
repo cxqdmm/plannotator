@@ -111,6 +111,27 @@ test('工人干活与管家工作台会话行同一口径：run === working 或 
   ]);
 });
 
+test('完工需求的会话仍在干活：工人照常出活、工单也标 working（不被 stage done 压成站桩）', () => {
+  const view = buildView(input({
+    ledger: [row('c', { stage: 'done', ...working })],
+    requirements: [requirement('c', { stage: 'done', threads: ['t1'] })],
+    rowsByThread: new Map([['t1', { subject: '还在干活的会话', busy: true }]]),
+  }))!;
+  expect(view.crates[0]).toMatchObject({ done: true, working: true });
+  expect(view.workers.map((worker) => [worker.id, worker.working])).toEqual([['t1', true]]);
+  // 运转率/分母仍不把完工单算进去。
+  expect(view.activeCount).toBe(0);
+  expect(view.running).toBe(0);
+  // 同单会话闲下来就交给场景打盹（working=false）。
+  const idle = buildView(input({
+    ledger: [row('c', { stage: 'done' })],
+    requirements: [requirement('c', { stage: 'done', threads: ['t1'] })],
+    rowsByThread: new Map([['t1', { subject: '闲着的会话', busy: false, run: 'waiting' }]]),
+  }))!;
+  expect(idle.crates[0]).toMatchObject({ done: true, working: false });
+  expect(idle.workers.map((worker) => worker.working)).toEqual([false]);
+});
+
 test('待签数量：同一需求多张待批单按需求聚合计数，待签气泡显示数量', () => {
   const view = buildView(input({
     ledger: [row('a', { stage: 'design' }), row('b', { stage: 'dev' })],
