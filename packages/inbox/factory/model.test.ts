@@ -111,6 +111,20 @@ test('工人干活与管家工作台会话行同一口径：run === working 或 
   ]);
 });
 
+test('待签数量：同一需求多张待批单按需求聚合计数，待签气泡显示数量', () => {
+  const view = buildView(input({
+    ledger: [row('a', { stage: 'design' }), row('b', { stage: 'dev' })],
+    requirements: [requirement('a'), requirement('b')],
+    approvals: approvals([{ requirement: 'a' }, { requirement: 'a' }, { requirement: 'b' }]),
+  }))!;
+  expect(view.crates[0]).toMatchObject({ signing: true, signingCount: 2 });
+  expect(view.crates[1]).toMatchObject({ signing: true, signingCount: 1 });
+  expect(view.pending).toBe(3);
+
+  const none = buildView(input({ ledger: [row('a')], requirements: [requirement('a')], approvals: approvals([]) }))!;
+  expect(none.crates[0]).toMatchObject({ signing: false, signingCount: 0 });
+});
+
 test('归档/删除的会话不再当工人站在需求旁；名下没有活跃会话退回投放口', () => {
   const view = buildView(input({
     ledger: [row('a', { stage: 'dev', ...working })],

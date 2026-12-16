@@ -385,6 +385,8 @@ export function createPits(ctx: Ctx, options: PitsOptions): Pits {
     if (pit.stage.el.textContent !== label) pit.stage.el.textContent = label;
     pit.stage.el.classList.toggle('done', data.done);
     pit.name.el.textContent = data.title;
+    const signingText = `待签 ×${data.signingCount}`;
+    if (pit.signing.el.textContent !== signingText) pit.signing.el.textContent = signingText;
     pit.signing.visible = data.signing;
     pit.store.visible = data.done;
     pit.stamp.visible = data.done;

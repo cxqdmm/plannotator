@@ -63,6 +63,8 @@ export interface CrateView {
   flag: number;
   /** 有待批件等厂长签字。 */
   signing: boolean;
+  /** 名下的待批件数量（签字台里属于这张单的件数）。 */
+  signingCount: number;
   /** 这张单做完了（还没归档）：桌上亮「完工」，等厂长入仓。 */
   done: boolean;
   /** 这个需求名下「等你」未读留言数（owner 2026-12-15「等你留言只展示未读」）。 */
@@ -166,7 +168,11 @@ export function buildView(input: FactoryInput): FactoryView | null {
   // 待签口径（owner 2026-12-13「点待签进签字台是空的」）:只认已挂审批（approvals）——
   // 队列里的 review/approve 事件是球还在管家手里的审阅待办（管家去 request-review 挂上）,
   // 只算欠活角标,不亮待签;待签亮 = 签字台必有件,点进去不会扑空。
-  const signingReqs = new Set(pending.map((entry) => entry.detail.requirement).filter((id): id is string => !!id));
+  const signingCounts = new Map<string, number>();
+  for (const entry of pending) {
+    const req = entry.detail.requirement;
+    if (req) signingCounts.set(req, (signingCounts.get(req) ?? 0) + 1);
+  }
 
   // 欠活按需求分桶（与管家台同一口径：未闭环 + 事件组）;队列 review/approve 只算欠活,不亮待签。
   const flags = new Map<string, number>();
@@ -200,7 +206,8 @@ export function buildView(input: FactoryInput): FactoryView | null {
       step: stageStep(row.stage),
       working,
       flag: flags.get(row.req) ?? 0,
-      signing: signingReqs.has(row.req),
+      signing: (signingCounts.get(row.req) ?? 0) > 0,
+      signingCount: signingCounts.get(row.req) ?? 0,
       done,
       waiting: wait?.count ?? 0,
       waitingRead: wait?.read ?? 0,

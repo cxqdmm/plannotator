@@ -38,7 +38,7 @@ interface Crate {
   title: Text;
   badge: Container;
   badgeText: Text;
-  sign: Container;
+  sign: Bubble;
   name: Bubble;
   ring: Graphics;
   marker: Graphics;
@@ -126,13 +126,14 @@ export function createCrates(hooks: CrateHooks): Crates {
     badge.addChild(badgeBg, badgeText);
     badge.position.set(86, -32);
 
-    const sign = bubble('待签', 10, { bg: AMBER }).view;
+    const signBubble = bubble('待签 ×1', 10, { bg: AMBER });
+    const sign = signBubble.view;
     // 待签气泡自己可点:开签字台（static + stopPropagation,同箱堆小箱的作法;
     // 不然点击会落到箱子本体上只做选中）。
     sign.eventMode = 'static';
     sign.cursor = 'pointer';
     // 气泡带自己的命中区（含尾巴;不设的话 Container 无默认 hitArea,上半悬在箱子 hitArea 外收不到点）。
-    sign.hitArea = new Rectangle(-24, -30, 48, 38);
+    sign.hitArea = new Rectangle(-36, -30, 72, 38);
     // hover 分家（owner 2026-12-11「hover待签就是待签,和商品分开」）:
     // 进出都拦住冒泡——箱子不吃这套 hover(不放大不出名签),气泡自己放大回应。
     sign.on('pointerover', (e) => {
@@ -181,7 +182,7 @@ export function createCrates(hooks: CrateHooks): Crates {
       title,
       badge,
       badgeText,
-      sign,
+      sign: signBubble,
       name,
       ring,
       marker,
@@ -248,7 +249,8 @@ export function createCrates(hooks: CrateHooks): Crates {
       const next = data.flag > 99 ? '99' : String(data.flag);
       if (crate.badgeText.text !== next) crate.badgeText.text = next;
     }
-    crate.sign.visible = data.signing;
+    crate.sign.setText(`待签 ×${data.signingCount}`);
+    crate.sign.view.visible = data.signing;
     // 第一行:需求名——字号保持可读（13/11 两档）,超过 12 字才截断;
     // 第二行右段:交付物数量（文字）。
     const shown = data.title.length > 12 ? `${data.title.slice(0, 12)}…` : data.title;
@@ -361,7 +363,7 @@ export function createCrates(hooks: CrateHooks): Crates {
         if (crate.dying <= 0) {
           // 挂在悬浮层的名牌/待签气泡/等你条一起收走（destroy 会自动脱离 parent）。
           crate.name.view.destroy({ children: true });
-          crate.sign.destroy({ children: true });
+          crate.sign.view.destroy({ children: true });
           crate.wait.view.destroy({ children: true });
           view.removeChild(node);
           node.destroy({ children: true });
@@ -435,9 +437,9 @@ export function createCrates(hooks: CrateHooks): Crates {
         if (crate.name.view.parent !== hooks.overlay) hooks.overlay.addChild(crate.name.view);
         crate.name.view.position.set(crate.x, crate.y - 64);
       }
-      if (crate.sign.visible) {
-        if (crate.sign.parent !== hooks.overlay) hooks.overlay.addChild(crate.sign);
-        crate.sign.position.set(crate.x, crate.y - 62 - Math.abs(Math.sin(t * 3 + crate.seed)) * 3);
+      if (crate.sign.view.visible) {
+        if (crate.sign.view.parent !== hooks.overlay) hooks.overlay.addChild(crate.sign.view);
+        crate.sign.view.position.set(crate.x, crate.y - 62 - Math.abs(Math.sin(t * 3 + crate.seed)) * 3);
       }
       // 等你红条：贴在木牌下方（点它开该需求的等你面板;未读优先,只剩已读也保留入口）。
       const hasWait = (crate.data.waiting ?? 0) + (crate.data.waitingRead ?? 0) > 0;
