@@ -2322,7 +2322,7 @@ export const inboxApi = {
   /** 打断管家正在流式的回复（owner 2026-11-27「类似 interrupt 功能」）。 */
   butlerStop: () => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/stop'), {}),
   /** 管家：对话历史（最旧在前），用于管家界面的初始渲染。 */
-  butlerHistory: () => get<{ history: { at: string; role: 'you' | 'butler'; text: string; origin?: 'asked' | 'event'; channel?: 'wake' | 'group' | 'review' }[] }>(inboxUrl('/butler/history')),
+  butlerHistory: () => get<{ history: { at: string; role: 'you' | 'butler'; text: string; files?: string[]; origin?: 'asked' | 'event'; channel?: 'wake' | 'group' | 'review' }[] }>(inboxUrl('/butler/history')),
   /** 管家页的「审批」页签：待批 + 已决定 + 授权开关。 */
   butlerApprovals: () => get<InboxButlerApprovalsModel>(inboxUrl('/butler/approvals')),
   /** 管家台账（只读）：每个需求一行摘要；点开再看一份的完整台账（服务端渲染的 Markdown）+ 交付物。 */

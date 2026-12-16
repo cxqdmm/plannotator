@@ -20,6 +20,10 @@ import { timeWord } from './traceContext';
 export { timeWord };
 import { annotateDeliverable, reviewDeliverable } from '../requirements/api';
 import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type DeliverableKind } from '@plannotator/core/requirements-types';
+import { BUTLER_FILE_MAX_BYTES, BUTLER_FILE_MAX_COUNT } from '@plannotator/core/inbox-types';
+import { chosenFiles, clipboardHasText, pastedFiles } from '../compose/paste';
+import { useFileDrop } from '../compose/ComposeFiles';
+import { formatBytes } from '../format';
 
 /** token 数的人话：k / M 一级。 */
 export const fmtK = (n: number): string =>
@@ -77,6 +81,8 @@ export interface ChatTurn {
   role: 'you' | 'butler';
   text: string;
   process?: FctProcess;
+  /** 这条消息带的附件名（主人随消息发的截图/文件）——气泡里回显。 */
+  files?: string[];
   /** 事件驱动的开口（留言签的卡）:热线不渲染（owner 2026-12-12「工头留言不该进热线,
    *  学管家台分流」）——热线只留主人主动问的对话;event 开口走 ✉ 留言签。 */
   origin?: string;
@@ -124,6 +130,17 @@ function FctProc({ process, streaming, answered }: { process: FctProcess; stream
   );
 }
 
+interface ChatFile {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** 纯 base64（不带 data: 前缀），与 /api/inbox/butler/chat 的 files 契约一致。 */
+  data: string;
+  /** 图片的本地预览 data URL。 */
+  preview: string | null;
+}
+
 export function ChatPanel({
   turns, live, busy, onSend, onStop, mentions,
 }: {
@@ -137,11 +154,12 @@ export function ChatPanel({
   mentions: { id: string; title: string }[];
 }) {
   const [draft, setDraft] = useState('');
-  const [files, setFiles] = useState<{ name: string; mime: string; data: string }[]>([]);
+  const [files, setFiles] = useState<ChatFile[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   /* @提及:输入里的光标前最后一个「@词」;有候选项时上下键选、Enter/点选回填「《标题》」、Esc 关。 */
   const [mentionPick, setMentionPick] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const mentionState = (() => {
     const el = inputRef.current;
     const at = el ? el.selectionStart ?? draft.length : draft.length;
@@ -177,12 +195,64 @@ export function ChatPanel({
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [turns, live, expanded, busy]);
+  // 多行文本框随内容长高（最多 ~7 行，再多滚动），像工人的回复框一样能换行查看。
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const max = 200;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 54), max)}px`;
+    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+  }, [draft]);
+
+  const addFileList = (input: File[]) => {
+    if (input.length === 0) return;
+    setFileError(null);
+    let room = BUTLER_FILE_MAX_COUNT - files.length;
+    if (room <= 0) {
+      setFileError(`附件最多 ${BUTLER_FILE_MAX_COUNT} 个。`);
+      return;
+    }
+    for (const file of input) {
+      if (room <= 0) {
+        setFileError(`附件最多 ${BUTLER_FILE_MAX_COUNT} 个，多出的没收。`);
+        break;
+      }
+      if (file.size > BUTLER_FILE_MAX_BYTES) {
+        setFileError(`「${file.name}」超过 ${Math.round(BUTLER_FILE_MAX_BYTES / 1024 / 1024)} MB，没收。`);
+        continue;
+      }
+      room -= 1;
+      const id = `f-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        const comma = dataUrl.indexOf(',');
+        const data = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+        const mime = file.type || 'application/octet-stream';
+        setFiles((current) => [...current, { id, name: file.name, mime, size: file.size, data, preview: mime.startsWith('image/') && dataUrl ? dataUrl : null }]);
+      };
+      reader.onerror = () => setFileError(`「${file.name}」读不出来。`);
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // 拖文件到输入框（与回复框同款：从系统拖进来的文件直接成为附件）。
+  const drop = useFileDrop((list) => {
+    addFileList(chosenFiles(Array.from(list), files.map((file) => file.name), new Date()));
+  });
+
   const send = () => {
-    if (!draft.trim() || busy) return;
-    onSend(draft, files);
+    if (busy) return;
+    if (!draft.trim() && files.length === 0) return;
+    onSend(draft, files.map(({ name, mime, data }) => ({ name, mime, data })));
     setDraft('');
     setFiles([]);
+    setFileError(null);
+    setMentionPick(0);
+    requestAnimationFrame(() => inputRef.current?.focus());
   };
+
   return (
     <>
       <div className="fct-chatlog" ref={logRef}>
@@ -202,26 +272,40 @@ export function ChatPanel({
               {turn.role === 'butler' && procShown && (
                 <FctProc process={process} streaming={streaming} answered={turn.text !== ''} />
               )}
-              <div className={`fct-bubble ${turn.role === 'you' ? 'owner' : 'butler'}`}>
-                {turn.role === 'butler' && turn.text !== '' ? (
-                  <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(turn.text) }} />
-                ) : (
-                  turn.text || (streaming && !procShown ? <span className="fct-typing">工头正在想…</span> : '')
-                )}
-              </div>
+              {turn.role === 'you' && turn.files && turn.files.length > 0 && (
+                <div className="fct-turnfiles">
+                  {turn.files.map((name, fileIndex) => (
+                    <span key={`${name}-${fileIndex}`} className="fct-filechip">{name}</span>
+                  ))}
+                </div>
+              )}
+              {!(turn.role === 'you' && !turn.text && (turn.files?.length ?? 0) > 0) && (
+                <div className={`fct-bubble ${turn.role === 'you' ? 'owner' : 'butler'}`}>
+                  {turn.role === 'butler' && turn.text !== '' ? (
+                    <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(turn.text) }} />
+                  ) : (
+                    turn.text || (streaming && !procShown ? <span className="fct-typing">工头正在想…</span> : '')
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
         {turns.length === 0 && <p className="fct-fnnote">和工头说话：查线、催单、立卡、让它动手——它管整间厂。</p>}
       </div>
-      {files.length > 0 && (
-        <div className="fct-filesrow">
-          {files.map((file, index) => (
-            <span key={index} className="fct-filechip">{file.name}</span>
-          ))}
-        </div>
-      )}
-      <div className="fct-chatinput">
+      <div
+        className="fct-chatinput"
+        data-drop-over={drop.over ? '' : undefined}
+        {...drop.handlers}
+        onPaste={(event) => {
+          const data = event.clipboardData;
+          const pasted = pastedFiles(data, files.map((file) => file.name), new Date());
+          if (pasted.length === 0) return;
+          addFileList(pasted);
+          // 纯图片/文件粘贴（截图）：别让浏览器再往文本框里塞东西；带文字的一并让文字正常粘贴。
+          if (!clipboardHasText(data)) event.preventDefault();
+        }}
+      >
         {mentionState && (
           <div className="fct-mention" role="listbox" aria-label="提到需求">
             {mentionState.hits.map((entry, index) => (
@@ -239,58 +323,80 @@ export function ChatPanel({
             ))}
           </div>
         )}
-        <input
-          ref={inputRef}
-          value={draft}
-          placeholder="对工头说…（@ 提需求，Enter 发送）"
-          onChange={(event) => { setDraft(event.target.value); setMentionPick(0); }}
-          onScroll={() => {/* 光标移动不改 selectionStart 的读取 */}}
-          onClick={() => setMentionPick(0)}
-          onKeyDown={(event) => {
-            if (mentionState) {
-              if (event.key === 'ArrowDown') { event.preventDefault(); setMentionPick((pick) => (pick + 1) % mentionState.hits.length); return; }
-              if (event.key === 'ArrowUp') { event.preventDefault(); setMentionPick((pick) => (pick - 1 + mentionState.hits.length) % mentionState.hits.length); return; }
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); applyMention(mentionState.hits[mentionPick]!); return; }
-              if (event.key === 'Escape') { event.preventDefault(); setDraft(draft + ' '); return; }
-            }
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) send();
-          }}
-        />
-        <label className="fct-filebtn" title="带文件">
-          📎
-          <input
-            type="file"
-            multiple
-            aria-label="带文件"
-            onChange={(event) => {
-              const picked = Array.from(event.target.files ?? []);
-              void Promise.all(
-                picked.map(
-                  (file) =>
-                    new Promise<{ name: string; mime: string; data: string }>((resolve) => {
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        const data = typeof reader.result === 'string' ? reader.result.slice(reader.result.indexOf(',') + 1) : '';
-                        resolve({ name: file.name, mime: file.type || 'application/octet-stream', data });
-                      };
-                      reader.readAsDataURL(file);
-                    }),
-                ),
-              ).then(setFiles);
-              event.target.value = '';
+        {files.length > 0 && (
+          <div className="ib-cp-files fct-chatfiles">
+            {files.map((file) => (
+              <div key={file.id} className="ib-cp-file" data-compose-file="done">
+                {file.preview ? (
+                  <span className="ib-fi ib-thumb"><img src={file.preview} alt="" draggable={false} /></span>
+                ) : (
+                  <span className="ib-fi"><Icon name="doc" size={16} /></span>
+                )}
+                <span className="ib-att-text">
+                  <span className="ib-nm">{file.name}</span>
+                  <span className="ib-kd">
+                    <span className="ib-kd-w">{file.mime.startsWith('image/') ? '图片' : '文件'}</span>
+                    <span className="ib-kd-n">，{formatBytes(file.size)}</span>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="ib-cp-fx"
+                  aria-label={`移除 ${file.name}`}
+                  onClick={() => setFiles((current) => current.filter((entry) => entry.id !== file.id))}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {fileError && <p className="fct-chaterr" role="alert">{fileError}</p>}
+        <div className="fct-chatrow">
+          <textarea
+            ref={inputRef}
+            value={draft}
+            rows={2}
+            placeholder="对工头说…（Enter 发送，Shift+Enter 换行；可粘贴截图或拖文件进来；@ 提需求）"
+            aria-label="对工头说"
+            onChange={(event) => { setDraft(event.target.value); setMentionPick(0); }}
+            onClick={() => setMentionPick(0)}
+            onKeyDown={(event) => {
+              if (mentionState) {
+                if (event.key === 'ArrowDown') { event.preventDefault(); setMentionPick((pick) => (pick + 1) % mentionState.hits.length); return; }
+                if (event.key === 'ArrowUp') { event.preventDefault(); setMentionPick((pick) => (pick - 1 + mentionState.hits.length) % mentionState.hits.length); return; }
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); applyMention(mentionState.hits[mentionPick]!); return; }
+                if (event.key === 'Escape') { event.preventDefault(); setDraft(draft + ' '); return; }
+              }
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.shiftKey) {
+                event.preventDefault();
+                send();
+              }
             }}
           />
-        </label>
-        {busy ? (
-          <button type="button" className="fct-mbtn a" onClick={onStop}>停止</button>
-        ) : (
-          <button type="button" className="fct-mbtn" onClick={send}>发送</button>
-        )}
+          <label className="fct-filebtn" title="附加文件（也可粘贴截图）">
+            <Icon name="clip" size={16} />
+            <input
+              type="file"
+              multiple
+              aria-label="附加文件"
+              onChange={(event) => {
+                const picked = Array.from(event.target.files ?? []);
+                addFileList(chosenFiles(picked, files.map((file) => file.name), new Date()));
+                event.target.value = '';
+              }}
+            />
+          </label>
+          {busy ? (
+            <button type="button" className="fct-mbtn a" onClick={onStop}>停止</button>
+          ) : (
+            <button type="button" className="fct-mbtn" onClick={send} disabled={!draft.trim() && files.length === 0}>发送</button>
+          )}
+        </div>
       </div>
     </>
   );
 }
-
 /* ═══ 工单投放口（立卡 + 最近动静）═══ */
 
 export function IntakePanel({ onSend, recent }: { onSend: (text: string) => void; recent: InboxButlerTraceEntry[] }) {

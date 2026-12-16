@@ -126,7 +126,7 @@ function FactoryPage() {
   const applyHistory = useCallback((history: NoticeTurn[]) => {
     lastHistoryFp.current = `${history.length}|${history.at(-1)?.at ?? ''}`;
     setNoticeTurns(history);
-    setChatTurns(history.map((h) => ({ role: h.role, text: h.text, origin: h.origin })));
+    setChatTurns(history.map((h) => ({ role: h.role, text: h.text, ...(h.files && h.files.length > 0 ? { files: h.files } : {}), origin: h.origin })));
   }, []);
   const loadChat = useCallback(() => {
     if (chatLoaded.current) return;
@@ -168,9 +168,9 @@ function FactoryPage() {
   }, []);
   const chatSend = (text: string, files: { name: string; mime: string; data: string }[] = [], quote?: string) => {
     const message = text.trim();
-    if (!message || chatBusy) return;
+    if ((!message && files.length === 0) || chatBusy) return;
     loadChat();
-    setChatTurns((turns) => [...turns, { role: 'you', text: message }, { role: 'butler', text: '' }]);
+    setChatTurns((turns) => [...turns, { role: 'you', text: message, ...(files.length > 0 ? { files: files.map((file) => file.name) } : {}) }, { role: 'butler', text: '' }]);
     setChatLive({ reasoning: '', tools: [] });
     setChatBusy(true);
     const finish = (reply: string | null, why?: string) =>

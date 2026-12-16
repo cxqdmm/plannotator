@@ -14,6 +14,8 @@ export interface NoticeTurn {
   at: string;
   role: 'you' | 'butler';
   text: string;
+  /** 主人随消息发的附件名（气泡回显附件）。 */
+  files?: string[];
   origin?: string;
   channel?: string;
   /** 需求归属（消息卡片 spec 的需求签）:这条开口为哪个需求而发。 */
