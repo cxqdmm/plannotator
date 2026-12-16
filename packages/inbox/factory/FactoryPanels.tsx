@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { cardIdOf, relayTierOf, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { ACTION_LABEL } from '../components/ButlerApprovals';
-import { DeliverableMaterial } from '../components/DeliverableMaterial';
+import { DeliverablePreview } from '../components/DeliverablePreview';
 import { ReviewWorkbench } from '../components/ReviewWorkbench';
 import { ButlerActionIcon, ButlerVerdictIcon } from '../components/butlerIcons';
 import { RequirementContextCard } from '../components/RequirementContextCard';
@@ -451,7 +451,7 @@ function qcTimeOf(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval; busy: boolean; onDecide: ReviewPanelProps['onDecide'] }) {
+function QcFocused({ approval, busy, onDecide, onBenchOpenChange }: { approval: InboxButlerApproval; busy: boolean; onDecide: ReviewPanelProps['onDecide']; onBenchOpenChange?: (open: boolean) => void }) {
   const [always, setAlways] = useState(false);
   const [note, setNote] = useState('');
   const [bench, setBench] = useState(false);
@@ -466,6 +466,12 @@ function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval
     document.body.classList.add('fct-bench-open');
     return () => document.body.classList.remove('fct-bench-open');
   }, [bench]);
+  // 开台上报（dev 2026-12-16「审阅台弹框卡顿」）：工厂据此暂停场景——磨砂台面下
+  // 场景还在 60fps 重绘,全屏 backdrop-filter 每帧重算整屏模糊,GPU 被打满。
+  useEffect(() => {
+    onBenchOpenChange?.(bench);
+    return () => onBenchOpenChange?.(false);
+  }, [bench, onBenchOpenChange]);
   // 项目由管家按电话簿定了（批的是卡的内容）:批准时原样随行;卡上自带引擎同理。
   const projectId = approval.detail.project_id ?? null;
   const agent = approval.detail.agent ?? null;
@@ -507,9 +513,9 @@ function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval
       {approval.detail.warnings && approval.detail.warnings.length > 0 && (
         <p className="qc-warn">⚠️ {approval.detail.warnings.join('；')}</p>
       )}
-      {approval.action === 'request-review' && reqId && dlvId && (
+      {approval.action === 'request-review' && reqId && dlvId && !bench && (
         <div className="qc-material">
-          <DeliverableMaterial
+          <DeliverablePreview
             requirementId={reqId}
             deliverableId={dlvId}
             size="card"
@@ -736,9 +742,11 @@ export interface ReviewPanelProps {
   busy: string | null;
   onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
   onRefresh: () => void;
+  /** 审阅台开/关（dev 2026-12-16）：工厂据此暂停场景——磨砂台面下的 60fps 重绘是卡顿根因。 */
+  onBenchOpenChange?: (open: boolean) => void;
 }
 
-export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewPanelProps) {
+export function ReviewPanel({ model, error, busy, onDecide, onRefresh, onBenchOpenChange }: ReviewPanelProps) {
   const [at, setAt] = useState(0);
   const pending = model?.approvals.pending ?? [];
   const decided = model?.approvals.decided ?? [];
@@ -773,7 +781,7 @@ export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewP
       <div className="fct-qcmain">
         {error && <p className="qc-warn" role="alert">{error}</p>}
         {focus ? (
-          <QcFocused key={focus.id} approval={focus} busy={busy === focus.id} onDecide={onDecide} />
+          <QcFocused key={focus.id} approval={focus} busy={busy === focus.id} onDecide={onDecide} onBenchOpenChange={onBenchOpenChange} />
         ) : (
           <div className="fct-hero">
             <span className="lv">🎉</span>

@@ -293,6 +293,10 @@ export async function createFactoryWorld(
   let last = performance.now();
   let time = 0;
   let frameCount = 0;
+  // 弹层打开时整场暂停（dev 2026-12-16「审阅台弹框卡顿」根因）：签字台的磨砂弹层盖在
+  // 画布上，画布还在 60fps 重绘时，backdrop-filter 每帧都要把整屏重新模糊一遍——GPU
+  // 被持续打满，弹框里的滚动/输入全变橡皮。被弹层完全盖住时渲染是纯浪费，停表即治。
+  let paused = false;
   renderer.shadowMap.needsUpdate = true;
   // 画质档：0 高 / 1 中 / 2 省 / 3 极省。降过档的设备记下来，下次直接进对档（不用每次现场降）。
   const QUALITY_KEY = 'plannotator-factory-quality';
@@ -345,8 +349,9 @@ export async function createFactoryWorld(
     meter.className = 'fct3-fps';
     mount.appendChild(meter);
   }
-  let raf = requestAnimationFrame(function frame(now: number): void {
+  const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
+    if (paused) return;
     const elapsed = now - last;
     if (elapsed < FRAME_MS - 2) return;
     // 自动降档：与右下角读数同一口径——1.5 秒窗口里「渲染帧数 / 墙钟时间」算实际帧率。
@@ -406,7 +411,8 @@ export async function createFactoryWorld(
         meter.textContent = `${fps} fps · 画质 ${['高', '中', '省', '极省'][quality] ?? '极省'} · ${calls} 绘制 · ${(tris / 1000).toFixed(1)}k 面`;
       }
     }
-  });
+  };
+  let raf = requestAnimationFrame(frame);
 
   /* ── 数据 ── */
   let lastCrates: FactoryView['crates'] = [];
@@ -535,6 +541,22 @@ export async function createFactoryWorld(
       applyCamera();
     },
     setMuted: (muted) => sfx.setMuted(muted),
+    // 弹层（签字台/档案/电报/会话框…）全屏盖住画布时暂停整场：磨砂层下的 60fps 重绘
+    // 是纯浪费，还是弹框卡顿的根因。恢复时重置计时与降档观测，别把暂停期的停顿当卡顿。
+    setPaused: (value: boolean) => {
+      if (paused === value) return;
+      paused = value;
+      if (paused) {
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+      } else {
+        last = performance.now() - FRAME_MS;
+        perfFrames = 0;
+        perfStart = performance.now();
+        slowWindows = 0;
+        if (!raf) raf = requestAnimationFrame(frame);
+      }
+    },
     destroy: () => {
       cancelAnimationFrame(raf);
       observer.disconnect();

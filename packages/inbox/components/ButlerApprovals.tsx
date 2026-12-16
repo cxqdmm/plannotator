@@ -16,7 +16,7 @@ import { ButlerActionIcon, ButlerVerdictIcon } from './butlerIcons';
 import { reviewDeliverable } from '../requirements/api';
 import { ButlerData } from './ButlerData';
 import { ButlerTokens } from './ButlerTokens';
-import { DeliverableMaterial } from './DeliverableMaterial';
+import { DeliverablePreview } from './DeliverablePreview';
 import { ReviewWorkbench } from './ReviewWorkbench';
 
 export const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
@@ -49,7 +49,7 @@ function statusLabel(status: InboxButlerApproval['status']): string {
  *  html 预览/源码双视图、截断带标志、目录给文件数。读失败给出台账的兜底路径。 */
 function RequestReviewPreview({ requirement, deliverable, refPath }: { requirement: string; deliverable: string; refPath?: string }) {
   const name = refPath ? (refPath.replaceAll('\\', '/').split('/').pop() || undefined) : undefined;
-  return <DeliverableMaterial requirementId={requirement} deliverableId={deliverable} size="card" name={name} />;
+  return <DeliverablePreview requirementId={requirement} deliverableId={deliverable} size="card" name={name} />;
 }
 
 export function ApprovalCard({

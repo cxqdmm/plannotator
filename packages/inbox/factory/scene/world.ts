@@ -34,6 +34,8 @@ export interface FactoryWorld {
   focus: (req: string) => void;
   resetCamera: () => void;
   setMuted: (muted: boolean) => void;
+  /** 全屏弹层盖住画布时暂停整场（2D 回退同样照办）。 */
+  setPaused?: (paused: boolean) => void;
   /** 低多边形场景的镜头方位（度）；2D 回退没有这个动作。 */
   setYaw?: (deg: number) => void;
   destroy: () => void;
@@ -351,6 +353,11 @@ export async function createFactoryWorld(
       applyCamera();
     },
     setMuted: (muted) => sfx.setMuted(muted),
+    setPaused: (paused) => {
+      // 弹层全屏盖住画布时停 Pixi ticker：磨砂层下的重绘是纯浪费（同 3D 场景的根因）。
+      if (paused) app.ticker.stop();
+      else app.ticker.start();
+    },
     destroy: () => {
       app.canvas.removeEventListener('wheel', onWheel);
       fx.destroy();

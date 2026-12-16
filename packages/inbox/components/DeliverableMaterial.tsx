@@ -52,6 +52,22 @@ type Loaded =
   | { kind: 'error'; message: string };
 
 const fmt = (n: number): string => (n >= 10000 ? `${(n / 10000).toFixed(1)} 万` : String(n));
+
+/**
+ * 分段渲染的 markdown HTML 缓存（dev 2026-12-16「审阅台滚动卡」元凶之一）：懒加载每追加
+ * 一段就 setState 一次，列表里**所有**已渲染段都会重跑 chatMarkdownHtml——512KB 的段
+ * sanitize 一次就要几百毫秒，滚几轮就是几秒的连续长任务。按段文本缓存一次解析结果，
+ * 旧段重渲染变成 Map 查表；缓存超 48 段整表清掉（一篇材料通常 ≤ 8 段，不会误伤）。
+ */
+const mdHtmlCache = new Map<string, string>();
+const mdHtmlOf = (seg: string): string => {
+  const hit = mdHtmlCache.get(seg);
+  if (hit !== undefined) return hit;
+  const html = chatMarkdownHtml(seg);
+  if (mdHtmlCache.size > 48) mdHtmlCache.clear();
+  mdHtmlCache.set(seg, html);
+  return html;
+};
 const fmtBytes = (n: number): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 /** html 预览的 srcdoc：注入 CSP（default-src 'none'，只留内联样式与 data/blob 图），
@@ -267,7 +283,7 @@ export function DeliverableMaterial({
               </>
             ) : state.md ? (
               state.segments.map((seg, i) => (
-                <div key={i} className="ib-butler-md ib-dlvmat-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(seg) }} />
+                <div key={i} className="ib-butler-md ib-dlvmat-md" dangerouslySetInnerHTML={{ __html: mdHtmlOf(seg) }} />
               ))
             ) : (
               state.segments.map((seg, i) => (

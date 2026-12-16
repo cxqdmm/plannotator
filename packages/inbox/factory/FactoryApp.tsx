@@ -9,9 +9,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { inboxApi } from '../api';
-import { createInboxQueryClient } from '../data/client';
 import { putList, useListModel } from '../data/queries/list';
 import { putThread } from '../data/queries/thread';
 import { useRequirements } from '../requirements/useRequirements';
@@ -69,13 +68,11 @@ function writeJson(key: string, value: unknown): void {
 
 export function FactoryApp() {
   // 工厂页复用的工坊件（EmbeddedThread / RequirementSessions / useListModel）都从 context 拿
-  // QueryClient：本组件自带 Provider，配置与主窗同款（不重试、不聚焦重拉）。
-  const [queryClient] = useState(createInboxQueryClient);
-  return (
-    <QueryClientProvider client={queryClient}>
-      <FactoryPage />
-    </QueryClientProvider>
-  );
+  // QueryClient。不自带 Provider（dev 2026-12-16「会话回复不实时」根因）：此前这里自建了一个
+  // 隔离的 QueryClient，主窗的全局事件管线（SSE → applyStreamRecord）喂的是主 client——工厂
+  // 弹出的会话框读的是本地缓存，worker 的回复永远要刷新页面才见。摘掉影子 Provider，让子树
+  // 直接继承 InboxApp 的主 client，SSE 事件即实时落进工厂的会话框（与收件箱同一份缓存）。
+  return <FactoryPage />;
 }
 
 function FactoryPage() {
@@ -369,6 +366,8 @@ function FactoryPage() {
 
   const [panel, setPanel] = useState<PanelKey | null>(null);
   const [panelReq, setPanelReq] = useState<string | null>(null);
+  // 签字台里的审阅台开合（dev 2026-12-16）：审阅台是面板内部状态,场景暂停要跟着它走。
+  const [benchOpen, setBenchOpen] = useState(false);
   useEffect(() => {
     if (panel && popcardRef.current) popcardRef.current.scrollTop = 0;
   }, [panel, panelReq]);
@@ -512,6 +511,7 @@ function FactoryPage() {
         selected={selectedReq}
         muted={muted}
         yaw={yawDeg}
+        paused={panel !== null || sessionThread !== null || actionModal !== null || benchOpen}
         onSelect={setSelectedReq}
         onOpen={openFromScene}
         onReady={(world) => {
@@ -582,6 +582,7 @@ function FactoryPage() {
                   busy={approvalBusy}
                   onDecide={(id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note)}
                   onRefresh={reloadCore}
+                  onBenchOpenChange={setBenchOpen}
                 />
               )}
               {panel === 'waiting' && panelReq && (

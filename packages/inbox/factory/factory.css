@@ -688,11 +688,18 @@ body.fct-bench-open {
   --fct-dim: #6b7684;
   --fct-line: rgba(31, 41, 51, 0.14);
 }
+/* perf（dev 2026-12-16「审阅台预览卡顿」）：全屏 backdrop-filter 盖在 WebGL 画布 +
+  十几个带磨砂的 HUD 上，台内 iframe 一滚动合成器就得重算整屏模糊，GPU 被拖满。
+   开台时直接把工厂根节点收起（visibility:hidden 不动布局、不触发场景 resize/reset），
+   scrim 换成纯渐变底、零 backdrop-filter；背后的卡片预览也由 QcFocused 卸载，
+   只剩台内一份 Viewer，和产物直链的平铺页面同一条最轻路径。 */
+body.fct-bench-open .fct-root,
+body.fct-bench-open .fct-pop { visibility: hidden; }
 body.fct-bench-open .ib-workbench-scrim {
   z-index: 300;
-  background: rgba(31, 41, 51, 0.4);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: radial-gradient(1200px 700px at 50% 30%, #2a323d 0%, #1b222b 100%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 body.fct-bench-open .ib-workbench {
   background: var(--card);
@@ -1723,3 +1730,11 @@ body.fct-bench-open .ib-workbench-rail { border-right: 1px solid var(--border); 
 .fct-chaterr { margin: 0; font-size: 11px; color: var(--destructive, #c04a3a); }
 .fct-turnfiles { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 88%; }
 .fct-mbtn:disabled { opacity: 0.45; cursor: default; }
+
+/* 审阅台开着时收起签字台弹层（dev 2026-12-16）：台面 z-300 全屏盖住它，但它的
+   巨型 DOM（材料预览第二份 + 全屏磨砂）仍在参与排版绘制。visibility 收起 =
+   不画不命中,React 状态保留,关台即回。（上面的 body.fct-bench-open 块已统一收起。） */
+
+/* 审阅台 html 页模式（dev 2026-12-16）：iframe 吃满台面阅读区,原生滚动。 */
+body.fct-bench-open .ib-workbench-reading:has(iframe.ib-dlvmat-frame) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }

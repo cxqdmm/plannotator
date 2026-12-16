@@ -18,18 +18,20 @@ export interface FactorySceneProps {
   muted: boolean;
   /** 镜头方位角（度）：0 水平 / 30 斜角 / 90 / 180 / 270。 */
   yaw: number;
+  /** 全屏弹层盖住画布时暂停整场（磨砂层下的 60fps 重绘是弹框卡顿的根因）。 */
+  paused?: boolean;
   onSelect: (req: string | null) => void;
   onOpen: (key: string, id?: string) => void;
   onReady: (world: FactoryWorld) => void;
 }
 
-export function FactoryScene({ view, selected, muted, yaw, onSelect, onOpen, onReady }: FactorySceneProps) {
+export function FactoryScene({ view, selected, muted, yaw, paused, onSelect, onOpen, onReady }: FactorySceneProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const worldRef = useRef<FactoryWorld | null>(null);
   const [failed, setFailed] = useState(false);
   // 世界创建是异步的：期间回调与初值都走这份「最新」快照。
-  const latest = useRef({ view, selected, muted, yaw, onSelect, onOpen, onReady });
-  latest.current = { view, selected, muted, yaw, onSelect, onOpen, onReady };
+  const latest = useRef({ view, selected, muted, yaw, paused, onSelect, onOpen, onReady });
+  latest.current = { view, selected, muted, yaw, paused, onSelect, onOpen, onReady };
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -56,6 +58,7 @@ export function FactoryScene({ view, selected, muted, yaw, onSelect, onOpen, onR
         made.setSelected(latest.current.selected);
         made.setMuted(latest.current.muted);
         made.setYaw?.(latest.current.yaw);
+        made.setPaused?.(latest.current.paused ?? false);
         latest.current.onReady(made);
       })
       .catch((cause: unknown) => {
@@ -78,6 +81,9 @@ export function FactoryScene({ view, selected, muted, yaw, onSelect, onOpen, onR
   useEffect(() => {
     worldRef.current?.setMuted(muted);
   }, [muted]);
+  useEffect(() => {
+    worldRef.current?.setPaused?.(paused ?? false);
+  }, [paused]);
   useEffect(() => {
     worldRef.current?.setYaw?.(yaw);
   }, [yaw]);

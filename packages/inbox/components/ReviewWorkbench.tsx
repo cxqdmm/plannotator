@@ -11,7 +11,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { deliverableFiles, type DeliverableFilesEntry } from '../requirements/api';
 import { Icon } from '../icons';
-import { DeliverableMaterial, fileKindOf, INLINE_LIMIT } from './DeliverableMaterial';
+import { fileKindOf, INLINE_LIMIT } from './DeliverableMaterial';
+import { DeliverablePreview } from './DeliverablePreview';
 
 const KIND_DOT: Record<ReturnType<typeof fileKindOf>, string> = { md: 'md', text: 'text', html: 'html', image: 'image', binary: 'binary' };
 /** 门控评审页吃单文档（服务端同款正则）：台内的门控入口按这个显隐。 */
@@ -169,7 +170,7 @@ export function ReviewWorkbench({
             ) : current === null ? (
               <p className="ib-butler-ap-material-hint">这个文件夹里没有可读的文件。</p>
             ) : (
-              <DeliverableMaterial requirementId={requirementId} deliverableId={deliverableId} size="desk" file={isDirRef ? current.path : undefined} name={current.name} sizeHint={current.size} />
+              <DeliverablePreview requirementId={requirementId} deliverableId={deliverableId} size="desk" file={isDirRef ? current.path : undefined} name={current.name} sizeHint={current.size} onClose={onClose} />
             )}
           </div>
         </div>

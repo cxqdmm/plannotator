@@ -1061,7 +1061,10 @@ button.ib-desk-gpending.on { background: color-mix(in oklch, var(--primary, #3b6
   background: repeating-conic-gradient(color-mix(in oklch, var(--foreground, #33312d) 2.2%, transparent) 0% 25%, transparent 0% 50%) 0 0 / 16px 16px;
 }
 .ib-butler-ap-material[data-dlvmat='desk'] .ib-butler-ap-material-img { padding: 18px; }
-.ib-butler-ap-material[data-dlvmat='desk'] .ib-dlvmat-views { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; padding: 8px 12px; border-bottom: 1px solid var(--s-line); background: color-mix(in oklch, var(--s-card) 88%, transparent); backdrop-filter: blur(6px); }
+/* 台内视图切换条改不透明底（dev 2026-12-16「审阅台滚动更卡」）：sticky 条带
+   backdrop-filter 盖在滚动的大文档上，滚动每一帧都要重算模糊——去掉模糊，
+   用实底色，滚动不再拖动 GPU 每帧重算。 */
+.ib-butler-ap-material[data-dlvmat='desk'] .ib-dlvmat-views { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; padding: 8px 12px; border-bottom: 1px solid var(--s-line); background: var(--s-card, var(--card, #fff)); }
 .ib-butler-ap-material[data-dlvmat='desk'] .ib-dlvmat-md { max-width: 860px; width: 100%; margin: 0 auto; padding: 20px 26px 28px; font-size: 14px; line-height: 1.85; }
 .ib-butler-ap-material[data-dlvmat='desk'] .ib-dlvmat-pre { margin: 0 auto; max-width: 860px; width: 100%; padding: 18px 22px 26px; font-family: var(--font-mono, monospace); font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 .ib-butler-ap-material[data-dlvmat='desk'] .ib-dlvmat-frame { display: block; flex: 1; width: 100%; height: auto; min-height: 0; border: 0; background: #fff; }
@@ -1304,3 +1307,46 @@ a.ib-desk-tool { display: inline-flex; align-items: center; color: var(--foregro
   font-family: var(--s-mono, ui-monospace, Menlo, Consolas, monospace); font-size: 10px; line-height: 1.65;
   white-space: pre-wrap; word-break: break-word;
 }
+
+/* 审阅台滚动性能（dev 2026-12-16「滚动更卡 + 空白区域」）：台内材料是几十万字的
+   大文档，一次性铺出的 DOM 有上万个节点——离屏段让浏览器跳过它们的排版与绘制
+   （content-visibility），滚动只渲染视口附近；intrinsic-size 保滚动条稳定。 */
+.ib-butler-ap-material[data-dlvmat='desk'] .ib-dlvmat-md {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1200px;
+}
+
+/* 审阅台复用引用文件查看器（dev 2026-12-16，owner 选 A）：台头已有标题与路径，
+   查看器自带的头收起；查看器吃满台面阅读区，内部文档自己滚（主文档不参与）。 */
+.ib-workbench .ib-refview .ib-vhead { display: none; }
+.ib-workbench .ib-refview.ib-view { grid-template-rows: 0px auto minmax(0, 1fr); }
+.ib-workbench .ib-workbench-reading:has(.ib-refview) { display: flex; flex-direction: column; overflow: hidden; }
+.ib-workbench .ib-workbench-reading .ib-refview { flex: 1; min-height: 0; }
+
+/* 审阅台 html 页模式（dev 2026-12-16）：iframe 吃满台面阅读区,原生滚动（工厂/管家台同款）。 */
+.ib-workbench .ib-workbench-reading:has(iframe.ib-dlvmat-frame) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.ib-workbench .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+
+/* 交付物文档预览 = 收件箱附件查看器同款（dev 2026-12-16）：审批卡紧凑态与审阅台放大态
+   只是容器高度不同。内嵌的 AttachmentPane / ReferencedFilePane 隐藏自带头栏，内容吃满。 */
+.ib-deliv-view { display: flex; flex-direction: column; overflow: hidden; background: var(--s-card, var(--card, #fff)); }
+.ib-deliv-view[data-dlvmat='card'] { height: 380px; min-height: 280px; max-height: 58vh; }
+.ib-deliv-view[data-dlvmat='desk'] { flex: 1; min-height: 0; height: 100%; }
+.ib-butler-ap-material.ib-deliv-view[data-dlvmat='desk'] { min-height: 0; }
+.ib-deliv-attach { flex: 1; min-height: 0; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.ib-deliv-attach .ib-view,
+.ib-deliv-attach .ib-refview.ib-view { flex: 1; min-height: 0; height: 100%; display: flex; flex-direction: column; background: var(--s-card, var(--card, #fff)); }
+.ib-deliv-attach .ib-vhead { background: transparent; }
+.ib-deliv-attach .ib-view > div:empty { display: none; }
+.ib-deliv-attach .ib-vbody { flex: 1; min-height: 0; }
+.ib-deliv-attach .ib-docarea { min-height: 0; height: 100%; }
+.ib-deliv-view[data-dlvmat='card'] .ib-deliv-attach .ib-vbody { grid-template-columns: minmax(0, 1fr); }
+.ib-deliv-view[data-dlvmat='card'] .ib-deliv-attach .ib-apanel { display: none; }
+.ib-workbench .ib-workbench-reading:has(.ib-deliv-view) { display: flex; flex-direction: column; overflow: hidden; }
+.ib-workbench .ib-workbench-reading .ib-deliv-view[data-dlvmat='desk'] { width: 100%; }
+.fct-qccard .qc-material > .ib-deliv-view { flex: 1; min-height: 280px; }
+
+/* 驳回/通过按钮在审批卡上不动；台内嵌入查看器的「并排/全屏」切换是宿主能力，嵌进来就没意义
+   （点击 noop 反而困惑）——隐藏；卡内关闭钮也无动作，隐藏。 */
+.ib-deliv-view .ib-vhead .ib-viewseg { display: none; }
+.ib-deliv-view[data-dlvmat='card'] .ib-vhead .ib-iconbtn[aria-label^='关闭'] { display: none; }
