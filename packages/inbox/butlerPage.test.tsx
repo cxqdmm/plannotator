@@ -68,7 +68,8 @@ if (hasDom) {
     // 老地址照旧。
     expect(routeOf('').page).toBe('inbox');
     expect(routeOf('#thread=msg_1').page).toBe('inbox');
-    expect(routeOf('#requirements').page).toBe('requirements');
+    // 工坊页面已下线：老地址转到数字化工厂页。
+    expect(routeOf('#requirements').page).toBe('factory');
   });
 
   test('受控开：open 即画面板，× 与 ESC 都回报 onOpenChange(false)', async () => {

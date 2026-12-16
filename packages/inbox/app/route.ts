@@ -158,9 +158,9 @@ export function routeOf(fullHash: string): Route {
   if (params.has('artifacts') && !params.get('thread')) return { page: 'artifacts', project: null, thread: null, pinned: params.get('artifacts') === 'pinned' };
   if (params.has('routine') || params.has('routines')) return { page: 'scheduled', project: null, thread: null, scheduled: params.get('routine') || null };
   if (params.has('shapes')) return { page: 'shapes', project: null, thread: null, shape: params.get('shape') };
-  // The Requirements panel (「需求」, the sidebar's 需求 row): `#requirements`, its archived page (`&archived`),
-  // and the requirement whose detail is open beside the list (`&req=req_…`, Wave 2).
-  if (params.has('requirements')) return { page: 'requirements', project: null, thread: null, req: params.get('req'), reqThread: params.get('rthread'), reqArchived: params.has('archived') };
+  // 工坊页面下线（owner 2026-12-16「有了数字化工厂已经不需要工坊页面了」）：老地址 #requirements
+  // 一律转到数字化工厂页，书签/旧链接不落空。
+  if (params.has('requirements')) return { page: 'factory', project: null, thread: null };
   if (params.has('prs')) {
     const stack = params.get('stack') || null;
     const layer = stack ? params.get('layer') || null : null;

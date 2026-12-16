@@ -290,7 +290,6 @@ import { connectCommand } from './connectPrompt';
 import { SIDEBAR_OPEN_COOKIE, HIDE_AWAY_MACHINES_COOKIE, COMPOSE_LAST_COOKIE, DRAFTS_REFRESH_MS, EMPTY_SET, REFRESH_SPIN_MS, RECONNECT_SAY_GAP_MS, STALE_NOT_SAVED_MS, AGENTS_SESSIONS_REFRESH_MS, SEEN_RETRIES, SEEN_RETRY_MS, LOOK_RECORD_WAIT_MS, RECORD_PAUSE_MS, WHATS_NEW_RETRIES, WHATS_NEW_RETRY_MS, WHATS_NEW_RELEASES_RETRIES, WHATS_NEW_RELEASES_RETRY_MS, UNSENT_TOAST_MS } from './app/constants';
 import { shapeFrameListeners, subscribeShapeFrames } from './app/shapeFrames';
 import { requirementFrameListeners } from './requirements/frames';
-import { RequirementsPanel } from './requirements/components/RequirementsPanel';
 import { linkThreadRequirement } from './requirements/api';
 import { readRoute, routeOf, type Route } from './app/route';
 // 数字化工厂页按需加载：Pixi 场景只在真的走进工厂时才下载，不拖慢收件箱首屏。
@@ -1301,32 +1300,6 @@ function Inbox() {
   useEffect(() => {
     if (settings && !shapeOn && route.page === 'shapes') writeRoute({ page: 'inbox', project: null, thread: null }, { replace: true });
   }, [settings, shapeOn, route.page]);
-  // The Requirements panel (「需求」): on unless the person turned it off — this fork's own module. `#requirements`
-  // while it is off: the list, in its place.
-  const requirementsOn = settings?.requirements?.on === true;
-  // 工坊通知 (waiting sessions): the requirements' waiting set, event-driven off the list cursor — the same
-  // signal that moves a thread's section, so a reply clears 等你 everywhere at once.
-  const [workshopWaiting, setWorkshopWaiting] = useState<{ id: string; title: string; thread: string }[]>([]);
-  const [waitPanelOpen, setWaitPanelOpen] = useState(false);
-  const workshopListCursor = latest?.cursor ?? null;
-  useEffect(() => {
-    if (!requirementsOn) return;
-    let alive = true;
-    void import('./requirements/api').then(({ readRequirements }) => readRequirements()).then((page) => {
-      if (!alive || !page) return;
-      const waiting = page.requirements
-        .filter((requirement) => requirement.waiting === true && requirement.waiting_thread)
-        .map((requirement) => ({ id: requirement.id, title: requirement.title, thread: requirement.waiting_thread! }));
-      setWorkshopWaiting(waiting);
-    }).catch(() => {});
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requirementsOn, workshopListCursor]);
-  useEffect(() => {
-    if (settings && !requirementsOn && route.page === 'requirements') writeRoute({ page: 'inbox', project: null, thread: null }, { replace: true });
-  }, [settings, requirementsOn, route.page]);
   useEffect(() => {
     if (boardEnabled !== true) {
       // Off (or not known yet): no card is read, and none kept from before it was turned off.
@@ -5607,17 +5580,6 @@ function Inbox() {
         onOpen={(s) => go(s.thread ? { page: 'inbox', project: null, thread: s.thread, shape: s.id } : { page: 'shapes', project: null, thread: null, shape: s.id })}
       />
     );
-  } else if (route.page === 'requirements') {
-    // The Requirements panel (「需求」, packages/inbox/requirements): the sidebar's 需求 row, its 已归档 page at
-    // `#requirements&archived`, and the requirement whose detail pane is open at `&req=req_…`. Owns its data.
-    main = (
-      <RequirementsPanel
-        on={requirementsOn}
-        onToast={(toast, ms) => showToast(toast as Omit<InboxToastModel, 'id'>, ms)}
-        openThreadId={route.reqThread ?? null}
-        onCompose={(requirementId, requirementTitle, contexts, agent) => openCompose({ requirement: { id: requirementId, title: requirementTitle, contexts }, launch: { agent: agent ?? null } })}
-      />
-    );
   } else if (route.page === 'scheduled') {
     main = <ScheduledRoute route={route} settings={settings} rows={windowRows} phone={phone} stacked={stack.thread} onToast={showToast} />;
   } else if (route.page === 'artifacts') {
@@ -5873,39 +5835,10 @@ function Inbox() {
       data-thread-full={full ? '' : undefined}
       data-tour={tourOn ? String(tourState.step) : undefined}
     >
-      {/* 工坊通知 (waiting sessions): the bell's panel, and the stay-put toasts on the page's right. */}
-      {requirementsOn && waitPanelOpen && (
-        <div className="ib-wait-backdrop" onClick={() => setWaitPanelOpen(false)} aria-hidden="true" />
-      )}
-      {requirementsOn && waitPanelOpen && (
-        <div className="ib-wait-panel" role="dialog" aria-label="工坊通知">
-          <h4>
-            <Icon name="comment" size={13} /> 工坊通知 <span style={{ marginLeft: 'auto', color: 'var(--border)', fontWeight: 400 }}>{workshopWaiting.length}</span>
-          </h4>
-          {workshopWaiting.length === 0 && <p style={{ padding: '8px 12px', fontSize: '12.5px', color: 'var(--muted-foreground)' }}>没有等你的会话。</p>}
-          {workshopWaiting.map((item) => (
-            <div
-              key={item.id}
-              className="ib-wait"
-              onClick={() => {
-                setWaitPanelOpen(false);
-                writeRoute({ page: 'requirements', project: null, thread: null, reqArchived: false, req: item.id, reqThread: item.thread });
-              }}
-            >
-              <span className="dot" />
-              <span className="t">
-                <b dir="auto">{item.title}</b>
-                <span>会话在等你处理</span>
-                <span className="jump">去处理 ›</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
       {/* The sidebar's Customize panel (approval "inbox-sidebar-customize"): one for the window, beside the sidebar or, on a phone, a bottom sheet. */}
       {!tourOn && (
         <SidebarCustomizer
-          drawn={drawnSidebarItems({ board: Boolean(boardEnabled), requirements: requirementsOn, reviews: Boolean(pullsShown), shape: Boolean(shapeOn && shapes.rowShown), usage: settings?.cswap === true, phone })}
+          drawn={drawnSidebarItems({ board: Boolean(boardEnabled), requirements: false, reviews: Boolean(pullsShown), shape: Boolean(shapeOn && shapes.rowShown), usage: settings?.cswap === true, phone })}
           machines={machines.all.length > 0}
           // Opened from Settings on a desktop, where the sidebar is closed: it opens, so the person sees each change.
           onOpen={() => {
@@ -6032,9 +5965,6 @@ function Inbox() {
             onArtifacts={() => leave({ page: 'artifacts', project: null, thread: null })}
             // The Board (approval "inbox-board"): a row only while the person has it on; no count (the header has it).
             onBoard={boardEnabled ? () => leave({ page: 'board', project: null, thread: null }) : undefined}
-            onRequirements={requirementsOn ? () => leave({ page: 'requirements', project: null, thread: null }) : undefined}
-            workshopWaiting={requirementsOn ? workshopWaiting.length : 0}
-            onWorkshopBell={requirementsOn ? () => setWaitPanelOpen((open) => !open) : undefined}
             onScheduled={scheduledOn ? () => leave({ page: 'scheduled', project: null, thread: null }) : undefined}
             // Reviews: a row only while Code review is on; its count is the last read's "On you" (read at start and on focus).
             onPulls={pullsShown ? () => leave({ page: 'reviews', project: null, thread: null }) : undefined}
