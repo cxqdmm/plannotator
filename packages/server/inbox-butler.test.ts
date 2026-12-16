@@ -518,6 +518,28 @@ describe("the butler streaming chat", () => {
     expect(trace.some((entry) => entry.type === "wake" && entry.detail?.includes("额度耗尽"))).toBe(true);
   });
 
+  // dev 2026-12-16「拒绝建卡管家不知道」：忙回合挡下的动态此前只能在下一笔新事件到来时
+  // 补说——若那笔是最后一笔（如主人拒绝建卡），欠账无限积压。修复：空 digest 的 wake 也能
+  // 凭欠账补说（`if (!text) return` 摘除），且欠账非空自动武装补播闹钟。
+  test("空 digest 的 wake 凭欠账就能补说（拒绝建卡不再被无限积压）", async () => {
+    const butler = await loadButler(fakeBin);
+    await chat(butler, "第一句"); // 会话活了
+    // 忙回合在跑：此刻的唤醒走 deferred 分支（生产里「主人拒绝建卡」正落在这形态）。
+    slowTurn.armed = true;
+    const held = chat(butler, "讲个长故事");
+    while (!slowTurn.running) await new Promise((resolve) => setTimeout(resolve, 10));
+    await butler.wake("【动态】主人拒绝了建卡《X》（理由：太复杂）");
+    slowTurn.armed = false;
+    slowTurn.release?.();
+    await held;
+    // 修复点：此前这里 wake("") 直接 return，欠账摸不到——最后一笔动态永远说不出口。
+    await butler.wake("");
+    const after = readFileSync(join(home, "plannotator-butler", "history.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { role: string; text: string });
+    const denial = after.filter((turn) => turn.text.includes("拒绝了建卡"));
+    expect(denial.length).toBeGreaterThan(0);
+    expect(denial.at(-1)!.text).toContain("太复杂");
+  });
+
   // 主人刚在管家页点了批准/拒绝：这一步的后续动作（通常提议开执行会话）不能等下一句对话。
   test.skipIf(process.platform === "win32")("an approval decision wakes the butler even before any session exists", async () => {
     const butler = await loadButler(fakeBin);

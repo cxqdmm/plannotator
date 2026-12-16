@@ -545,7 +545,10 @@ export class Butler {
   /** events 可带 req/reqTitle（调用方从事件 subject 映射,消息卡片 spec 的需求签数据源）。 */
   async wake(digest: string, events: readonly { kind: string; id?: string; req?: string; reqTitle?: string }[] = []): Promise<void> {
     const text = digest.trim();
-    if (!text) return;
+    // 欠账也能自己触发补说（dev 2026-12-16「拒绝建卡管家不知道」）：此前 `if (!text) return`
+    // 让「忙回合挡下的动态」只能等下一笔新事件才出口——若那笔本身就是最后一笔（如主人
+    // 拒绝建卡），欠账无限积压，管家永远不知道。现在欠账非空时空 digest 也放行补说。
+    if (!text && this.deferred.length === 0) return;
     const trace = butlerTraceOf(this.dir);
     const cause = events.find((event) => typeof event.id === "string" && event.id)?.id;
     // 连醒熔断退役（owner 2026-12-05「把限制去掉就行了」）：防失控靠更内层的保险——
@@ -559,6 +562,7 @@ export class Butler {
       const deferredBy = "上一轮还在说话，延迟到它说完";
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "deferred", detail: deferredBy });
       this.deferred.push(text);
+      this.armDeferredFlush();
       return;
     }
     // 压队里的旧动态（主人已批但管家忙没说出的）随这次唤醒一并补上——不再等主人开口。
@@ -583,11 +587,26 @@ export class Butler {
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "spoken", detail: full, ...(pendingText ? { note: "随本次唤醒补上了此前延迟的动态" } : {}) });
     } catch (error) {
       // Could not speak now (the session went away, the model refused): say it with the next chat.
-      this.deferred.push(text);
+      if (text) this.deferred.push(text);
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
     } finally {
       this.running -= 1;
+      this.armDeferredFlush();
     }
+  }
+
+  /** 欠账补播的闹钟（dev 2026-12-16）：忙回合挡下的动态此前只能在「下一次外部唤醒」出口，
+   *  若那笔动态是最后一笔（如主人拒绝建卡），欠账无限积压。欠账非空就武装一个 15 秒的
+   *  补播闹钟——管家一空下来凭欠账自己补说，说到即停（空队不再武装）。 */
+  private deferredTimer: ReturnType<typeof setTimeout> | null = null;
+  private armDeferredFlush(): void {
+    if (this.deferred.length === 0 || this.deferredTimer) return;
+    this.deferredTimer = setTimeout(() => {
+      this.deferredTimer = null;
+      if (this.deferred.length === 0) return;
+      void this.wake("").catch(() => {});
+    }, 15_000);
+    (this.deferredTimer as { unref?: () => void }).unref?.();
   }
 
   /** 事件组调度（owner 2026-12-05 spec 管家事件管理）：管家是否空闲可整组批处理——
