@@ -610,3 +610,45 @@ describe("需求变更与收敛", () => {
     expect(tail.data.eof).toBe(true);
   });
 });
+
+describe("recordExternalVerdict：独立 annotate 门控页裁决按文件路径补记", () => {
+  test("按路径（斜杠/大小写容错）匹配交付物、落审阅裁决并调 onVerdict；重复同裁决不重复落事件；pending 审批点名的交付物优先", async () => {
+    const docPath = join(dataDir, "docs", "sdk.md");
+    mkdirSync(join(dataDir, "docs"), { recursive: true });
+    writeFileSync(docPath, "# SDK\n");
+    const verdicts: { req: string; dlv: string; decision: string }[] = [];
+    module = createBunRequirementRoutes({ dataDir, onVerdict: (req, dlv, decision) => verdicts.push({ req, dlv, decision }) });
+    const made = await createOne();
+    const first = await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: docPath, title: "旧版" });
+    const firstId = (first.data.deliverable as { id: string }).id;
+    const second = await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: docPath, title: "新版" });
+    const secondId = (second.data.deliverable as { id: string }).id;
+    const routes = module!;
+    const verdictEventsOf = async (deliverableId: string) => {
+      const events = (await call("GET", `/api/requirements/${made.id}`)).data.events as { kind: string; field?: string; from?: string; to?: string; note?: string }[];
+      return events.filter((e) => e.kind === "say" && e.field === "审阅裁决" && e.from === deliverableId);
+    };
+
+    // 审批单点名新版交付物：即使旧版也没裁决，优先销新版。
+    const crossSlash = docPath.replaceAll("\\", "/");
+    const settled = routes.recordExternalVerdict(process.platform === "win32" ? crossSlash.toUpperCase() : crossSlash, "approved", null, [secondId]);
+    expect(settled).toEqual({ requirementId: made.id, deliverableId: secondId });
+    expect(verdicts.at(-1)).toEqual({ req: made.id, dlv: secondId, decision: "approved" });
+    expect((await verdictEventsOf(secondId)).map((e) => e.to)).toEqual(["approved"]);
+
+    // 同一裁决重复上报：不重复落事件，但销账回调仍走（幂等）。
+    expect(routes.recordExternalVerdict(docPath, "approved", null, [secondId])).toEqual({ requirementId: made.id, deliverableId: secondId });
+    expect((await verdictEventsOf(secondId)).map((e) => e.to)).toEqual(["approved"]);
+    expect(verdicts.length).toBe(2);
+
+    // 无 pending 点名时匹配最新登记的交付物；改判退回带批注数落新事件。
+    expect(routes.recordExternalVerdict(docPath, "annotated", 2)).toEqual({ requirementId: made.id, deliverableId: secondId });
+    const flipped = await verdictEventsOf(secondId);
+    expect(flipped.at(-1)?.to).toBe("annotated");
+    expect(flipped.at(-1)?.note).toContain("批注 2 条");
+    expect(await verdictEventsOf(firstId)).toHaveLength(0);
+
+    // 不存在的文件路径：不命中、不调回调。
+    expect(routes.recordExternalVerdict(join(dataDir, "docs", "nope.md"), "approved", null)).toBeNull();
+  });
+});

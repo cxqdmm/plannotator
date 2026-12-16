@@ -18,7 +18,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, basename } from "node:path";
+import { isAbsolute, join, basename, resolve } from "node:path";
 import { ulid } from "@plannotator/core/inbox-types";
 import { changeLogSection, renderRequirementCard, requirementCardBody } from "@plannotator/core/requirement-card";
 import { loadConfig } from "@plannotator/shared/config";
@@ -208,7 +208,7 @@ function normalized(record: Partial<Requirement> & { id: string }): Requirement 
   } as Requirement;
 }
 
-export function createBunRequirementRoutes(options: { dataDir: string; /** 起 annotate 子进程（dev 2026-12-16 分离两种语义）：gate=true 是门控评审页（`--gate --json`，退出裁决被解析落账）；gate=false 是普通批注页（无「通过」按钮，只记批注完成）。pid 用于把登记簿里的会话精确对回自己这个子进程（不误认同文件上别的 annotate 会话）。 */ spawnAnnotate?: (file: string, options?: { gate?: boolean }) => { pid?: number; done: Promise<{ stdout: string; code: number }> }; /** 设计评审裁决一落账就回调（审批销账不再只靠事件投影器异步传话：写裁决的同一步把待批的 request-review 销掉）。 */ onVerdict?: (requirementId: string, deliverableId: string, decision: "approved" | "annotated") => void; /** 需求被归档后的回调（owner 2026-12-06「归档了，归档需求的审批还在」）:审批面板销该需求的待批单。 */ onArchived?: (id: string, title: string) => void; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址；requirementId 是发起处点名的问题（常驻页反馈路由用）。 */ startCodeReview?: (projectRoot: string, requirementId?: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null; /** Tests: how often the card files are re-read (default 2 s). */ cardsSyncMs?: number }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore } {
+export function createBunRequirementRoutes(options: { dataDir: string; /** 起 annotate 子进程（dev 2026-12-16 分离两种语义）：gate=true 是门控评审页（`--gate --json`，退出裁决被解析落账）；gate=false 是普通批注页（无「通过」按钮，只记批注完成）。pid 用于把登记簿里的会话精确对回自己这个子进程（不误认同文件上别的 annotate 会话）。 */ spawnAnnotate?: (file: string, options?: { gate?: boolean }) => { pid?: number; done: Promise<{ stdout: string; code: number }> }; /** 设计评审裁决一落账就回调（审批销账不再只靠事件投影器异步传话：写裁决的同一步把待批的 request-review 销掉）。 */ onVerdict?: (requirementId: string, deliverableId: string, decision: "approved" | "annotated") => void; /** 需求被归档后的回调（owner 2026-12-06「归档了，归档需求的审批还在」）:审批面板销该需求的待批单。 */ onArchived?: (id: string, title: string) => void; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址；requirementId 是发起处点名的问题（常驻页反馈路由用）。 */ startCodeReview?: (projectRoot: string, requirementId?: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null; /** Tests: how often the card files are re-read (default 2 s). */ cardsSyncMs?: number }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore; /** 独立 annotate 门控页（agent 自己起的 `plannotator annotate --gate`）的裁决按文件路径补记到对应交付物：按路径匹配交付物（优先 pendingApprovalIds 点名的那个），落 审阅裁决 事件并销 request-review 审批；不 notifyThread（开门控页的 agent 已从 CLI 拿到结论）。 */ recordExternalVerdict: (file: string, decision: "approved" | "annotated", annotationCount: number | null, pendingApprovalIds?: readonly string[]) => { requirementId: string; deliverableId: string } | null } {
   /** waiting + 审阅裁决, computed on reads (never stored): any linked session's thread waits on the person;
    *  each deliverable carries its LATEST verdict (events are append-ordered — later ones overwrite earlier). */
   const withWaiting = (record: Requirement): Requirement => {
@@ -1403,7 +1403,68 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
   // 卡片文件的轮询同步：管家（或任何人）直接改 cards/<req>.md，最多 2 秒后进记录与台账。
   const cardsPoll = setInterval(syncAllCards, options.cardsSyncMs ?? 2_000);
   (cardsPoll as { unref?: () => void }).unref?.();
-  return { route, watch, store: { ...store, threadOfSession: (session: string) => options.threadOfSession?.(session) ?? null } };
+
+  /** 某交付物当前读侧裁决（与 withWaiting 同源：后落覆盖先落）。 */
+  const verdictOfDeliverable = (requirementId: string, deliverableId: string): "approved" | "annotated" | null => {
+    const found = store.get(requirementId);
+    if (!found) return null;
+    let latest: "approved" | "annotated" | null = null;
+    for (const event of found.events) {
+      if (event.req !== requirementId || event.kind !== "say" || event.field !== "审阅裁决" || event.from !== deliverableId) continue;
+      if (event.to === "approved" || event.to === "annotated") latest = event.to;
+    }
+    return latest;
+  };
+
+  /** 独立 annotate 门控页的裁决补记（见返回类型注释）。 */
+  const recordExternalVerdict: (file: string, decision: "approved" | "annotated", annotationCount: number | null, pendingApprovalIds?: readonly string[]) => { requirementId: string; deliverableId: string } | null = (
+    file,
+    decision,
+    annotationCount,
+    pendingApprovalIds = [],
+  ) => {
+    const want = file.trim();
+    if (!want) return null;
+    const normalize = (path: string): string => {
+      let resolved = path;
+      try { resolved = resolve(path); } catch { /* 非法路径原样比较 */ }
+      return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    };
+    const wanted = normalize(want);
+    type Candidate = { requirementId: string; deliverableId: string; preferred: boolean; latest: "approved" | "annotated" | null };
+    const candidates: Candidate[] = [];
+    for (const archived of [false, true]) {
+      for (const req of store.list(archived).requirements) {
+        for (const doc of req.deliverables) {
+          const target = fileTargetOf(req.id, doc.ref);
+          if (!target || !("file" in target) || normalize(target.file) !== wanted) continue;
+          candidates.push({
+            requirementId: req.id,
+            deliverableId: doc.id,
+            preferred: pendingApprovalIds.includes(doc.id),
+            latest: verdictOfDeliverable(req.id, doc.id),
+          });
+        }
+      }
+    }
+    if (candidates.length === 0) return null;
+    // pending 审批点名的交付物优先；否则按登记顺序取最新（deliverables unshift，同文件多版本时磁盘内容对应最新那件）。
+    const chosen = candidates.find((entry) => entry.preferred) ?? candidates[0]!;
+    // 同一裁决重复上报（旧页重开再点）：事件不重复落，但销账回调照走（幂等）。
+    if (chosen.latest !== decision) {
+      try {
+        store.reviewVerdict(chosen.requirementId, chosen.deliverableId, decision, annotationCount);
+      } catch {
+        return null;
+      }
+    }
+    try {
+      options.onVerdict?.(chosen.requirementId, chosen.deliverableId, decision);
+    } catch { /* 销账失败不挡裁决落账 */ }
+    return { requirementId: chosen.requirementId, deliverableId: chosen.deliverableId };
+  };
+
+  return { route, watch, store: { ...store, threadOfSession: (session: string) => options.threadOfSession?.(session) ?? null }, recordExternalVerdict };
 }
 
 /** The `event: requirements` frame the window stream sends (ids: what changed; empty: read everything again). */

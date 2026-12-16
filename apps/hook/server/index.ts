@@ -245,6 +245,7 @@ import {
 } from "./cli";
 import { exitOnUnknownSubcommand } from "./unknown-subcommand";
 import { completeAnnotateCommand } from "./annotate-command";
+import { reportReviewVerdictToInbox } from "./inbox-review-report";
 import { ensureInboxRunning, inboxRemoteOpenHint, runInboxCommand, selfCommand as inboxSelfCommand } from "./inbox-command";
 import { runPlansCommand } from "./plans-command";
 import { runCardCommand } from "./card-command";
@@ -2166,7 +2167,23 @@ if (args[0] === "sessions") {
   });
 
   await completeAnnotateCommand({
-    waitForDecision: server.waitForDecision,
+    waitForDecision: async () => {
+      const outcome = await server.waitForDecision();
+      // 独立门控页（agent 自己起 annotate --gate）的裁决按文件路径补记到 Inbox 的交付物与送审审批：
+      // 不补记的话 agent 已从 stdout 拿到结论，签字台却永远挂着这张送审。Inbox 自己 spawn 的评审
+      // 子进程带 PLANNOTATOR_INBOX_REVIEW_CHILD=1，由 review 路由负责落账+送达线程，不重复报。
+      if (gateFlag && absolutePath && !isUrl && !folderPath && !bundlePaths) {
+        const decision = outcome.approved ? "approved" : outcome.exit ? null : "annotated";
+        if (decision) {
+          await reportReviewVerdictToInbox({
+            ref: absolutePath,
+            decision,
+            ...(Array.isArray(outcome.annotations) ? { annotationCount: outcome.annotations.length } : {}),
+          });
+        }
+      }
+      return outcome;
+    },
     settleAfterDecision: () => Bun.sleep(1500),
     stopServer: server.stop,
     requireApproval: requireApprovalFlag,

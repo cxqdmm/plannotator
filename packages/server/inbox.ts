@@ -4622,7 +4622,7 @@ data: {}\n\n`)) : () => {};
       // 门控评审页（gate=true）才带 --gate --json：退出裁决被评审路由解析落账；普通批注页
       // 只做批注（没有「通过」按钮），避免「在新页面点了通过但裁决没人收」的假通过。
       const gate = spawnOptions?.gate === true;
-      const child = Bun.spawn([...selfCommand, "annotate", file, "--json", ...(gate ? ["--gate"] : [])], { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true, env: { ...process.env, PLANNOTATOR_SKIP_BROWSER_OPEN: "1" } });
+      const child = Bun.spawn([...selfCommand, "annotate", file, "--json", ...(gate ? ["--gate"] : [])], { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true, env: { ...process.env, PLANNOTATOR_SKIP_BROWSER_OPEN: "1", PLANNOTATOR_INBOX_REVIEW_CHILD: "1" } });
       return {
         pid: child.pid,
         done: Promise.all([new Response(child.stdout).text(), child.exited]).then(([stdout, code]) => ({ stdout, code })),
@@ -5940,6 +5940,23 @@ data: {}\n\n`)) : () => {};
         } catch (error) {
           return errorResponse(error);
         }
+      }
+      // 独立 annotate 门控页裁决补记（dev 2026-12-16）：worker agent 自己起 `plannotator annotate --gate`
+      // 打开的页面上点「通过/退回」只回到 agent 的终端，Inbox 的交付物裁决与 request-review 审批原本
+      // 永远不动（签字台一直挂着）。annotate CLI 退出时按文件路径把裁决报到这里，由本 Inbox 落账销审批。
+      if (path === "/api/inbox/control/review-verdict") {
+        if (req.method !== "POST") return json({ error: "Use POST." }, 405);
+        const body = (await req.json().catch(() => null)) as { ref?: unknown; decision?: unknown; annotationCount?: unknown; feedback?: unknown } | null;
+        const ref = typeof body?.ref === "string" ? body.ref.trim() : "";
+        const decision = body?.decision === "approved" || body?.decision === "annotated" ? body.decision : null;
+        if (!ref || !decision) return json({ error: "ref and decision (approved | annotated) are required.", code: "validation_error" }, 400);
+        const count = typeof body?.annotationCount === "number" && Number.isFinite(body.annotationCount) ? body.annotationCount : null;
+        const pending = approvals
+          .pendingForGate()
+          .pending.filter((entry) => entry.action === "request-review" && typeof entry.payload.deliverable === "string")
+          .map((entry) => entry.payload.deliverable as string);
+        const settled = requirements.recordExternalVerdict(ref, decision, count, pending);
+        return json({ ok: true, matched: settled !== null, ...(settled ? { requirement: settled.requirementId, deliverable: settled.deliverableId } : {}) });
       }
       if (path === "/api/inbox/control/stop") {
         if (req.method !== "POST") return json({ error: "Use POST." }, 405);
