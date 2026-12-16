@@ -153,7 +153,7 @@ export function ApprovalCard({
               type="button"
               className="ib-butler-ap-review"
               disabled={busy}
-              title="打开审阅工作台：大视图读材料，多文件逐个翻；门控评审页在台内"
+              title="打开审阅工作台：大视图读材料，多文件逐个翻；去审阅在台内"
               onClick={() => setBenchFor(approval.id)}
             >
               <Icon name="doc" size={13} /> 审阅

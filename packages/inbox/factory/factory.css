@@ -1738,3 +1738,24 @@ body.fct-bench-open .ib-workbench-rail { border-right: 1px solid var(--border); 
 /* 审阅台 html 页模式（dev 2026-12-16）：iframe 吃满台面阅读区,原生滚动。 */
 body.fct-bench-open .ib-workbench-reading:has(iframe.ib-dlvmat-frame) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+
+/* 送审单的「去审阅」入口（owner 2026-12-16）：签字台不再嵌入材料预览/审阅台/盖章/退回，
+   只留一个去审阅按钮；材料和批注/裁决都在门控评审页里。 */
+.fct-qccard .qc-gate {
+  flex: 1; min-height: 220px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: 18px 12px 10px; text-align: center;
+}
+.fct-qccard .qc-gate .qc-warn { align-self: stretch; margin: 0; text-align: left; }
+.fct-qccard .qc-go {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-width: 230px; padding: 14px 34px; border-radius: 16px;
+  border: 2.5px solid var(--fct-ink); background: var(--fct-amber); color: var(--fct-ink);
+  font-family: inherit; font-size: 19px; font-weight: 800; letter-spacing: 0.08em; cursor: pointer;
+  box-shadow: 0 4px 0 rgba(43, 52, 64, 0.28), 0 12px 24px rgba(31, 41, 51, 0.14);
+  transition: filter 120ms ease, transform 80ms ease;
+}
+.fct-qccard .qc-go:hover { filter: brightness(1.05); transform: translateY(-1px); }
+.fct-qccard .qc-go:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(43, 52, 64, 0.28); }
+.fct-qccard .qc-go:disabled { opacity: 0.55; cursor: default; box-shadow: none; transform: none; }
+.fct-qccard .qc-gate-note { margin: 0; max-width: 340px; font-size: 12px; line-height: 1.7; color: var(--fct-dim); }

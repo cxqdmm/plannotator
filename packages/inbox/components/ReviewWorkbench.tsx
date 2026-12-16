@@ -121,8 +121,8 @@ export function ReviewWorkbench({
           </span>
           <div className="ib-workbench-tools">
             {gateable && (
-              <button type="button" className="ib-workbench-gate" onClick={onGateReview} title="打开门控评审页（annotator）：逐条批注后在页面里提交批准/退回">
-                <Icon name="doc" size={13} /> 门控评审页
+              <button type="button" className="ib-workbench-gate" onClick={onGateReview} title="去审阅：在评审页里逐条批注，并提交批准/退回">
+                <Icon name="doc" size={13} /> 去审阅
               </button>
             )}
             <button type="button" className="ib-iconbtn" onClick={onClose} aria-label="关闭工作台">
@@ -160,7 +160,7 @@ export function ReviewWorkbench({
           )}
           <div className="ib-workbench-reading">
             {special === 'session' ? (
-              <p className="ib-butler-ap-material-hint">这是一次评审会话的引用，不是文件——用门控评审页打开它。</p>
+              <p className="ib-butler-ap-material-hint">这是一次评审会话的引用，不是文件——点「去审阅」打开它。</p>
             ) : special === 'link' ? (
               <p className="ib-butler-ap-material-hint">外部链接，工作台不拉取远程内容。</p>
             ) : filesError ? (

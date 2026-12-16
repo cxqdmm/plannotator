@@ -367,7 +367,6 @@ function FactoryPage() {
   const [panel, setPanel] = useState<PanelKey | null>(null);
   const [panelReq, setPanelReq] = useState<string | null>(null);
   // 签字台里的审阅台开合（dev 2026-12-16）：审阅台是面板内部状态,场景暂停要跟着它走。
-  const [benchOpen, setBenchOpen] = useState(false);
   useEffect(() => {
     if (panel && popcardRef.current) popcardRef.current.scrollTop = 0;
   }, [panel, panelReq]);
@@ -511,7 +510,7 @@ function FactoryPage() {
         selected={selectedReq}
         muted={muted}
         yaw={yawDeg}
-        paused={panel !== null || sessionThread !== null || actionModal !== null || benchOpen}
+        paused={panel !== null || sessionThread !== null || actionModal !== null}
         onSelect={setSelectedReq}
         onOpen={openFromScene}
         onReady={(world) => {
@@ -582,7 +581,6 @@ function FactoryPage() {
                   busy={approvalBusy}
                   onDecide={(id, decision, always, projectId, agent, note) => void decideApproval(id, decision, always, projectId, agent, note)}
                   onRefresh={reloadCore}
-                  onBenchOpenChange={setBenchOpen}
                 />
               )}
               {panel === 'waiting' && panelReq && (

@@ -143,7 +143,7 @@ if (hasDom) {
     expect(closed).toEqual([1]);
   });
 
-  test('工作台：单文档交付无文件栏、门控入口在场；点「门控评审页」走回调', async () => {
+  test('工作台：单文档交付无文件栏、去审阅入口在场；点「去审阅」走回调', async () => {
     filesAnswer = { root: 'file', files: [{ path: 'figure-characters.md', name: 'figure-characters.md', size: 6600, dir: false }] };
     contentAnswer = { text: '# 人物', total_chars: 4 };
     let gated = 0;

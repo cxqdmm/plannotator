@@ -234,7 +234,7 @@ export function DeliverableMaterial({
       case 'error':
         return <p className="ib-butler-ap-material-hint">{state.message}</p>;
       case 'session':
-        return <p className="ib-butler-ap-material-hint">这是一次评审会话的引用，不是文件——用门控评审页打开它。</p>;
+        return <p className="ib-butler-ap-material-hint">这是一次评审会话的引用，不是文件——点「去审阅」打开它。</p>;
       case 'link':
         return (
           <p className="ib-butler-ap-material-hint">

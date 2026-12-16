@@ -8,8 +8,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { chatMarkdownHtml } from '@plannotator/ui/components/chat';
 import { cardIdOf, relayTierOf, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { ACTION_LABEL } from '../components/ButlerApprovals';
-import { DeliverablePreview } from '../components/DeliverablePreview';
-import { ReviewWorkbench } from '../components/ReviewWorkbench';
 import { ButlerActionIcon, ButlerVerdictIcon } from '../components/butlerIcons';
 import { RequirementContextCard } from '../components/RequirementContextCard';
 import { Icon } from '../icons';
@@ -19,7 +17,7 @@ import { TraceEntryCard } from './TraceEntryCard';
 import { timeWord } from './traceContext';
 export { timeWord };
 import { annotateDeliverable, reviewDeliverable } from '../requirements/api';
-import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable, type DeliverableKind } from '@plannotator/core/requirements-types';
+import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable } from '@plannotator/core/requirements-types';
 import { BUTLER_FILE_MAX_BYTES, BUTLER_FILE_MAX_COUNT } from '@plannotator/core/inbox-types';
 import { chosenFiles, clipboardHasText, pastedFiles } from '../compose/paste';
 import { useFileDrop } from '../compose/ComposeFiles';
@@ -451,33 +449,20 @@ function qcTimeOf(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function QcFocused({ approval, busy, onDecide, onBenchOpenChange }: { approval: InboxButlerApproval; busy: boolean; onDecide: ReviewPanelProps['onDecide']; onBenchOpenChange?: (open: boolean) => void }) {
+function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval; busy: boolean; onDecide: ReviewPanelProps['onDecide'] }) {
   const [always, setAlways] = useState(false);
   const [note, setNote] = useState('');
-  const [bench, setBench] = useState(false);
-  const [reviewError, setReviewError] = useState<string | null>(null);
-  // 需求卡展开态（owner 2026-12-15:审阅区自适应高度,操作列压底——用受控 div 替代
-  // <details>,flex 布局才能在 Chrome/Safari 都稳定生效）。
+  // 需求卡展开态（非送审类审批用；受控 div 替代 <details>，Chrome/Safari flex 稳定）。
   const [cardOpen, setCardOpen] = useState(true);
-  // 审阅工作台 portal 直挂 body（不在 .fct-pop 里,作用域选择器够不到）:
-  // 开台时给 body 挂标志类,贴纸化样式按 body.fct-bench-open 作用域,管家页不受影响。
-  useEffect(() => {
-    if (!bench) return;
-    document.body.classList.add('fct-bench-open');
-    return () => document.body.classList.remove('fct-bench-open');
-  }, [bench]);
-  // 开台上报（dev 2026-12-16「审阅台弹框卡顿」）：工厂据此暂停场景——磨砂台面下
-  // 场景还在 60fps 重绘,全屏 backdrop-filter 每帧重算整屏模糊,GPU 被打满。
-  useEffect(() => {
-    onBenchOpenChange?.(bench);
-    return () => onBenchOpenChange?.(false);
-  }, [bench, onBenchOpenChange]);
+  const [gateOpening, setGateOpening] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   // 项目由管家按电话簿定了（批的是卡的内容）:批准时原样随行;卡上自带引擎同理。
   const projectId = approval.detail.project_id ?? null;
   const agent = approval.detail.agent ?? null;
   const card = approval.detail.card ?? '';
   const reqId = approval.detail.requirement ?? '';
   const dlvId = approval.detail.deliverable ?? '';
+  const isRequestReview = approval.action === 'request-review';
   const facts: [string, string][] = [];
   if (approval.detail.agent) facts.push(['工人', approval.detail.agent]);
   if (approval.detail.projects?.length) facts.push(['项目', approval.detail.projects.map((entry) => entry.name).join('、')]);
@@ -487,6 +472,52 @@ function QcFocused({ approval, busy, onDecide, onBenchOpenChange }: { approval: 
   if (approval.detail.thread) facts.push(['线程', approval.detail.thread]);
   if (approval.detail.words) facts.push(['要说的话', approval.detail.words]);
   if (approval.detail.released !== undefined) facts.push(['释放会话', String(approval.detail.released)]);
+
+  // 送审裁决走门控评审页（owner 2026-12-16「签字台审阅太卡→直接去审阅」）：签字台只留入口，
+  // 材料/批注/批准/退回都在评审页完成，裁决落账后服务端自动销掉这张送审审批。
+  const openReview = () => {
+    if (gateOpening) return;
+    if (!reqId || !dlvId) {
+      setReviewError('这张送审单没带交付物 id，没法打开评审页。');
+      return;
+    }
+    setGateOpening(true);
+    setReviewError(null);
+    void reviewDeliverable(reqId, dlvId)
+      .then((result) => {
+        if (result.ok) {
+          const url = result.answer?.url;
+          if (url) window.open(url, '_blank');
+          else setReviewError('评审页没有返回地址；请到工坊需求卡的交付物区再试。');
+        } else {
+          setReviewError(result.error || '评审页没能打开。');
+        }
+      })
+      .catch(() => setReviewError('评审页没能打开；请稍后再试。'))
+      .finally(() => setGateOpening(false));
+  };
+
+  if (isRequestReview) {
+    return (
+      <div className="fct-skin fct-qccard fct-qcgatecard">
+        <div className="qc-head">
+          <span className="qc-kind"><ButlerActionIcon action={approval.action} size={20} /></span>
+          <span className="qc-action">{ACTION_LABEL[approval.action] ?? approval.action}</span>
+          <span className="qc-time">{qcTimeOf(approval.requested_at)}</span>
+        </div>
+        <h3>{approval.title}</h3>
+        {approval.summary && <p className="qc-sum">{approval.summary}</p>}
+        <div className="qc-gate">
+          {reviewError && <p className="qc-warn" role="alert">{reviewError}</p>}
+          <button type="button" className="qc-go" disabled={gateOpening} onClick={openReview}>
+            <Icon name="doc" size={18} /> {gateOpening ? '正在打开评审页…' : '去审阅'}
+          </button>
+          <p className="qc-gate-note">看材料、写批注、批准或退回都在评审页里完成；裁决会自动回到签字台。</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fct-skin fct-qccard">
       <div className="qc-head">
@@ -513,16 +544,6 @@ function QcFocused({ approval, busy, onDecide, onBenchOpenChange }: { approval: 
       {approval.detail.warnings && approval.detail.warnings.length > 0 && (
         <p className="qc-warn">⚠️ {approval.detail.warnings.join('；')}</p>
       )}
-      {approval.action === 'request-review' && reqId && dlvId && !bench && (
-        <div className="qc-material">
-          <DeliverablePreview
-            requirementId={reqId}
-            deliverableId={dlvId}
-            size="card"
-            name={approval.detail.ref ? (approval.detail.ref.replaceAll('\\', '/').split('/').pop() || undefined) : undefined}
-          />
-        </div>
-      )}
       {card && (
         <div className={`qc-doc${cardOpen ? ' open' : ''}`}>
           <button
@@ -547,12 +568,6 @@ function QcFocused({ approval, busy, onDecide, onBenchOpenChange }: { approval: 
           onChange={(event) => setNote(event.target.value)}
         />
         <div className="qc-btns">
-          {approval.action === 'request-review' && reqId && dlvId && (
-            <button type="button" className="qc-btn bench" disabled={busy} title="打开审阅工作台：大视图读材料，多文件逐个翻"
-              onClick={() => setBench(true)}>
-              <Icon name="doc" size={14} /> 审阅台
-            </button>
-          )}
           <button
             type="button"
             className="qc-btn ok"
@@ -575,33 +590,6 @@ function QcFocused({ approval, busy, onDecide, onBenchOpenChange }: { approval: 
           </label>
         </div>
       </div>
-      {bench && approval.action === 'request-review' && reqId && dlvId && (
-        <ReviewWorkbench
-          requirementId={reqId}
-          deliverableId={dlvId}
-          title={approval.title.replace(/^审阅：/, '') || approval.title}
-          kindLabel={DELIVERABLE_KIND_LABELS[(approval.detail.kind ?? '') as DeliverableKind] ?? '材料'}
-          refPath={approval.detail.ref ?? ''}
-          onClose={() => setBench(false)}
-          onGateReview={() => {
-            void reviewDeliverable(reqId, dlvId)
-              .then((result) => {
-                if (result.ok) {
-                  const url = result.answer?.url;
-                  if (url) {
-                    window.open(url, '_blank');
-                    setReviewError(null);
-                  } else {
-                    setReviewError('评审页没有返回地址；请到工坊需求卡的交付物区再试。');
-                  }
-                } else {
-                  setReviewError(result.error);
-                }
-              })
-              .catch(() => setReviewError('评审页没能打开；请到工坊需求卡的交付物区再试。'));
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -742,11 +730,9 @@ export interface ReviewPanelProps {
   busy: string | null;
   onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
   onRefresh: () => void;
-  /** 审阅台开/关（dev 2026-12-16）：工厂据此暂停场景——磨砂台面下的 60fps 重绘是卡顿根因。 */
-  onBenchOpenChange?: (open: boolean) => void;
 }
 
-export function ReviewPanel({ model, error, busy, onDecide, onRefresh, onBenchOpenChange }: ReviewPanelProps) {
+export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewPanelProps) {
   const [at, setAt] = useState(0);
   const pending = model?.approvals.pending ?? [];
   const decided = model?.approvals.decided ?? [];
@@ -781,7 +767,7 @@ export function ReviewPanel({ model, error, busy, onDecide, onRefresh, onBenchOp
       <div className="fct-qcmain">
         {error && <p className="qc-warn" role="alert">{error}</p>}
         {focus ? (
-          <QcFocused key={focus.id} approval={focus} busy={busy === focus.id} onDecide={onDecide} onBenchOpenChange={onBenchOpenChange} />
+          <QcFocused key={focus.id} approval={focus} busy={busy === focus.id} onDecide={onDecide} />
         ) : (
           <div className="fct-hero">
             <span className="lv">🎉</span>
