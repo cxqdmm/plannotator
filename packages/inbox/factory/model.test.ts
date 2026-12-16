@@ -111,6 +111,35 @@ test('工人干活与管家工作台会话行同一口径：run === working 或 
   ]);
 });
 
+test('归档/删除的会话不再当工人站在需求旁；名下没有活跃会话退回投放口', () => {
+  const view = buildView(input({
+    ledger: [row('a', { stage: 'dev', ...working })],
+    requirements: [requirement('a', { threads: ['t1', 't2', 't3'] })],
+    rowsByThread: new Map([['t1', { subject: '还在的会话', busy: true }]]),
+    // t2 已归档（不在活跃列表）、t3 已删除（也不在）——只留 t1 一个工人。
+    activeThreadIds: new Set(['t1']),
+  }))!;
+  expect(view.workers.map((worker) => worker.id)).toEqual(['t1']);
+  expect(view.crates[0]).toMatchObject({ station: 'build', working: true });
+  const none = buildView(input({
+    ledger: [row('a', { stage: 'dev', ...working })],
+    requirements: [requirement('a', { threads: ['t2'] })],
+    rowsByThread: new Map(),
+    activeThreadIds: new Set(),
+  }))!;
+  expect(none.workers).toEqual([]);
+  expect(none.crates[0]).toMatchObject({ station: 'intake', working: false });
+});
+
+test('活跃会话列表还没读到（activeThreadIds 缺省/null）：按旧行为把线程都画出来', () => {
+  const view = buildView(input({
+    ledger: [row('a', { stage: 'dev' })],
+    requirements: [requirement('a', { threads: ['t1'] })],
+    rowsByThread: new Map(),
+  }))!;
+  expect(view.workers.map((worker) => worker.id)).toEqual(['t1']);
+});
+
 test('交付物挂在需求桌上：新在前，带裁决', () => {
   const deliverables = Array.from({ length: 6 }, (_, i) => ({
     id: `d${i}`, kind: 'file' as const, ref: `f${i}.md`, created_at: new Date(Date.UTC(2026, 11, 1 + i)).toISOString(), ...(i === 5 ? { verdict: 'approved' as const } : {}),

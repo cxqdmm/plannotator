@@ -40,6 +40,23 @@ async function createOne(title = "登录页改版"): Promise<{ id: string }> {
   return made.data.requirement as { id: string };
 }
 
+describe("unlinkThread：会话删除时解除需求关联", () => {
+  test("从所有相关需求 threads 摘掉并记 threads/from 事件；别的线程/需求不动；重复调用无副作用", async () => {
+    const routes = createBunRequirementRoutes({ dataDir });
+    const a = routes.store.create({ title: "需求 A" });
+    const b = routes.store.create({ title: "需求 B" });
+    routes.store.link(a.id, "msg_t1", "主人");
+    routes.store.link(a.id, "msg_t2", "主人");
+    routes.store.link(b.id, "msg_t2", "主人");
+    expect(routes.store.unlinkThread("msg_t1")).toEqual([a.id]);
+    expect(routes.store.get(a.id)!.requirement.threads).toEqual(["msg_t2"]);
+    expect(routes.store.get(b.id)!.requirement.threads).toEqual(["msg_t2"]);
+    const event = routes.store.get(a.id)!.events.at(-1)!;
+    expect(event).toMatchObject({ kind: "field", field: "threads", from: "msg_t1", note: "会话已删除" });
+    expect(routes.store.unlinkThread("msg_t1")).toEqual([]);
+  });
+});
+
 describe("the requirements routes", () => {
   test("an empty data dir reads as no requirements; a create lands, starts in 需求设计, and writes history", async () => {
     const list = await call("GET", "/api/requirements");

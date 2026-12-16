@@ -375,6 +375,10 @@ export function projectRequirementEvent(event: RequirementEvent, record: Require
         return requirementEvent(event.at, archived ? "requirement.archived" : "requirement.unarchived", archived ? `需求《${title}》已归档` : `需求《${title}》已恢复`, subject, { ...base, level: archived ? "record" : "notify" });
       }
       if (event.field === "threads") {
+        // 解除会话关联（会话被删除）：from=thread id，没有 to——别误报成「挂上了会话」。
+        if (event.from && !event.to) {
+          return requirementEvent(event.at, "requirement.thread_unlinked", `《${title}》解除了会话关联（${event.note ?? "会话已删除"}）`, subject, { ...base, level: "record" });
+        }
         // The linked thread is the fact's subject too: the ledger must carry the link that lets
         // that thread's later messages and questions reach this requirement.
         if (event.to) subject.thread = event.to;

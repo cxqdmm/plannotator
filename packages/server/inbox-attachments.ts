@@ -274,6 +274,8 @@ export interface InboxAttachmentRoutesContext {
   streamIdleMs?: number;
   /** Ask for the thread's uncaptured message images to be copied in the background (inbox-message-images.ts); a read never waits for it. */
   scheduleImageCapture?: (threadId: string) => void;
+  /** A thread was deleted: let whoever holds references to it (requirements' threads) drop them. */
+  onThreadDeleted?: (threadId: string) => void;
 }
 
 type Version = "current" | "sent";
@@ -675,6 +677,11 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       const body = await guardedBody(req);
       if (body instanceof Response) return body;
       store.deleteThread(deleteThread[1]!);
+      try {
+        context.onThreadDeleted?.(deleteThread[1]!);
+      } catch {
+        // 解绑失败不挡删除本身（读取侧还会按活跃会话过滤工人）。
+      }
       return json({ ok: true, store: store.diskUsage() });
     }
 

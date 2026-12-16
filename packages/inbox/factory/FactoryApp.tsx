@@ -82,10 +82,18 @@ function FactoryPage() {
   const qc = useQueryClient();
   // 会话行（工坊同源 useListModel）：会话名。
   const list = useListModel(qc);
-  const rowsByThread = useMemo(
-    () => new Map([...(list?.sections ?? []).flatMap((section) => section.threads), ...(list?.snoozed ?? []), ...(list?.pins ?? [])].map((row) => [row.thread_id, row])),
-    [list],
-  );
+  const rowsByThread = useMemo(() => {
+    const rows = [...(list?.sections ?? []).flatMap((section) => section.threads), ...(list?.snoozed ?? []), ...(list?.pins ?? [])];
+    // 已归档的会话不算活跃工人（归档后代理又写回来的 back_from_archive 仍算活跃）。
+    const archived = (row: unknown): boolean => {
+      const value = row as { resolved_at?: unknown; back_from_archive?: unknown } | null;
+      return typeof value?.resolved_at === "string" && value.resolved_at !== "" && value.back_from_archive !== true;
+    };
+    return new Map(rows.filter((row) => !archived(row)).map((row) => [row.thread_id, row]));
+  }, [list]);
+  // 需求挂着的线程里，只有仍在活跃列表的是工人；归档/删除的会话（列表里没有）不画在需求旁。
+  // list 还没读到（null）时传 null：按旧行为先画出来，别让页面刚打开时工人闪没。
+  const activeThreadIds = useMemo(() => (list ? new Set(rowsByThread.keys()) : null), [list, rowsByThread]);
   // 需求（帧实时）：阶段 / 会话归属 / 交付物。
   // 工厂页自带的 QueryClient 里没有主窗那份会话列表：进页读一次 + 随核心轮询重读
   // （owner 2026-12-11「工人在干活却一直显示睡觉」——busy 来自列表行,只读一次的话
@@ -270,6 +278,7 @@ function FactoryPage() {
         tokens: data.tokens,
         requirements,
         rowsByThread,
+        activeThreadIds,
         foremanText,
         foremanWaiting: tiers.waiting,
         foremanInfo: tiers.info,
@@ -277,7 +286,7 @@ function FactoryPage() {
         foremanSleeping,
         waitingByReq,
       }),
-    [data, requirements, rowsByThread, foremanText, noticeTurns, noticeRead, noticeDismissed, foremanBusyLive, foremanSleeping, presenceTick, waitingByReq],
+    [data, requirements, rowsByThread, activeThreadIds, foremanText, noticeTurns, noticeRead, noticeDismissed, foremanBusyLive, foremanSleeping, presenceTick, waitingByReq],
   );
   const prevView = useRef<FactoryView | null>(null);
   useEffect(() => {

@@ -86,6 +86,9 @@ export interface RequirementStore {
   patch(id: string, patch: RequirementPatch, opts?: { thread?: string | null }): Requirement;
   remove(id: string): void;
   link(id: string, threadId: string, by?: string | null): Requirement;
+  /** 会话被删除时解除关联（dev 2026-12-16）：把所有需求 threads 里的该 thread id 摘掉，
+   *  记一条 threads/from 事件；返回改动的需求 id。归档（resolved）不等于删除——保留关联供历史/恢复。 */
+  unlinkThread(threadId: string): string[];
   deliver(id: string, input: { kind: DeliverableKind; ref: string; title?: string; by?: string | null; thread?: string | null }): Deliverable;
   /** 变更登记（owner 2026-12-05 spec 需求变更与收敛）：R 号自增、重开一轮、卡片文件带段。 */
   change(id: string, input: { source: "owner" | "verdict" | "agent"; what: string; sections?: string; basis?: string }): RequirementChange;
@@ -529,6 +532,20 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       touch(record);
       save([id]);
       return record;
+    },
+    unlinkThread(threadId: string) {
+      if (typeof threadId !== "string" || !threadId.trim()) return [];
+      const changed: string[] = [];
+      for (const record of file.requirements) {
+        const index = record.threads.indexOf(threadId);
+        if (index < 0) continue;
+        record.threads.splice(index, 1);
+        recordEvent(record.id, "field", { field: "threads", from: threadId, note: "会话已删除" });
+        touch(record);
+        changed.push(record.id);
+      }
+      if (changed.length > 0) save(changed);
+      return changed;
     },
     deliver(id: string, input: { kind: DeliverableKind; ref: string; title?: string; by?: string | null; thread?: string | null }) {
       const record = at(id);

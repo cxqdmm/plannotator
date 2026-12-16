@@ -127,6 +127,9 @@ export interface FactoryInput {
   requirements: Requirement[] | null;
   /** 会话 id → 列表行（取会话名）。 */
   rowsByThread: Map<string, { subject?: string | null; busy?: boolean | null; run?: string | null }>;
+  /** 活跃会话 id 集合（列表已加载时给出：归档/删除的会话不在里面，工人不再站到需求旁；
+   *  缺省/null = 会话列表还没读到，按旧行为把需求挂的线程都画出来）。 */
+  activeThreadIds?: ReadonlySet<string> | null;
   foremanText: string;
   /** 留言未读分档（owner 2026-12-12）:waiting=【等你】,info=【知会】。 */
   foremanWaiting: number;
@@ -180,9 +183,12 @@ export function buildView(input: FactoryInput): FactoryView | null {
   for (const row of rows) {
     const requirement = reqById.get(row.req);
     const threads = requirement?.threads ?? [];
-    const station = stationOf(row, threads.length > 0);
+    // 工人 = 活跃会话：归档或删除的会话不再站在需求旁边（列表加载后按活跃 id 过滤）；
+    // 名下没有活跃会话了就退回投放口坑，等重新派活。
+    const visibleThreads = input.activeThreadIds ? threads.filter((threadId) => input.activeThreadIds!.has(threadId)) : threads;
+    const station = stationOf(row, visibleThreads.length > 0);
     const done = row.stage === 'done';
-    const working = station !== 'store' && !done && row.live?.working === true;
+    const working = station !== 'store' && !done && visibleThreads.length > 0 && row.live?.working === true;
     const wait = input.waitingByReq?.get(row.req);
     crates.push({
       req: row.req,
@@ -207,7 +213,7 @@ export function buildView(input: FactoryInput): FactoryView | null {
       if (working) running++;
       sessions += row.live?.sessions ?? 0;
     }
-    for (const threadId of threads) {
+    for (const threadId of visibleThreads) {
       if (workers.length >= MAX_WORKERS) break;
       // 会话粒度的工作状态（owner 2026-12-10「一个单两个会话只有一个在干,两个小人都在跳舞」）:
       // 与管家工作台的会话行「工作中」同一口径（RequirementsPanel：run === 'working' || busy === true）——

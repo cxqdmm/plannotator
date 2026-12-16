@@ -87,6 +87,18 @@ describe("the semantic projector", () => {
     expect(note.summary).toContain("登录页骨架");
   });
 
+  test("会话被删除解除关联：投影成 thread_unlinked，不误报成挂上了会话", () => {
+    const routes = requirements();
+    const requirement = routes.store.create({ title: "登录页改版" });
+    routes.store.link(requirement.id, "msg_t1", "主人");
+    expect(projectRequirementEvent(lastEventOf(routes, requirement.id), routes.store.get(requirement.id)!.requirement)).toMatchObject({ kind: "requirement.thread_linked" });
+    expect(routes.store.unlinkThread("msg_t1")).toEqual([requirement.id]);
+    const unlinked = projectRequirementEvent(lastEventOf(routes, requirement.id), routes.store.get(requirement.id)!.requirement);
+    expect(unlinked.kind).toBe("requirement.thread_unlinked");
+    expect(unlinked.summary).toContain("解除了会话关联");
+    expect(unlinked.subject.thread).toBeUndefined();
+  });
+
   test("a message line, a failed turn and a standing question each carry their one event; answers ask nothing", () => {
     const base = { v: 1 as const, seq: 1, at: at(1_000) };
     const person = { id: "msg_1", thread_id: "msg_1", project_id: "p", subject: "登录页", body: "帮我看看", created_at: at(900), author: { kind: "person" }, reply_to: null, resolved_at: null, idempotency_key: null } as unknown as InboxMessage;
