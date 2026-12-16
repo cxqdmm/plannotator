@@ -380,6 +380,7 @@ import { shapeEventFrame } from "@plannotator/shared/shape/routes";
 import { shapeAgentName, unlocked as unlockedShape } from "@plannotator/shared/shape/routes";
 import { SHAPE_SWITCH_NOT_SAVED, setShapeSwitch, shapeSwitchOn } from "@plannotator/shared/shape/switch";
 import { startReviewServer } from "./review";
+import { refreshStandingReview } from "./review-standing-refresh";
 import { prepareLocalReviewDiff } from "./vcs";
 import { detectProjectName } from "./project";
 import { answerInboxCapabilities, capabilitiesWire, checkInboxCapabilities, inboxCapabilities, namesInboxCapability, routeInboxCapabilities, startInboxCapabilities } from "./inbox-capability";
@@ -4642,7 +4643,14 @@ data: {}\n\n`)) : () => {};
     startCodeReview: options.reviewHtml
       ? async (projectRoot, requirementId) => {
           const alive = standingReviews.get(projectRoot);
-          if (alive) return { url: alive.url };
+          if (alive) {
+            // 复用同一个常驻服务前先刷新快照（dev 2026-12-16）：仓库有了新改动/提交后，
+            // 旧快照会让人以为「没变化」，必须切分支再切回来才重算。活着就重算当前视图后复用；
+            // 真不可达才收掉重起（不把死链还给页面）。
+            if (await refreshStandingReview(alive.url)) return { url: alive.url };
+            alive.stop();
+            standingReviews.delete(projectRoot);
+          }
           try {
             const prepared = await prepareLocalReviewDiff({ cwd: projectRoot, configuredDiffType: "uncommitted", requestedDiffType: "uncommitted" });
             const server = await startReviewServer({
