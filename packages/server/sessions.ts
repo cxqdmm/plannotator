@@ -37,6 +37,8 @@ export interface SessionInfo {
   reviewId?: string;
   /** What the session is of, in full: an absolute path, URL, PR URL or reviewed directory (a bundle's files joined with ", "). */
   target?: string;
+  /** annotate 会话是否带门控（`--gate`：页面有「通过/退回」且退出裁决被调用方读取）。普通批注页不带。 */
+  gate?: boolean;
   /** Set on a server running inside this host's process, not the binary's. */
   host?: InProcessHost;
 }

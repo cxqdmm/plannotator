@@ -284,8 +284,8 @@ describe("the requirements routes", () => {
         expect(file.replaceAll("\\", "/")).toBe(docPath.replaceAll("\\", "/"));
         // 路由要等「活页登记」才返回地址（waitForAliveUrl → aliveAnnotateOf）：fake 子进程也得登记。
         mkdirSync(join(dataDir, "sessions"), { recursive: true });
-        writeFileSync(join(dataDir, "sessions", "fake-annotate.json"), JSON.stringify({ pid: process.pid, url: "http://localhost:65111", mode: "annotate", target: docPath }));
-        return Promise.resolve({ stdout: `${JSON.stringify({ decision: "annotated", annotationCount: 3, feedback: "边界再补两句话" })}\n`, code: 0 });
+        writeFileSync(join(dataDir, "sessions", "fake-annotate.json"), JSON.stringify({ pid: process.pid, url: "http://localhost:65111", mode: "annotate", gate: true, target: docPath }));
+        return { pid: process.pid, done: Promise.resolve({ stdout: `${JSON.stringify({ decision: "annotated", annotationCount: 3, feedback: "边界再补两句话" })}\n`, code: 0 }) };
       },
       notifyThread: (thread, words) => notes.push({ thread, words }),
     });
@@ -307,7 +307,7 @@ describe("the requirements routes", () => {
     const bareId = (bare.data.deliverable as { id: string }).id;
     module = createBunRequirementRoutes({
       dataDir,
-      spawnAnnotate: () => Promise.resolve({ stdout: `${JSON.stringify({ decision: "approved" })}\n`, code: 0 }),
+      spawnAnnotate: () => ({ done: Promise.resolve({ stdout: `${JSON.stringify({ decision: "approved" })}\n`, code: 0 }) }),
       notifyThread: (thread, words) => notes.push({ thread, words }),
     });
     const approved = await call("POST", `/api/requirements/${made.id}/deliverables/${bareId}/review`);
@@ -325,7 +325,7 @@ describe("the requirements routes", () => {
       spawnAnnotate: () => {
         mkdirSync(join(dataDir, "sessions"), { recursive: true });
         writeFileSync(join(dataDir, "sessions", "fake-annotate-note.json"), JSON.stringify({ pid: process.pid, url: "http://localhost:65112", mode: "annotate", target: docPath }));
-        return Promise.resolve({ stdout: `${JSON.stringify({ decision: "annotated", annotationCount: 1 })}\n`, code: 0 });
+        return { pid: process.pid, done: Promise.resolve({ stdout: `${JSON.stringify({ decision: "annotated", annotationCount: 1 })}\n`, code: 0 }) };
       },
     });
     const made = await createOne();

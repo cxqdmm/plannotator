@@ -2154,6 +2154,7 @@ if (args[0] === "sessions") {
     port: server.port,
     url: server.url,
     mode: "annotate",
+    ...(gateFlag ? { gate: true } : {}),
     project: annotateProject,
     startedAt: new Date().toISOString(),
     label: bundlePaths

@@ -4606,6 +4606,8 @@ data: {}\n\n`)) : () => {};
     }
   };
   const gatedReviews = new Map<string, { child: Bun.Subprocess; url: string | null }>();
+  /** 审批通道（在需求模块之后构造；裁决销账回调闭包在调用时取它）。 */
+  let approvalsRef: ReturnType<typeof createInboxApprovals> | null = null;
   const requirements = createBunRequirementRoutes({
     dataDir,
     // The card's project field: an Inbox project by id, resolved where the store lives.
@@ -4613,11 +4615,22 @@ data: {}\n\n`)) : () => {};
       const project = store.project(id);
       return project ? { id: project.id, name: project.name, root: project.root } : null;
     },
-    spawnAnnotate: (file) => {
+    spawnAnnotate: (file, spawnOptions) => {
       // 子进程不自己开浏览器（单弹窗原则）：路由轮询登记簿拿到地址后返回，由窗口统一打开——
       // 首击即达，也不受守护进程环境变量（SKIP_BROWSER_OPEN 等）影响。
-      const child = Bun.spawn([...selfCommand, "annotate", file, "--gate", "--json"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true, env: { ...process.env, PLANNOTATOR_SKIP_BROWSER_OPEN: "1" } });
-      return Promise.all([new Response(child.stdout).text(), child.exited]).then(([stdout, code]) => ({ stdout, code }));
+      // 门控评审页（gate=true）才带 --gate --json：退出裁决被评审路由解析落账；普通批注页
+      // 只做批注（没有「通过」按钮），避免「在新页面点了通过但裁决没人收」的假通过。
+      const gate = spawnOptions?.gate === true;
+      const child = Bun.spawn([...selfCommand, "annotate", file, "--json", ...(gate ? ["--gate"] : [])], { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true, env: { ...process.env, PLANNOTATOR_SKIP_BROWSER_OPEN: "1" } });
+      return {
+        pid: child.pid,
+        done: Promise.all([new Response(child.stdout).text(), child.exited]).then(([stdout, code]) => ({ stdout, code })),
+      };
+    },
+    // 裁决落账的同一步销掉待批的 request-review（dev 2026-12-16：门控评审通过后审批一直挂着
+    // 的根因修复之一——不再只靠事件投影器异步传话；事件路径再调一次是幂等的 no-op）。
+    onVerdict: (_requirementId, deliverableId, decision) => {
+      approvalsRef?.resolveRequestReview(deliverableId, decision === "approved", decision === "approved" ? "设计评审通过" : "设计评审退回");
     },
     // 归档销账（owner 2026-12-06「归档了，但归档需求的审批还在」）:需求被主人归档后，
     // 它名下的待批单（送审等）随之作废——审批面板据此销账，孤儿单绝根。
@@ -5251,6 +5264,7 @@ data: {}\n\n`)) : () => {};
     },
     recordEvent: (event) => butlerEvents.record(event),
   });
+  approvalsRef = approvals;
   // 需求上下文（dev 2026-12-15「两层模型」）：从第一手数据现算，不存副本。
   requirementContexts = createRequirementContexts({
     store: requirements.store as unknown as Parameters<typeof createRequirementContexts>[0]["store"],

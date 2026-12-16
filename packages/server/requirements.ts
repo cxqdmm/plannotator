@@ -205,7 +205,7 @@ function normalized(record: Partial<Requirement> & { id: string }): Requirement 
   } as Requirement;
 }
 
-export function createBunRequirementRoutes(options: { dataDir: string; spawnAnnotate?: (file: string) => Promise<{ stdout: string; code: number }>; /** 需求被归档后的回调（owner 2026-12-06「归档了，归档需求的审批还在」）:审批面板销该需求的待批单。 */ onArchived?: (id: string, title: string) => void; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址；requirementId 是发起处点名的问题（常驻页反馈路由用）。 */ startCodeReview?: (projectRoot: string, requirementId?: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null; /** Tests: how often the card files are re-read (default 2 s). */ cardsSyncMs?: number }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore } {
+export function createBunRequirementRoutes(options: { dataDir: string; /** 起 annotate 子进程（dev 2026-12-16 分离两种语义）：gate=true 是门控评审页（`--gate --json`，退出裁决被解析落账）；gate=false 是普通批注页（无「通过」按钮，只记批注完成）。pid 用于把登记簿里的会话精确对回自己这个子进程（不误认同文件上别的 annotate 会话）。 */ spawnAnnotate?: (file: string, options?: { gate?: boolean }) => { pid?: number; done: Promise<{ stdout: string; code: number }> }; /** 设计评审裁决一落账就回调（审批销账不再只靠事件投影器异步传话：写裁决的同一步把待批的 request-review 销掉）。 */ onVerdict?: (requirementId: string, deliverableId: string, decision: "approved" | "annotated") => void; /** 需求被归档后的回调（owner 2026-12-06「归档了，归档需求的审批还在」）:审批面板销该需求的待批单。 */ onArchived?: (id: string, title: string) => void; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址；requirementId 是发起处点名的问题（常驻页反馈路由用）。 */ startCodeReview?: (projectRoot: string, requirementId?: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null; /** Tests: how often the card files are re-read (default 2 s). */ cardsSyncMs?: number }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore } {
   /** waiting + 审阅裁决, computed on reads (never stored): any linked session's thread waits on the person;
    *  each deliverable carries its LATEST verdict (events are append-ordered — later ones overwrite earlier). */
   const withWaiting = (record: Requirement): Requirement => {
@@ -725,7 +725,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
    * and the child's exit writes the outcome back (a deliverable, a say, and on approval a suggestion for the
    * next stage — D1: only the person moves). One review of a requirement at a time.
    */
-  const reviewsInFlight = new Set<string>();
+  const reviewsInFlight = new Map<string, { gate: boolean; pid?: number }>();
   const designDocOf = (id: string): string => join(options.dataDir, "requirements", "design-docs", `${id}.md`);
 
   /**
@@ -982,16 +982,23 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
     return { file: absolute };
   };
 
-  /** 同一个文档已有活着的 annotate 会话就直接复用（幂等点击，不再每次 spawn 新链接）。 */
-  const aliveAnnotateOf = (file: string): string | null => {
+  /** 登记簿里和文件对应的活 annotate 会话：按 pid 精确认领自己的子进程；没给 pid 时退而按 gate 语义匹配
+   *  （门控评审页只认 gate=true，普通批注页只认非 gate；dev 2026-12-16 防串台：普通批注页「通过」不会
+   *  落裁决，旧版误把门控评审点开在它上面就会「通过但审批还在」）。 */
+  const aliveAnnotateOf = (file: string, match: { gate: boolean; pid?: number }): string | null => {
     const same = (a: string, b: string) => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
     try {
       const dir = join(options.dataDir, "sessions");
       for (const name of readdirSync(dir)) {
         if (!name.endsWith(".json")) continue;
         try {
-          const info = JSON.parse(readFileSync(join(dir, name), "utf8")) as { pid: number; url: string; mode?: string; target?: string };
+          const info = JSON.parse(readFileSync(join(dir, name), "utf8")) as { pid: number; url: string; mode?: string; target?: string; gate?: boolean };
           if (info.mode !== "annotate" || !info.target || !same(info.target, file)) continue;
+          if (match.pid !== undefined) {
+            if (info.pid !== match.pid) continue;
+          } else if (match.gate ? info.gate !== true : info.gate === true) {
+            continue;
+          }
           try { process.kill(info.pid, 0); } catch { continue; }
           return info.url;
         } catch { /* 一条坏记录不挡路 */ }
@@ -1001,15 +1008,15 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
   };
 
   /** 子进程起好后从登记簿拿地址：轮询到注册成功或子进程退出为止（15 秒兜底）。null = 没能起来。 */
-  const waitForAliveUrl = (file: string, spawned: Promise<{ stdout: string; code: number }>): Promise<string | null> => {
-    let done = false;
-    void spawned.then(() => { done = true; }, () => { done = true; });
+  const waitForAliveUrl = (file: string, done: Promise<{ stdout: string; code: number }>, match: { gate: boolean; pid?: number }): Promise<string | null> => {
+    let exited = false;
+    void done.then(() => { exited = true; }, () => { exited = true; });
     return (async () => {
       const deadline = Date.now() + 15_000;
       while (Date.now() < deadline) {
-        const alive = aliveAnnotateOf(file);
+        const alive = aliveAnnotateOf(file, match);
         if (alive) return alive;
-        if (done) return aliveAnnotateOf(file);
+        if (exited) return aliveAnnotateOf(file, match);
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
       return null;
@@ -1022,10 +1029,11 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
     if ("error" in found) return { ok: false, status: 404, error: "No such deliverable.", code: "not_found" };
     const target = fileTargetOf(id, found.deliverable.ref);
     // 幂等打开（同评审路径的规矩）先于一切锁检查：这份文档的批注页还活着（关掉标签不杀子进程），
-    // 就把同一个地址还给点击处——重复点击绝不 409 死路。
+    // 就把同一个地址还给点击处——重复点击绝不 409 死路。只复用普通批注页（gate=false），
+    // 门控评审页归 /review 自己管。
     if (target && "url" in target) return { ok: true, url: target.url };
     if (target && "file" in target) {
-      const alive = aliveAnnotateOf(target.file);
+      const alive = aliveAnnotateOf(target.file, { gate: false });
       if (alive) return { ok: true, url: alive };
     }
     if (!target || !ANNOTATABLE_SUFFIXES.some((suffix) => target.file.toLowerCase().endsWith(suffix))) {
@@ -1036,10 +1044,11 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
     const key = `${id}:${deliverableId}`;
     // 走到这里锁还占着 = 上一次 spawn 还在进行（子进程刚起、地址还没打印）：罕见且几秒内自解。
     if (reviewsInFlight.has(key)) return { ok: false, status: 409, error: "这份交付物的批注页正在打开，马上就会弹出。", code: "annotate_in_flight" };
-    reviewsInFlight.add(key);
-    const spawned = options
-      .spawnAnnotate(target.file);
-    void spawned
+    // 普通批注页（非门控）：没有「通过」按钮——裁决只在门控评审页/审批卡上做，批注页的「通过」
+    // 没有收件人会吞掉裁决（旧版共用 --gate --json 造成的假通过）。
+    const spawned = options.spawnAnnotate(target.file, { gate: false });
+    reviewsInFlight.set(key, { gate: false, pid: spawned.pid });
+    void spawned.done
       .then(({ stdout }) => {
         let outcome: { decision?: unknown; annotationCount?: unknown } = {};
         try {
@@ -1061,7 +1070,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         reviewsInFlight.delete(key);
       });
     // 第一击就有回应：等会话起好从登记簿拿地址返回，窗口立刻打开同一个页（子进程不再自己开浏览器）。
-    const url = await waitForAliveUrl(target.file, spawned);
+    const url = await waitForAliveUrl(target.file, spawned.done, { gate: false, pid: spawned.pid });
     if (!url) return { ok: false, status: 500, error: "批注页没能启动，稍后再试。", code: "annotate_failed" };
     return { ok: true, url };
   };
@@ -1220,10 +1229,14 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         if (!options.spawnAnnotate) return json({ error: "This Inbox cannot open a review here (no annotate runtime).", code: "no_runtime" }, 501);
         if (reviewsInFlight.has(`review:${id}`)) {
           // 关掉了浏览器标签不会杀门控子进程：锁还在，评审页其实活着——按同一文档找回它，
-          // 把地址还给点击处（重新贴上标签页），而不是把人关在门外。
+          // 把地址还给点击处（重新贴上标签页），而不是把人关在门外。只找**门控**会话（按本需求
+          // 评审子进程 pid），绝不把同文件上活着的普通批注页当成评审页（那页的「通过」没人收裁决）。
           const at = deliverableAt(id, decodeURIComponent(reviewMatch[1]!));
           const target = "error" in at ? null : fileTargetOf(id, at.deliverable.ref);
-          const reopen = target && "file" in target ? aliveAnnotateOf(target.file) : target && "url" in target ? target.url : null;
+          const inflight = reviewsInFlight.get(`review:${id}`);
+          const reopen = target && "file" in target
+            ? aliveAnnotateOf(target.file, { gate: true, ...(inflight?.pid !== undefined ? { pid: inflight.pid } : {}) })
+            : target && "url" in target ? target.url : null;
           if (reopen) return json({ ok: true, url: reopen, reopened: true });
           return json({ error: "同一需求一次只跑一份设计评审——先完成在跑的那份（提交裁决或放弃），这份再点就能打开。", code: "review_in_flight" }, 409);
         }
@@ -1236,11 +1249,10 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
         if (!reviewFile || !/\.(md|markdown|txt|html?)$/i.test(reviewFile)) return json({ error: "Only documents open for review.", code: "not_reviewable" }, 415);
         if (!existsSync(reviewFile)) return json({ error: `设计文档不在磁盘上：${reviewFile}（会话的工作区可能已删除或移动）`, code: "doc_missing" }, 404);
         const key = `review:${id}`;
-        reviewsInFlight.add(key);
         const doc = found.deliverable;
-        const spawned = options
-          .spawnAnnotate(reviewFile);
-        void spawned
+        const spawned = options.spawnAnnotate(reviewFile, { gate: true });
+        reviewsInFlight.set(key, { gate: true, pid: spawned.pid });
+        void spawned.done
           .then(({ stdout }) => {
             let outcome: { decision?: unknown; feedback?: unknown; annotationCount?: unknown } = {};
             try {
@@ -1255,6 +1267,12 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
                 store.reviewVerdict(id, doc.id, outcome.decision, typeof outcome.annotationCount === "number" ? outcome.annotationCount : null);
               } catch {
                 // 需求在评审期间没了：无处落账。
+              }
+              // 同一步把待批的 request-review 销掉（不等事件投影器）：审批单只在材料未裁决时成立。
+              try {
+                options.onVerdict?.(id, doc.id, outcome.decision);
+              } catch {
+                // 销账回调失败不挡裁决送达。
               }
               // 裁决送达产出会话（与门控代码评审对齐，②④看齐）：交付物记的 thread 是会话归属换算后的
               // 收件箱线程 id——notifyThread 走回复框同款通道，agent 像收到任何回复一样被唤醒按结论开工。
@@ -1276,7 +1294,9 @@ export function createBunRequirementRoutes(options: { dataDir: string; spawnAnno
             reviewsInFlight.delete(key);
           });
         // 首击即达：等会话起好从登记簿拿地址返回（子进程不再自己开浏览器，窗口统一开）。
-        const url = await waitForAliveUrl(reviewFile, spawned);
+        // 只认自己这个子进程（pid）：同文件上别的 annotate 会话（比如早先打开的普通批注页）
+        // 地址不还给评审。
+        const url = await waitForAliveUrl(reviewFile, spawned.done, { gate: true, ...(spawned.pid !== undefined ? { pid: spawned.pid } : {}) });
         if (!url) return json({ error: "评审页没能启动，稍后再试。", code: "annotate_failed" }, 500);
         return json({ ok: true, doc: doc.ref, url });
       }
