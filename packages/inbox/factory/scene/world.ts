@@ -155,10 +155,6 @@ export async function createFactoryWorld(
       say('click');
       handlers.open('dlv', req);
     },
-    openWaiting: (req) => {
-      say('click');
-      handlers.open('waiting', req);
-    },
     land: (x, y) => fx.puff(x, y, 3),
     swallowed,
   });

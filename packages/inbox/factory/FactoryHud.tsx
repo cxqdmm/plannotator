@@ -243,7 +243,7 @@ export function ActionModal({ action, onClose, onOpenReq, onOpenApprovals }: { a
   if (!action) return null;
   return (
     <div className="fct-pop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="fct-popcard pn-inbox">
+      <div className="fct-popcard pn-inbox grass">
         <div className="fct-pophead">
           <h2>⚑ 行动区 · {action.title}</h2>
           <span className="fct-popsub">{action.queue.length} 件未闭环 · {action.groups.length} 组事件</span>

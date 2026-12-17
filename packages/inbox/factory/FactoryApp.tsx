@@ -591,7 +591,7 @@ function FactoryPage() {
       {/* 功能面板弹层 */}
       {panel && createPortal(
         <div className="fct-pop" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
-          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dossier' || panel === 'trace' ? ' fresh' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
+          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dlv' ? ' dlv' : ''}${panel !== 'review' && panel !== 'dlv' ? ' grass' : ''}${panel === 'dossier' || panel === 'trace' ? ' fresh' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
             <div className="fct-pophead">
               <span className="pop-plaque">
                 <i className="pop-ico" aria-hidden="true">{POP_ICON[panel] ?? '📋'}</i>
@@ -651,9 +651,13 @@ function FactoryPage() {
               {panel === 'dlv' && (
                 <>
                   {dlvReq && (
-                    <div className="fct-mrow">
-                      <span className="grow">只看一张单的交付物 · {view?.crates.find((crate) => crate.req === dlvReq)?.title ?? dlvReq}</span>
-                      <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => setDlvReq(null)} onKeyDown={(e) => { if (e.key === 'Enter') setDlvReq(null); }}>看全厂</i>
+                    <div className="fct-dlvfilter">
+                      <span className="fct-dlvfilter-ico" aria-hidden="true">🌱</span>
+                      <div className="fct-dlvfilter-txt">
+                        <small>只看这张需求结的果</small>
+                        <b>{view?.crates.find((crate) => crate.req === dlvReq)?.title ?? dlvReq}</b>
+                      </div>
+                      <button type="button" className="fct-dlv-all" onClick={() => setDlvReq(null)}>看全厂</button>
                     </div>
                   )}
                   <DlvPanel entries={dlvReq ? dlvEntries.filter((entry) => entry.reqId === dlvReq) : dlvEntries} onToast={toast} />

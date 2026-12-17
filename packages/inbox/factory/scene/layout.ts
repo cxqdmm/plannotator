@@ -50,10 +50,11 @@ export function pitAt(index: number): { x: number; by: number } {
   return { x: DESKS.x0 + cellW * (col + 0.5), by: DESKS.row0 + row * DESKS.rowGap };
 }
 
-/** 圃前需求宽木牌的落点（owner 2026-12-13「牌子再下来一点,不要遮住园圃」）：
- *  土堆正前方更远处的地上（牌上沿 by+18,土堆轮廓到 by+16,完全不遮）;牌宽 190 ≈ 花圃色圈。 */
+/** 圃前需求宽木牌的落点（owner 2026-12-13「牌子再下来一点,不要遮住园圃」；
+ *  owner 2026-12-17 木牌下的等你圆角气泡退役后「卡片再下移一点,不然挡住园圃」）：
+ *  土堆正前方空地上（牌上沿 by+36,圃面轮廓最低 by+22,留出 14 的呼吸缝）;牌宽 190 ≈ 花圃色圈。 */
 export function deskCrateAt(desk: { x: number; by: number }): { x: number; y: number } {
-  return { x: desk.x, y: desk.by + 66 };
+  return { x: desk.x, y: desk.by + 84 };
 }
 
 /** 园丁围着树圃的站位（owner 2026-12-12「不挡树苗,又能点开直播」）：

@@ -949,6 +949,14 @@ export interface DlvEntry extends Deliverable {
   reqId: string;
 }
 
+const DLV_KIND_EMOJI: Record<string, string> = {
+  'design-doc': '🍃',
+  'test-report': '🍋',
+  checklist: '🌼',
+  link: '🔗',
+  file: '🥕',
+};
+
 export function DlvPanel({ entries, onToast }: { entries: DlvEntry[]; onToast: (lead: string) => void }) {
   const open = (entry: DlvEntry, reveal: boolean) => {
     void inboxApi.butlerOpen(entry.ref, reveal, entry.reqId).then((answer) => {
@@ -956,36 +964,56 @@ export function DlvPanel({ entries, onToast }: { entries: DlvEntry[]; onToast: (
     }).catch((cause: unknown) => onToast(cause instanceof Error ? cause.message : String(cause)));
   };
   return (
-    <>
-      <span className="fct-fntag">承载：交付物（工坊同源 deliverables）——审阅开评审页,打开调系统程序,定位回资源管理器;章 = 厂长裁决</span>
-      {entries.length === 0 && <p className="fct-fnnote">还没有交付物——执行会话交付后会出现在这里。</p>}
-      {entries.map((entry) => (
-        <div key={entry.id} className="fct-mrow">
-          <span className="grow">
-            📦 {entry.title?.trim() || entry.ref.split(/[\\/]/).pop()}
-            <small> · {DELIVERABLE_KIND_LABELS[entry.kind]} · {entry.reqTitle}</small>
-          </span>
-          {entry.verdict === 'approved' && <b style={{ color: 'var(--fct-green)' }}>已批准</b>}
-          {entry.verdict === 'annotated' && <b style={{ color: 'var(--fct-amber)' }}>已退回</b>}
-          <i
-            className="fct-mbtn"
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              void annotateDeliverable(entry.reqId, entry.id).then((outcome) => {
-                if (!outcome.ok) onToast(`审阅没能打开：${outcome.error ?? '未知原因'}`);
-                else if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
-              }).catch((cause: unknown) => onToast(cause instanceof Error ? cause.message : String(cause)));
-            }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { void annotateDeliverable(entry.reqId, entry.id); } }}
-          >
-            审阅
-          </i>
-          <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => open(entry, false)} onKeyDown={(e) => { if (e.key === 'Enter') open(entry, false); }}>打开</i>
-          <i className="fct-mbtn" role="button" tabIndex={0} onClick={() => open(entry, true)} onKeyDown={(e) => { if (e.key === 'Enter') open(entry, true); }}>定位</i>
+    <div className="fct-dlv">
+      <div className="fct-dlv-hero">
+        <span className="fct-dlv-hero-ico" aria-hidden="true">🧺</span>
+        <div className="fct-dlv-hero-txt">
+          <b>草原上收下来的成果</b>
+          <p>每件交付物是一颗果实：可以去审阅、用系统程序打开，或定位到文件夹。</p>
         </div>
-      ))}
-    </>
+        <span className="fct-dlv-count">{entries.length} 件</span>
+      </div>
+      {entries.length === 0 && <p className="fct-dlv-empty">🌱 还没有交付物——执行会话交付后，果实会挂到这里。</p>}
+      <div className="fct-dlv-list">
+        {entries.map((entry) => {
+          const title = entry.title?.trim() || entry.ref.split(/[\\/]/).pop() || '未命名交付物';
+          const fileName = entry.ref.replaceAll('\\', '/').split('/').pop() || '';
+          const verdictLabel = entry.verdict === 'approved' ? '已批准' : entry.verdict === 'annotated' ? '已退回' : entry.verdict === 'ignored' ? '已忽略' : '待裁决';
+          return (
+            <article key={entry.id} className={`fct-dlvc${entry.verdict ? ` is-${entry.verdict}` : ''}`}>
+              <div className="fct-dlvc-main">
+                <span className="fct-dlvc-ico" aria-hidden="true">{DLV_KIND_EMOJI[entry.kind] ?? '🍎'}</span>
+                <div className="fct-dlvc-txt">
+                  <b className="fct-dlvc-title" title={title}>{title}</b>
+                  <div className="fct-dlvc-meta">
+                    <span className="fct-dlvc-kind">{DELIVERABLE_KIND_LABELS[entry.kind]}</span>
+                    <span className="fct-dlvc-req" title={entry.reqTitle}>{entry.reqTitle}</span>
+                    {fileName && <code className="fct-dlvc-file" title={entry.ref}>{fileName}</code>}
+                  </div>
+                </div>
+                <span className={`fct-dlvc-verdict ${entry.verdict ?? 'pending'}`}>{verdictLabel}</span>
+              </div>
+              <div className="fct-dlvc-acts">
+                <button
+                  type="button"
+                  className="fct-dlvc-btn primary"
+                  onClick={() => {
+                    void annotateDeliverable(entry.reqId, entry.id).then((outcome) => {
+                      if (!outcome.ok) onToast(`审阅没能打开：${outcome.error ?? '未知原因'}`);
+                      else if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
+                    }).catch((cause: unknown) => onToast(cause instanceof Error ? cause.message : String(cause)));
+                  }}
+                >
+                  审阅
+                </button>
+                <button type="button" className="fct-dlvc-btn" onClick={() => open(entry, false)}>打开</button>
+                <button type="button" className="fct-dlvc-btn" onClick={() => open(entry, true)}>定位</button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

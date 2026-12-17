@@ -1,6 +1,7 @@
 /**
  * 猫头鹰重工 2D · 需求木牌 SVG/DOM 版：
- * 每张需求一块浅木牌（标题/阶段进度点/果数/角标），悬在圃前；待签/等你/名牌气泡是原生 DOM。
+ * 每张需求一块浅木牌（标题/阶段进度点/果数/角标），落在圃前空地；待签/名牌气泡是原生 DOM。
+ * 等你改由机器人头顶的数字徽章呈现（owner 2026-12-17 去重，木牌下的「等你」圆角气泡退役）。
  * 新单从天上落下（JS 轻量补间，仅动画期间跑）；其余摆动/选中/呼吸走 CSS。
  */
 import {
@@ -22,7 +23,6 @@ export interface CrateHooks {
   select: (req: string) => void;
   openDlv: (req: string) => void;
   openSign: (req: string) => void;
-  openWaiting: (req: string) => void;
   land: (x: number, y: number) => void;
   swallowed: () => boolean;
 }
@@ -60,11 +60,9 @@ interface CrateNode {
   seed: number;
   step: number;
   flag: number;
-  waitText: string;
   seat: { x: number; y: number };
   name: BubbleEl;
   sign: BubbleEl;
-  wait: BubbleEl;
 }
 
 export interface CratesController {
@@ -113,16 +111,8 @@ export function createCrates(layer: SVGGElement, overlay: HTMLElement, hooks: Cr
       },
     });
     sign.setText('待签');
-    const wait = createBubble(overlay, 'svg-wait', {
-      tail: false,
-      onClick: () => {
-        if (hooks.swallowed()) return;
-        hooks.openWaiting(data.req);
-      },
-    });
     name.setVisible(false);
     sign.setVisible(false);
-    wait.setVisible(false);
 
     const crate: CrateNode = {
       req: data.req,
@@ -155,11 +145,9 @@ export function createCrates(layer: SVGGElement, overlay: HTMLElement, hooks: Cr
       seed: (data.req.charCodeAt(data.req.length - 1) % 17) * 0.37,
       step: -1,
       flag: -1,
-      waitText: '',
       seat: { x: 0, y: 0 },
       name,
       sign,
-      wait,
     };
     el.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -207,12 +195,8 @@ export function createCrates(layer: SVGGElement, overlay: HTMLElement, hooks: Cr
   const syncBubbles = (crate: CrateNode): void => {
     crate.name.setPos(crate.x, crate.y - 64);
     crate.sign.setPos(crate.x, crate.y - 62);
-    crate.wait.setPos(crate.x, crate.y + 44);
     syncName(crate);
     crate.sign.setVisible(Boolean(crate.data.signing));
-    const hasWait = (crate.data.waiting ?? 0) + (crate.data.waitingRead ?? 0) > 0;
-    crate.wait.setVisible(hasWait);
-    crate.wait.anchor.classList.toggle('is-read', (crate.data.waiting ?? 0) === 0 && (crate.data.waitingRead ?? 0) > 0);
   };
 
   const paint = (crate: CrateNode): void => {
@@ -241,18 +225,6 @@ export function createCrates(layer: SVGGElement, overlay: HTMLElement, hooks: Cr
     if (crate.title.getAttribute('font-size') !== sizeText) crate.title.setAttribute('font-size', sizeText);
     const dlvLabel = `果 ×${data.dlvs.length}`;
     if (crate.dlvText.textContent !== dlvLabel) crate.dlvText.textContent = dlvLabel;
-    const waiting = data.waiting ?? 0;
-    const waitingRead = data.waitingRead ?? 0;
-    if (waiting > 0 || waitingRead > 0) {
-      const raw = waiting > 0
-        ? `等你 ${waiting}${data.waitingSummary ? ` · ${data.waitingSummary}` : ''}`
-        : `已读 ${waitingRead}${data.waitingSummary ? ` · ${data.waitingSummary}` : ''}`;
-      const waitText = raw.length > 16 ? `${raw.slice(0, 16)}…` : raw;
-      if (crate.waitText !== waitText) {
-        crate.waitText = waitText;
-        crate.wait.setText(waitText);
-      }
-    }
     crate.el.classList.toggle('is-working', data.working && crate.phase === 'idle');
   };
 
@@ -281,11 +253,9 @@ export function createCrates(layer: SVGGElement, overlay: HTMLElement, hooks: Cr
     crate.el.classList.add('is-dying');
     crate.name.setVisible(false);
     crate.sign.setVisible(false);
-    crate.wait.setVisible(false);
     setTimeout(() => {
       crate.name.destroy();
       crate.sign.destroy();
-      crate.wait.destroy();
       crate.el.remove();
       live.delete(crate.req);
     }, 380);
@@ -446,7 +416,6 @@ export function createCrates(layer: SVGGElement, overlay: HTMLElement, hooks: Cr
       for (const crate of live.values()) {
         crate.name.destroy();
         crate.sign.destroy();
-        crate.wait.destroy();
       }
       live.clear();
       root.remove();

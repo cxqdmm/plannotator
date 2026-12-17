@@ -144,7 +144,8 @@ function deskMarkup(req: string): string {
   s += `<g class="svg-glow"><circle cx="112" cy="-66" r="16" fill="${hex(BUTTER)}"/></g>`;
   s += `<g class="svg-lantern"><line x1="124" y1="-82" x2="112" y2="-76" stroke="${hex(WOOD_DARK)}" stroke-width="2"/><circle cx="112" cy="-66" r="8.5" fill="${hex(CREAM)}" stroke="${hex(INK)}" stroke-width="2"/><circle cx="112" cy="-66" r="4" fill="${hex(BUTTER)}"/></g>`;
   s += `<g class="svg-stamp"><circle cx="58" cy="-26" r="13.5" fill="${hex(LEAF)}" stroke="${hex(INK)}" stroke-width="2.2"/><path d="M53,-26 L57,-21 L64,-31" fill="none" stroke="${hex(CREAM)}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></g>`;
-  s += `<g class="svg-storebtn"><rect x="-36" y="-15" width="72" height="28" rx="14" fill="${hex(CREAM)}" stroke="${hex(INK)}" stroke-width="2.2"/><text x="0" y="-1" dy="0.35em" font-size="11.5" font-weight="800" text-anchor="middle" fill="${hex(WOOD_DARK)}">入仓</text></g>`;
+  // 入仓按钮挂在旗杆顶上（owner 2026-12-17「把入仓气泡放在旗子顶部」）：不再压在圃前与待签气泡重叠。
+  s += `<g class="svg-storebtn"><rect x="95" y="-179" width="64" height="26" rx="13" fill="${hex(CREAM)}" stroke="${hex(INK)}" stroke-width="2.2"/><text x="127" y="-166" dy="0.35em" font-size="11.5" font-weight="800" text-anchor="middle" fill="${hex(WOOD_DARK)}">入仓</text></g>`;
   s += `<g class="svg-desk-req" data-req="${req}"></g>`;
   return s;
 }
