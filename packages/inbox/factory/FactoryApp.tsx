@@ -470,7 +470,7 @@ function FactoryPage() {
   }, [sessionThread, actionModal, panel, selectedReq]);
 
   /* ── 签字（批阅台原件的完整签法：此后一律 / 项目 / 工人 / 备注）── */
-  const decideApproval = async (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => {
+  const decideApproval = async (id: string, decision: 'approve' | 'deny' | 'ignore', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => {
     if (approvalBusy) return;
     setApprovalBusy(id);
     try {

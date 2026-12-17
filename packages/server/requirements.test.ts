@@ -254,6 +254,23 @@ describe("the requirements routes", () => {
     expect(detail.events.filter((event) => event.field === "审阅裁决")).toHaveLength(2);
   });
 
+  test("忽略审阅（ignored）：写 审阅裁决 to=ignored，读侧 verdict 为已忽略；重复忽略幂等", async () => {
+    const made = await createOne();
+    const delivered = await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: "docs/ignored.md", title: "被忽略稿" });
+    const docId = (delivered.data.deliverable as { id: string }).id;
+    routes().store.reviewIgnored(made.id, docId);
+    routes().store.reviewIgnored(made.id, docId);
+    const detail = (await call("GET", `/api/requirements/${made.id}`)).data as {
+      requirement: { deliverables: { id: string; verdict?: string }[] };
+      events: { kind: string; field?: string; from?: string; to?: string; note?: string }[];
+    };
+    expect(detail.requirement.deliverables.find((d) => d.id === docId)?.verdict).toBe("ignored");
+    const verdictEvents = detail.events.filter((event) => event.field === "审阅裁决" && event.from === docId);
+    expect(verdictEvents).toHaveLength(1);
+    expect(verdictEvents[0]?.to).toBe("ignored");
+    expect(verdictEvents[0]?.note).toContain("忽略");
+  });
+
   test("变更登记解档连 R 照记,阶段不再机械回 dev（第二程去自动化：复工由管家判断）", async () => {
     const made = await createOne();
     await call("PATCH", `/api/requirements/${made.id}`, { stage: "done" });

@@ -119,6 +119,6 @@ export function ButlerActionIcon({ action, size = 13 }: { action: InboxButlerApp
 /** 审批/交付物的裁决词图标（裁决词本身保留文字——owner 定案②，图标只作前缀）。 */
 export function ButlerVerdictIcon({ status, size = 12 }: { status: 'pending' | 'approved' | 'denied' | 'failed' | string; size?: number }) {
   if (status === 'pending') return <ButlerGlyph draw="stamp" size={size} />;
-  const icon: IconName = status === 'approved' ? 'check' : status === 'denied' ? 'reply' : 'warn';
+  const icon: IconName = status === 'approved' ? 'check' : status === 'denied' ? 'reply' : status === 'ignored' ? 'x' : 'warn';
   return <Icon name={icon} size={size} />;
 }

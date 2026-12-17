@@ -2363,7 +2363,7 @@ export const inboxApi = {
   ensureProject: (path: string, options: { create?: boolean } = {}) =>
     post<{ project: { id: string; name: string; root: string } }>(inboxUrl('/projects'), { path, ...options }),
   /** 主人对一条审批做决定；批准后守护进程立刻执行，并把结果送回管家。 */
-  butlerApprovalDecide: (id: string, body: { decision: 'approve' | 'deny'; always?: boolean; note?: string; project_id?: string | null; agent?: string | null }) =>
+  butlerApprovalDecide: (id: string, body: { decision: 'approve' | 'deny' | 'ignore'; always?: boolean; note?: string; project_id?: string | null; agent?: string | null }) =>
     post<{ approval: InboxButlerApproval }>(inboxUrl(`/butler/approvals/${encodeURIComponent(id)}/decide`), body),
   /** 授权开关：每次审批 / 直接允许。 */
   butlerApprovalSettings: (action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'annotate-deliverable' | 'register-project', mode: 'ask' | 'auto') =>
@@ -2396,7 +2396,7 @@ export interface InboxButlerApproval {
   id: string;
   kind: 'butler-action';
   action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'request-review' | 'annotate-deliverable' | 'register-project' | 'record-review' | 'record-change';
-  status: 'pending' | 'approved' | 'denied' | 'failed';
+  status: 'pending' | 'approved' | 'denied' | 'failed' | 'ignored';
   title: string;
   summary: string;
   detail: {
@@ -2533,7 +2533,7 @@ export interface InboxRequirementContext {
     ref: string;
     by: string | null;
     created_at: string;
-    verdict: 'approved' | 'annotated' | null;
+    verdict: 'approved' | 'annotated' | 'ignored' | null;
     thread: string | null;
     pendingReview: string | null;
   }[];
@@ -2554,7 +2554,7 @@ export interface InboxDeliverableRef {
   title?: string;
   by?: string | null;
   created_at: string;
-  verdict?: 'approved' | 'annotated';
+  verdict?: 'approved' | 'annotated' | 'ignored';
 }
 
 export interface InboxButlerApprovalsModel {

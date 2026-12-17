@@ -327,11 +327,19 @@ export function projectRequirementEvent(event: RequirementEvent, record: Require
       return requirementEvent(event.at, "requirement.stage", `《${title}》阶段：${from} → ${to}`, subject, { ...base, level });
     }
     case "say": {
-      // 审阅裁决: from = deliverable id, to = approved/annotated, note = the human words.
+      // 审阅裁决: from = deliverable id, to = approved/annotated/ignored, note = the human words.
       if (event.field === "审阅裁决" && (event.to === "approved" || event.to === "annotated")) {
         return requirementEvent(event.at, "requirement.verdict", event.note ?? (event.to === "approved" ? `《${title}》已批准` : `《${title}》被退回`), subject, {
           ...base,
           level: "notify",
+          actor: "person",
+          ...(event.from ? { ref: { kind: "deliverable", id: event.from } } : {}),
+        });
+      }
+      if (event.field === "审阅裁决" && event.to === "ignored") {
+        return requirementEvent(event.at, "requirement.review_ignored", event.note ?? `《${title}》的本次审阅被主人忽略`, subject, {
+          ...base,
+          level: "record",
           actor: "person",
           ...(event.from ? { ref: { kind: "deliverable", id: event.from } } : {}),
         });
@@ -709,16 +717,19 @@ function butlerDirectiveOf(event: ButlerEvent): string | null {
       return "调 request-review 挂上审批，等主人裁决";
     }
     case "thread.agent_question":
-      return "把问题转达主人（自己能答则先答），等主人答复——转达按 butler-relay 技能判档开场（【等你】/【知会】）";
+      return "先按需求卡/线程里主人已经明确说过的话用 tell-session 直接答复；只有主人没说过、且会话真的卡住等答案的具体缺口才转达，只问缺口一项，不要替会话转问「要不要继续」这类可自行决定的事——转达按 butler-relay 技能判档开场";
     case "session.failed":
       return "向主人报告失败原因与重试建议——转达按 butler-relay 技能判档开场";
     case "butler.action.approved":
-      return "按结果回复主人并提下一步（如启动执行会话）——回复按 butler-relay 技能判档开场";
+      return "按结果回复主人并做主人已交代的下一步（如启动执行会话）；主人没交代的不要主动问要不要做——回复按 butler-relay 技能判档开场";
     case "butler.action.denied":
     case "butler.action.failed":
       return "把主人的决定/失败原因如实转告，并提出修正路径——转告按 butler-relay 技能判档开场";
+    case "butler.action.ignored":
+    case "requirement.review_ignored":
+      return "主人忽略了这次审批（未批准也未退回）——这是主人的明确决定：不要重挂、不要反问是否重挂、不要再催这次送审；按主人既有交代继续，或保持安静/一句【知会】即可";
     case "thread.agent_action":
-      return "把需要主人动手的事转达主人，等主人做完再继续——转达按 butler-relay 技能判档开场（多半是【等你】）";
+      return "先确认是不是只有主人能做、主人没交代过且真的卡住；是才转达主人，否则按现有交代处理或【知会】——转达按 butler-relay 技能判档开场（默认【知会】，真阻塞才【等你】）";
     case "requirement.expecting":
       return event.nag?.stalled ? "不再催，向主人上报会话可能卡住" : "用 tell-session 提醒会话交付 spec";
     default:
@@ -1536,7 +1547,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
         reviewByDeliverable.set(approval.deliverable, approval.id);
       }
       const deliverables = (record.deliverables ?? []).map((entry) => ({
-        verdict: (verdicts.get(entry.id) ?? (entry.verdict as "approved" | "annotated" | undefined) ?? null) as "approved" | "annotated" | null,
+        verdict: (verdicts.get(entry.id) ?? (entry.verdict as "approved" | "annotated" | "ignored" | undefined) ?? null) as "approved" | "annotated" | "ignored" | null,
         pendingReview: reviewByDeliverable.get(entry.id) ?? null,
       }));
       const live = liveByReqOf().get(ledger.req);

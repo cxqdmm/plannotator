@@ -551,10 +551,21 @@ function QcFocused({ approval, busy, onDecide }: { approval: InboxButlerApproval
         {approval.summary && <p className="qc-sum">{approval.summary}</p>}
         <div className="qc-gate">
           {reviewError && <p className="qc-warn" role="alert">{reviewError}</p>}
-          <button type="button" className="qc-go" disabled={gateOpening} onClick={openReview}>
-            <Icon name="doc" size={18} /> {gateOpening ? '正在打开评审页…' : '去审阅'}
-          </button>
-          <p className="qc-gate-note">看材料、写批注、批准或退回都在评审页里完成；裁决会自动回到签字台。</p>
+          <div className="qc-gate-actions">
+            <button type="button" className="qc-go" disabled={gateOpening || busy} onClick={openReview}>
+              <Icon name="doc" size={18} /> {gateOpening ? '正在打开评审页…' : '去审阅'}
+            </button>
+            <button
+              type="button"
+              className="qc-ignore"
+              disabled={busy || gateOpening}
+              title="忽略本次审批：不批准也不退回，只把这张送审从签字台移走"
+              onClick={() => onDecide(approval.id, 'ignore', false)}
+            >
+              忽略
+            </button>
+          </div>
+          <p className="qc-gate-note">看材料、写批注、批准或退回都在评审页里完成；裁决会自动回到签字台。忽略只把这次送审移出签字台，不改交付物裁决。</p>
         </div>
       </div>
     );
@@ -770,7 +781,7 @@ export interface ReviewPanelProps {
   model: InboxButlerApprovalsModel | null;
   error: string | null;
   busy: string | null;
-  onDecide: (id: string, decision: 'approve' | 'deny', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
+  onDecide: (id: string, decision: 'approve' | 'deny' | 'ignore', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => void;
   onRefresh: () => void;
 }
 
@@ -799,7 +810,7 @@ export function ReviewPanel({ model, error, busy, onDecide, onRefresh }: ReviewP
             <div className="fct-qcdecided-list">
               {decided.slice(0, 8).map((entry) => (
                 <span key={entry.id} className={`fct-qcdec ${entry.status}`}>
-                  {entry.status !== 'failed' && <ButlerVerdictIcon status={entry.status === 'approved' ? 'approved' : 'denied'} size={11} />} {entry.title}
+                  {entry.status !== 'failed' && <ButlerVerdictIcon status={entry.status === 'approved' ? 'approved' : entry.status === 'ignored' ? 'ignored' : 'denied'} size={11} />} {entry.title}
                 </span>
               ))}
             </div>

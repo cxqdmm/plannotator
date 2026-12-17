@@ -16,6 +16,7 @@ let dataDir = "";
 let butlerDir = "";
 let executes: { action: string; payload: Record<string, unknown>; meta: { approved: boolean } }[];
 let events: ButlerEvent[];
+let ignoredApprovals: string[];
 
 const SERVER_SESSION = "ses_server";
 
@@ -25,6 +26,7 @@ beforeEach(() => {
   butlerDir = join(root, "butler");
   executes = [];
   events = [];
+  ignoredApprovals = [];
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -40,6 +42,7 @@ function make(execute?: (action: string, payload: Record<string, unknown>) => In
       return execute ? execute(action, payload) : { ok: true, requirement_id: "req_created" };
     },
     recordEvent: (event) => events.push(event),
+    onIgnored: (approval) => ignoredApprovals.push(approval.id),
     now: () => 1_700_000_000_000,
   };
   return createInboxApprovals(options);
@@ -264,6 +267,34 @@ describe("resolveRequestReview 清重复单", () => {
     expect(api.resolveRequestReview("dlv_dup", true, "好")).toBe(true);
     expect(api.list().pending).toHaveLength(0);
     expect(api.list().decided.filter((entry) => entry.status === "approved")).toHaveLength(2);
+  });
+});
+
+describe("ignore: 忽略本次审批", () => {
+  test("忽略送审单：不执行动作、不改裁决，只把待批移走并记 ignored / butler.action.ignored", async () => {
+    const api = make();
+    const approval = api.request({
+      action: "request-review",
+      title: "审阅：结果文档",
+      summary: "等主人裁决",
+      detail: { requirement: "req_9", deliverable: "dlv_9", kind: "design-doc", ref: "doc.md" },
+      payload: { requirement: "req_9", deliverable: "dlv_9", idempotency_key: "k-rev-9" },
+      idempotency_key: "k-rev-9",
+      event_id: null,
+    });
+    const response = await postDecide(api, approval.id, { decision: "ignore", note: "先不看" });
+    expect(response!.status).toBe(200);
+    const body = (await response!.json()) as { approval: { status: string; note: string | null } };
+    expect(body.approval.status).toBe("ignored");
+    expect(body.approval.note).toBe("先不看");
+    expect(api.list().pending).toHaveLength(0);
+    expect(api.list().decided[0]).toMatchObject({ id: approval.id, status: "ignored" });
+    // 不调用执行器：不会写 reviewVerdict（不批准也不退回）。
+    expect(executes).toHaveLength(0);
+    expect(ignoredApprovals).toEqual([approval.id]);
+    expect(events.some((event) => event.kind === "butler.action.ignored" && event.summary.includes("主人忽略了本次审批"))).toBe(true);
+    // 已忽略的单不能再次决定。
+    expect((await postDecide(api, approval.id, { decision: "approve" }))!.status).toBe(409);
   });
 });
 

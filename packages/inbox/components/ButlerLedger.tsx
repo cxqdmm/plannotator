@@ -336,6 +336,7 @@ function DeliverablesBlock({ deliverables, requirement }: { deliverables: InboxD
               {/* 裁决词保留文字（owner 2026-12-06 定案③），图标只作前缀（spec §3 #11）。 */}
               {entry.verdict === 'approved' && <span className="ib-butler-dlv-verdict ok"><ButlerVerdictIcon status="approved" size={11} />已批准</span>}
               {entry.verdict === 'annotated' && <span className="ib-butler-dlv-verdict back"><ButlerVerdictIcon status="denied" size={11} />已退回</span>}
+              {entry.verdict === 'ignored' && <span className="ib-butler-dlv-verdict ignored"><ButlerVerdictIcon status="ignored" size={11} />已忽略</span>}
             </span>
             <span className="ib-butler-dlv-when">{timeWord(entry.created_at)}</span>
             <span className="ib-butler-dlv-acts">

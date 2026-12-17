@@ -45,7 +45,7 @@ export function requirementLineText(requirement: Requirement): string {
 function requirementFullText(requirement: Requirement): string {
   const lines = [requirementLineText(requirement)];
   for (const deliverable of requirement.deliverables) {
-    const verdict = deliverable.verdict === "approved" ? "（已批准）" : deliverable.verdict === "annotated" ? "（已退回）" : "";
+    const verdict = deliverable.verdict === "approved" ? "（已批准）" : deliverable.verdict === "annotated" ? "（已退回）" : deliverable.verdict === "ignored" ? "（已忽略）" : "";
     const of = deliverable.thread ? `（会话 ${deliverable.thread}）` : "";
     lines.push(`- ${DELIVERABLE_KIND_LABELS[deliverable.kind]}: ${deliverable.title ?? deliverable.ref}${deliverable.title ? ` (${deliverable.ref})` : ""}${deliverable.by ? ` by ${deliverable.by}` : ""}${verdict}${of}`);
   }

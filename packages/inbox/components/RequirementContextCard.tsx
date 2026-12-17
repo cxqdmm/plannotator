@@ -157,6 +157,7 @@ export function RequirementContextCard({
                         <b>{entry.title}</b>
                         {entry.verdict === 'approved' && <span className="ib-ctx-badge ok">已批准</span>}
                         {entry.verdict === 'annotated' && <span className="ib-ctx-badge back">已退回</span>}
+                        {entry.verdict === 'ignored' && <span className="ib-ctx-badge ignored">已忽略</span>}
                         {entry.verdict === null && <span className="ib-ctx-badge wait">待裁决</span>}
                         {entry.pendingReview && <span className="ib-ctx-badge pending" title={`待批送审单 ${entry.pendingReview}`}>审批中</span>}
                       </div>

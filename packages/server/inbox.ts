@@ -5270,8 +5270,26 @@ data: {}\n\n`)) : () => {};
       return await butlerActionsRef.execute(action, payload, meta);
     },
     recordEvent: (event) => butlerEvents.record(event),
+    // 主人忽略审批=明确决定：把「已忽略」写进需求历史，让上下文/台账不再把它当待裁决或提示重挂。
+    onIgnored: (approval) => {
+      if (approval.action !== "request-review") return;
+      const req = approval.detail?.requirement;
+      const dlv = approval.detail?.deliverable;
+      if (req && dlv) requirements.store.reviewIgnored(req, dlv);
+    },
   });
   approvalsRef = approvals;
+  // 历史补账：本次改动前已经被忽略的 request-review 审批没有需求事件，启动时按审批记录补齐。
+  try {
+    for (const entry of approvals.list().decided) {
+      if (entry.status !== "ignored" || entry.action !== "request-review") continue;
+      const req = entry.detail?.requirement;
+      const dlv = entry.detail?.deliverable;
+      if (req && dlv) requirements.store.reviewIgnored(req, dlv);
+    }
+  } catch {
+    // 补账失败不挡启动。
+  }
   // 需求上下文（dev 2026-12-15「两层模型」）：从第一手数据现算，不存副本。
   requirementContexts = createRequirementContexts({
     store: requirements.store as unknown as Parameters<typeof createRequirementContexts>[0]["store"],

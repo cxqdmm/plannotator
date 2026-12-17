@@ -97,6 +97,8 @@ export interface RequirementStore {
   /** 设计评审的裁决落账（350d4537a 后阶段不再自动流转）：一条 审阅裁决 事件（from=交付物 id、to=approved/annotated），
    *  读侧把它算成 deliverable.verdict，窗口据此显示 已批准/已退回；不挪阶段、不送达会话。 */
   reviewVerdict(id: string, deliverableId: string, decision: "approved" | "annotated", annotationCount: number | null): void;
+  /** 主人忽略了本次审批（未批准也未退回）：落一条 审阅裁决 to=ignored，读侧翻篇，不再提示挂 request-review。 */
+  reviewIgnored(id: string, deliverableId: string): void;
   addContext(id: string, input: { kind: "link" | "file"; name: string; ref: string; image?: boolean; by?: string | null }): RequirementContext;
   patchContext(id: string, contextId: string, patch: { name?: string; ref?: string }): RequirementContext;
   removeContext(id: string, contextId: string): void;
@@ -214,10 +216,10 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
   const withWaiting = (record: Requirement): Requirement => {
     const cardLocked = record.cardLocked === true || record.archived_at != null;
     const waitingThread = record.threads.find((threadId) => options.waitingOf?.(threadId) === true);
-    const verdictOf = new Map<string, "approved" | "annotated">();
+    const verdictOf = new Map<string, "approved" | "annotated" | "ignored">();
     for (const event of events.events) {
       if (event.req !== record.id || event.kind !== "say" || event.field !== "审阅裁决") continue;
-      if ((event.to === "approved" || event.to === "annotated") && typeof event.from === "string") verdictOf.set(event.from, event.to);
+      if ((event.to === "approved" || event.to === "annotated" || event.to === "ignored") && typeof event.from === "string") verdictOf.set(event.from, event.to);
     }
     const deliverables = verdictOf.size === 0 ? record.deliverables : record.deliverables.map((d) => (verdictOf.has(d.id) ? { ...d, verdict: verdictOf.get(d.id) } : d));
     return waitingThread === undefined
@@ -610,6 +612,26 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       // 批准（approved）= 定稿上锁，草稿不再能悄悄改掉已批的版本；退回（annotated）
       // 保持解锁，管家照批复改稿重送。送审本身不再上锁（inbox-butler-actions.requestReview）。
       record.cardLocked = decision === "approved" ? true : false;
+      touch(record);
+      save([id]);
+    },
+    reviewIgnored(id: string, deliverableId: string) {
+      const record = at(id);
+      const doc = record.deliverables.find((entry) => entry.id === deliverableId);
+      if (!doc) return;
+      let latest: string | null = null;
+      for (const event of events.events) {
+        if (event.req !== id || event.kind !== "say" || event.field !== "审阅裁决" || event.from !== deliverableId) continue;
+        if (event.to === "approved" || event.to === "annotated" || event.to === "ignored") latest = event.to;
+      }
+      if (latest === "ignored") return;
+      const title = doc.title?.trim() || doc.ref || "交付物";
+      recordEvent(id, "say", {
+        field: "审阅裁决",
+        from: deliverableId,
+        to: "ignored",
+        note: `主人忽略了《${title}》的本次审阅（未批准也未退回）`,
+      });
       touch(record);
       save([id]);
     },
@@ -1405,13 +1427,13 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
   (cardsPoll as { unref?: () => void }).unref?.();
 
   /** 某交付物当前读侧裁决（与 withWaiting 同源：后落覆盖先落）。 */
-  const verdictOfDeliverable = (requirementId: string, deliverableId: string): "approved" | "annotated" | null => {
+  const verdictOfDeliverable = (requirementId: string, deliverableId: string): "approved" | "annotated" | "ignored" | null => {
     const found = store.get(requirementId);
     if (!found) return null;
-    let latest: "approved" | "annotated" | null = null;
+    let latest: "approved" | "annotated" | "ignored" | null = null;
     for (const event of found.events) {
       if (event.req !== requirementId || event.kind !== "say" || event.field !== "审阅裁决" || event.from !== deliverableId) continue;
-      if (event.to === "approved" || event.to === "annotated") latest = event.to;
+      if (event.to === "approved" || event.to === "annotated" || event.to === "ignored") latest = event.to;
     }
     return latest;
   };
@@ -1431,7 +1453,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       return process.platform === "win32" ? resolved.toLowerCase() : resolved;
     };
     const wanted = normalize(want);
-    type Candidate = { requirementId: string; deliverableId: string; preferred: boolean; latest: "approved" | "annotated" | null };
+    type Candidate = { requirementId: string; deliverableId: string; preferred: boolean; latest: "approved" | "annotated" | "ignored" | null };
     const candidates: Candidate[] = [];
     for (const archived of [false, true]) {
       for (const req of store.list(archived).requirements) {

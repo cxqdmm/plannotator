@@ -45,6 +45,7 @@ const SUBTYPE_WORDS: Record<string, string> = {
   'requirement.stage': '阶段推进',
   'requirement.delivered': '交付',
   'requirement.verdict': '裁决',
+  'requirement.review_ignored': '审阅忽略',
   'requirement.changed': '变更',
   'requirement.note': '说明',
   'requirement.archived': '归档',
@@ -55,6 +56,7 @@ const SUBTYPE_WORDS: Record<string, string> = {
   'butler.action.approved': '动作·批准',
   'butler.action.denied': '动作·拒绝',
   'butler.action.failed': '动作·失败',
+  'butler.action.ignored': '动作·忽略',
   // 动作通道的动作名
   'create-requirement': '建卡',
   'update-requirement': '改卡',

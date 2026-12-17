@@ -57,6 +57,7 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-dlv-verdict { flex: none; display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 550; }
 .ib-butler-dlv-verdict.ok { background: color-mix(in oklab, var(--success, oklch(0.72 0.17 150)) 14%, transparent); color: color-mix(in oklab, var(--success, oklch(0.72 0.17 150)) 80%, var(--foreground)); }
 .ib-butler-dlv-verdict.back { background: color-mix(in oklab, var(--warning, oklch(0.75 0.15 85)) 16%, transparent); color: color-mix(in oklab, var(--warning, oklch(0.75 0.15 85)) 78%, var(--foreground)); }
+.ib-butler-dlv-verdict.ignored { background: color-mix(in oklab, var(--foreground) 7%, transparent); color: var(--muted-foreground); }
 .ib-butler-dlv-when { flex: none; font-size: 10.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .ib-butler-dlv-acts { flex: none; display: inline-flex; gap: 2px; opacity: 0; transition: opacity 120ms ease-out; }
 .ib-butler-dlv-row:hover .ib-butler-dlv-acts, .ib-butler-dlv-row:focus-within .ib-butler-dlv-acts { opacity: 1; }
@@ -767,6 +768,7 @@ button.ib-butler-bstat-row:hover { background: color-mix(in oklch, var(--muted) 
 .ib-butler-approvals .ib-butler-ap-status.is-approved { color: color-mix(in oklab, #27a644 72%, var(--s-ink)); background: color-mix(in oklab, #27a644 10%, var(--s-card)); }
 .ib-butler-approvals .ib-butler-ap-status.is-denied,
 .ib-butler-approvals .ib-butler-ap-status.is-failed { color: #922018; background: color-mix(in oklab, #b42318 9%, var(--s-card)); }
+.ib-butler-approvals .ib-butler-ap-status.is-ignored { color: var(--muted-foreground); background: color-mix(in oklab, var(--foreground) 6%, var(--s-card)); }
 .ib-butler-approvals .ib-butler-ap-hist-time { font-family: var(--s-mono); font-size: 10px; color: var(--s-faint); }
 .ib-butler-approvals .ib-butler-ap-hist-note { color: var(--s-faint); font-size: 10.5px; }
 
@@ -1275,7 +1277,7 @@ a.ib-desk-tool { display: inline-flex; align-items: center; color: var(--foregro
 }
 .ib-ctx-badge.ok { color: color-mix(in oklch, var(--success, #2f7d4f) 72%, var(--foreground)); border-color: color-mix(in oklch, var(--success, #2f7d4f) 38%, transparent); }
 .ib-ctx-badge.back { color: color-mix(in oklch, var(--warning, #b45309) 72%, var(--foreground)); border-color: color-mix(in oklch, var(--warning, #b45309) 40%, transparent); }
-.ib-ctx-badge.wait { color: var(--foreground); }
+.ib-ctx-badge.wait, .ib-ctx-badge.ignored { color: var(--muted-foreground); }
 .ib-ctx-badge.pending { color: color-mix(in oklch, var(--primary, #3b6ef6) 72%, var(--foreground)); border-color: color-mix(in oklch, var(--primary, #3b6ef6) 40%, transparent); }
 .ib-ctx-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .ib-ctx-hint { margin: 0; font-size: 10px; line-height: 1.55; color: var(--muted-foreground); }

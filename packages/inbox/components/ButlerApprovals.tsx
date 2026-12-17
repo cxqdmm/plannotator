@@ -41,6 +41,7 @@ function statusLabel(status: InboxButlerApproval['status']): string {
   if (status === 'approved') return '已批准';
   if (status === 'denied') return '已拒绝';
   if (status === 'failed') return '执行失败';
+  if (status === 'ignored') return '已忽略';
   return '待审批';
 }
 

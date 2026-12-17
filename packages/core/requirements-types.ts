@@ -95,7 +95,7 @@ export interface Deliverable {
   created_at: string;
   /** Computed on reads (never stored): this deliverable's latest review verdict — the design review's
    *  通过/退回 lands as a 审阅裁决 event; the window shows 已批准/已退回 from it. Absent: not reviewed yet. */
-  verdict?: 'approved' | 'annotated';
+  verdict?: 'approved' | 'annotated' | 'ignored';
 }
 
 /** An agent's (or an event bridge's) proposal to move the stage: the person adopts or dismisses it (D1: only the person moves). */
@@ -227,10 +227,10 @@ export function convergedRequirement(
   events: readonly { req?: string; kind?: string; field?: string; from?: string; to?: string }[] = [],
 ): boolean {
   if (!record) return false;
-  const verdictOf = new Map<string, "approved" | "annotated">(); 
+  const verdictOf = new Map<string, "approved" | "annotated" | "ignored">();
   for (const event of events) {
     if (event.kind !== "say" || event.field !== "审阅裁决") continue;
-    if ((event.to === "approved" || event.to === "annotated") && typeof event.from === "string") verdictOf.set(event.from, event.to);
+    if ((event.to === "approved" || event.to === "annotated" || event.to === "ignored") && typeof event.from === "string") verdictOf.set(event.from, event.to);
   }
   const deliverables = [...(record.deliverables ?? [])].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   const latest = deliverables[0];

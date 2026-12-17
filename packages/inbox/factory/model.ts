@@ -74,7 +74,7 @@ export interface CrateView {
   /** 最新一条等你留言的纯文本摘要（优先未读;木牌上直接展示；空串=没有）。 */
   waitingSummary: string;
   /** 名下交付物（新在前）：桌角堆小箱子，裁决上色。 */
-  dlvs: { id: string; verdict: 'approved' | 'annotated' | null }[];
+  dlvs: { id: string; verdict: 'approved' | 'annotated' | 'ignored' | null }[];
 }
 
 /** 一位工人 = 一个执行会话。 */
@@ -152,7 +152,7 @@ function shortName(title: string, max: number): string {
 }
 
 /** 需求名下的交付物（新在前）：桌角小箱子的数据。 */
-function dlvsOf(requirement: Requirement | undefined): { id: string; verdict: 'approved' | 'annotated' | null }[] {
+function dlvsOf(requirement: Requirement | undefined): { id: string; verdict: 'approved' | 'annotated' | 'ignored' | null }[] {
   return (requirement?.deliverables ?? [])
     .slice()
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
@@ -327,7 +327,7 @@ export function diffViews(prev: FactoryView | null, next: FactoryView): FxEvent[
     const verdicts = new Map(before.map((d) => [d.id, d.verdict]));
     for (const dlv of crate.dlvs) {
       if (!ids.has(dlv.id)) events.push({ kind: 'deliver', req: crate.req, xp: XP.deliver });
-      else if (dlv.verdict && verdicts.get(dlv.id) !== dlv.verdict) {
+      else if ((dlv.verdict === 'approved' || dlv.verdict === 'annotated') && verdicts.get(dlv.id) !== dlv.verdict) {
         events.push({ kind: 'verdict', req: crate.req, approved: dlv.verdict === 'approved', xp: dlv.verdict === 'approved' ? XP.approved : XP.annotated });
       }
     }

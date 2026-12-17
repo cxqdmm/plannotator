@@ -24,7 +24,7 @@ import { butlerAuto, setButlerAuto } from "./inbox-butler-preferences";
 import type { ButlerEvent } from "./inbox-butler-events";
 
 export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
-export type InboxApprovalStatus = "pending" | "approved" | "denied" | "failed";
+export type InboxApprovalStatus = "pending" | "approved" | "denied" | "failed" | "ignored";
 
 /** What the executor answers; only this reaches the approval record and the window. */
 export interface InboxApprovalResult {
@@ -56,6 +56,10 @@ export interface InboxApprovalDetail {
   project_id?: string;
   project_name?: string;
   project_root?: string;
+  /** request-review：交付物 id / 种类 / 引用路径（审阅卡与服务端销账用）。 */
+  deliverable?: string;
+  kind?: string;
+  ref?: string;
   folder?: string;
   agent?: string;
   session?: string;
@@ -108,7 +112,7 @@ export interface InboxApprovals {
   readonly list: () => { pending: InboxApproval[]; decided: InboxApproval[]; auto: Record<string, boolean> };
   /** 服务端内部的待批视图（带 payload）：同交付物防重挂用（owner 2026-12-05 现场修复）。 */
   readonly pendingForGate: () => { pending: { id: string; action: string; payload: Record<string, unknown> }[] };
-  readonly decide: (id: string, decision: "approve" | "deny", options?: { always?: boolean; note?: string | null; project_id?: string | null; agent?: string | null }) => Promise<{ ok: true; approval: InboxApproval } | { ok: false; code: string; error: string }>;
+  readonly decide: (id: string, decision: "approve" | "deny" | "ignore", options?: { always?: boolean; note?: string | null; project_id?: string | null; agent?: string | null }) => Promise<{ ok: true; approval: InboxApproval } | { ok: false; code: string; error: string }>;
   /** Retry an approval that was approved but never executed (a daemon crash between the mark and the call). */
   readonly resume: () => Promise<void>;
   /** 清空全部审批单（挂单与已决；owner 2026-12-04「我把管家所有的信息都清除了，审批还在」
@@ -126,6 +130,8 @@ export interface InboxApprovalOptions {
   serverSession: string;
   execute: (action: InboxApprovalAction, payload: Record<string, unknown>, meta: { approved: boolean; approvalId: string; eventId: string | null; idempotencyKey: string; note?: string | null }) => Promise<InboxApprovalResult>;
   recordEvent: (event: ButlerEvent) => void;
+  /** 主人忽略了一次审批（不批准也不退回）：把「已忽略」写进需求历史，让上下文/台账知道翻篇。 */
+  onIgnored?: (approval: InboxApproval) => void;
   now?: () => number;
 }
 
@@ -340,7 +346,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
   });
 
   /** The event the butler receives after a decision — the loop's closing line. */
-  const recordDecision = (approval: InboxApproval, kind: "butler.action.approved" | "butler.action.denied" | "butler.action.failed", summary: string) => {
+  const recordDecision = (approval: InboxApproval, kind: "butler.action.approved" | "butler.action.denied" | "butler.action.failed" | "butler.action.ignored", summary: string) => {
     const requirement = approval.result?.requirement_id ?? approval.detail.requirement;
     const thread = approval.result?.thread_id ?? approval.detail.thread;
     const session = approval.result?.session ?? approval.detail.session;
@@ -384,12 +390,25 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
     }
   };
 
-  const decide = async (id: string, decision: "approve" | "deny", settings: { always?: boolean; note?: string | null; project_id?: string | null; agent?: string | null } = {}): Promise<{ ok: true; approval: InboxApproval } | { ok: false; code: string; error: string }> => {
+  const decide = async (id: string, decision: "approve" | "deny" | "ignore", settings: { always?: boolean; note?: string | null; project_id?: string | null; agent?: string | null } = {}): Promise<{ ok: true; approval: InboxApproval } | { ok: false; code: string; error: string }> => {
     const approval = find(id);
     if (!approval) return { ok: false, code: "approval_not_found", error: `没有审批 ${id}。` };
     if (approval.status !== "pending") return { ok: false, code: "already_decided", error: "这件事已经决定过了。" };
     approval.decided_at = iso(now);
     approval.note = typeof settings.note === "string" && settings.note.trim() ? settings.note.trim().slice(0, 500) : null;
+    // 忽略本次审批（owner 2026-12-17）：不批准也不退回、不执行动作、不改交付物裁决，只把待批单从签字台移走。
+    if (decision === "ignore") {
+      approval.status = "ignored";
+      approval.result = { ok: true, requirement_id: approval.detail?.requirement ?? undefined };
+      try {
+        options.onIgnored?.(approval);
+      } catch {
+        // 需求历史写失败不挡审批销账。
+      }
+      save();
+      recordDecision(approval, "butler.action.ignored", `主人忽略了本次审批：${approval.title}${noteSuffix(approval)}`);
+      return { ok: true, approval };
+    }
     if (settings.always === true) setAuto(approval.action, true);
     // The owner may adjust the card's project at decision time (create or update).
     if ((approval.action === "create-requirement" || approval.action === "update-requirement") && settings.project_id !== undefined) {
@@ -486,8 +505,8 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
         }
         const refused = windowWrite(req, body);
         if (refused) return refused;
-        const decision = body.decision === "approve" || body.decision === "deny" ? body.decision : null;
-        if (!decision) return json({ error: "decision: approve or deny.", code: "validation_error" }, 422);
+        const decision = body.decision === "approve" || body.decision === "deny" || body.decision === "ignore" ? body.decision : null;
+        if (!decision) return json({ error: "decision: approve, deny or ignore.", code: "validation_error" }, 422);
         if (body.always !== undefined && typeof body.always !== "boolean") return json({ error: "always: a boolean.", code: "validation_error" }, 422);
         if (body.note !== undefined && body.note !== null && typeof body.note !== "string") return json({ error: "note: a string.", code: "validation_error" }, 422);
         if (body.project_id !== undefined && body.project_id !== null && typeof body.project_id !== "string") {

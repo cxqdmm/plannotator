@@ -21,7 +21,7 @@ import {
   type RequirementEvent,
 } from "@plannotator/core/requirements-types";
 
-export type ContextVerdict = "approved" | "annotated" | null;
+export type ContextVerdict = "approved" | "annotated" | "ignored" | null;
 
 export interface ContextDeliverable {
   id: string;
@@ -118,6 +118,8 @@ export function reconcileLedgerTodos(
   const onPerson = rawPerson.filter((item) => {
     if (item.startsWith("处理失败的会话：")) return !sessionRecovered;
     if (item.startsWith("看批注并决定下一步：")) return !(workAfterVerdict || anyBusy);
+    // 交付已全部有结论（已批准/已退回/已忽略）→ 旧的「审阅：…」待办退场，不再挂账。
+    if (item.startsWith("审阅：") && facts.deliverables.length > 0 && facts.deliverables.every((entry) => entry.verdict !== null)) return false;
     return true;
   });
   const onSession = rawSession.filter((item) => {
@@ -180,11 +182,11 @@ export function normalizeRef(ref: string): string {
 }
 
 /** 交付物裁决读侧口径（与工坊 withWaiting 同源）：say / 审阅裁决 / from=交付物 id，后落覆盖先落。 */
-export function verdictsOf(events: readonly RequirementEvent[]): Map<string, "approved" | "annotated"> {
-  const map = new Map<string, "approved" | "annotated">();
+export function verdictsOf(events: readonly RequirementEvent[]): Map<string, "approved" | "annotated" | "ignored"> {
+  const map = new Map<string, "approved" | "annotated" | "ignored">();
   for (const event of events) {
     if (event.kind !== "say" || event.field !== "审阅裁决") continue;
-    if ((event.to === "approved" || event.to === "annotated") && typeof event.from === "string") map.set(event.from, event.to);
+    if ((event.to === "approved" || event.to === "annotated" || event.to === "ignored") && typeof event.from === "string") map.set(event.from, event.to);
   }
   return map;
 }
@@ -195,7 +197,7 @@ const hhmm = (iso: string): string => {
   return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
 };
 
-const verdictWord = (verdict: ContextVerdict): string => (verdict === "approved" ? "已批准" : verdict === "annotated" ? "已退回" : "待裁决");
+const verdictWord = (verdict: ContextVerdict): string => (verdict === "approved" ? "已批准" : verdict === "annotated" ? "已退回" : verdict === "ignored" ? "已忽略" : "待裁决");
 
 export function createRequirementContexts(deps: RequirementContextDeps) {
   const of = (req: string): RequirementContext | null => {

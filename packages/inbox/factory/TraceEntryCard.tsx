@@ -77,7 +77,7 @@ function ContextSnapshot({ parsed, raw, source }: { parsed: ParsedTraceContext; 
                 <div className="fct-snap-dlv-top">
                   <span className="fct-snap-kind">[{dlv.kind}]</span>
                   <b>{dlv.title}</b>
-                  <span className={`fct-snap-badge${dlv.verdict === '已批准' ? ' ok' : dlv.verdict === '已退回' ? ' back' : ''}`}>{dlv.verdict}</span>
+                  <span className={`fct-snap-badge${dlv.verdict === '已批准' ? ' ok' : dlv.verdict === '已退回' ? ' back' : dlv.verdict === '已忽略' ? ' ignored' : ''}`}>{dlv.verdict}</span>
                   {dlv.approval && <span className="fct-snap-badge pending" title={`审批 ${dlv.approval}`}>审批中</span>}
                 </div>
                 <div className="fct-snap-dlv-meta">

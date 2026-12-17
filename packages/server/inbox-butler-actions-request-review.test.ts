@@ -198,6 +198,17 @@ describe("request-review：材料送审是决策请求", () => {
     expect(requests.filter((request) => request.action === "create-requirement")).toHaveLength(1);
   });
 
+  test("主人已忽略的交付物：拒绝重挂（review_ignored），不反问不重入队", async () => {
+    const api = actions();
+    const { id, deliverable } = await requirementWithSpec(api);
+    routes.store.reviewIgnored(id, deliverable);
+    const before = requests.length;
+    const res = await act(api, { action: "request-review", requirement: id, deliverable, idempotency_key: "k-rr-ignored" });
+    expect(res.status).toBe(409);
+    expect(res.data.code).toBe("review_ignored");
+    expect(requests.length).toBe(before);
+  });
+
   test("交付物不存在：validation_error", async () => {
     const api = actions();
     const made = await act(api, { action: "create-requirement", title: "x", notes: "b", idempotency_key: "k-card2" });

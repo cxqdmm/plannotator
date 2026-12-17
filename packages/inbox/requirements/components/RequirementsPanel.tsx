@@ -900,6 +900,9 @@ function PanelContent({ panel, requirements, rowsByThread, onClose, onOpenThread
                       if (verdict === 'approved' || verdict === 'annotated') {
                         return <span className={`ib-req-hist-verdict${verdict === 'approved' ? ' ok' : ' back'}`}>{verdict === 'approved' ? '已批准' : '已退回'}</span>;
                       }
+                      if (verdict === 'ignored') {
+                        return <span className="ib-req-hist-verdict ignored">已忽略</span>;
+                      }
                       return <button type="button" className="ib-req-hist-review" onClick={() => reqId && onReview(reqId, dlvId)}>去审阅</button>;
                     })()}
                     {/* 看材料（spec §6 链路 B 素材必带）：任何交付物都进工作台读，与去批注/去审阅并列。 */}

@@ -945,7 +945,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
   const sameDeliverableOf = (requirement: string, kind: string, ref: string) => {
     const found = deps.requirements.get(requirement);
     const record = found?.requirement ?? null;
-    if (!found || !record) return { record: null, existing: null, verdicts: new Map<string, "approved" | "annotated">() };
+    if (!found || !record) return { record: null, existing: null, verdicts: new Map<string, "approved" | "annotated" | "ignored">() };
     const wanted = normalizeRef(ref);
     const existing = (record.deliverables ?? []).find((entry) => entry.kind === kind && normalizeRef(entry.ref) === wanted) ?? null;
     return { record, existing, verdicts: verdictsOf(found.events ?? []) };
@@ -980,7 +980,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       // 送审联动（现场 2026-12-02 20:51；dev 2026-12-15 补防重）：同一交付物已批准或已有
       // 待审单就不再挂——复用既有交付物、不重复入队。
       const verdict = verdicts.get(deliverable.id) ?? deliverable.verdict ?? null;
-      if (deps.approvals && verdict !== "approved" && !pendingReviewOf(deliverable.id)) {
+      if (deps.approvals && verdict !== "approved" && verdict !== "ignored" && !pendingReviewOf(deliverable.id)) {
         const reviewKey = `${meta.idempotencyKey ?? "annotate-deliverable"}-rr`;
         const prepared = prepareRequestReview({ requirement: payload.requirement, deliverable: deliverable.id }, reviewKey, meta.eventId ?? null);
         if (!("error" in prepared)) {
@@ -1047,6 +1047,16 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     const prepared = prepareRequestReview(body, key, eventId);
     if ("error" in prepared) return { ...prepared.error, action: "request-review", replayed: false } as unknown as ButlerActionOutcome;
     if (!deps.approvals) return failure("approvals_unavailable", "审批通道不可用。", 500);
+    // 主人已经忽略过这份交付物的审阅：这是明确决定，绝不自动重挂、也不要去问主人要不要重挂。
+    const wantedReq = String(prepared.payload.requirement ?? "");
+    const wantedDlv = String(prepared.payload.deliverable ?? "");
+    const found = deps.requirements.get(wantedReq);
+    const settled = verdictsOf(found?.events ?? []).get(wantedDlv)
+      ?? found?.requirement.deliverables.find((entry) => entry.id === wantedDlv)?.verdict
+      ?? null;
+    if (settled === "ignored") {
+      return failure("review_ignored", "主人已忽略这份交付物的本次审阅（未批准也未退回）——不要重挂，也不要再问主人；按主人已有交代继续即可。", 409);
+    }
     const existing = deps.approvals.byKey(String(prepared.payload.idempotency_key ?? key));
     // 同交付物防重（送审联动的姊妹保险）：登记联动已挂的同一张待审单在先时，
     // 管家再手动补挂也是同一条——不重复入队。
@@ -1226,6 +1236,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     const base = { action, approval_id: prior.id, replayed: true };
     if (prior.status === "pending") return answer({ ok: false, code: "pending_approval", error: "还在等主人批准。", ...base, status: "pending" }, 202);
     if (prior.status === "denied") return answer({ ok: false, code: "approval_denied", error: "主人拒绝了这次操作。", ...base, status: "denied" }, 403);
+    if (prior.status === "ignored") return answer({ ok: false, code: "approval_ignored", error: "主人忽略了这次审批。", ...base, status: "ignored" }, 403);
     if (prior.status === "failed") return answer({ ok: false, code: "approval_failed", error: prior.result?.error ?? "执行失败。", ...base, status: "failed" }, 502);
     if (prior.result?.ok) return answer({ ...prior.result, ...base }, 200);
     return answer({ ok: false, code: "approval_failed", error: "审批记录没有结果。", ...base }, 502);

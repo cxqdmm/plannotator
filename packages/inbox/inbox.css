@@ -12896,6 +12896,7 @@ svg.ib-bc.ib-bc-sleep .ib-bc-brow-r { animation: none; }
 .ib-butler-ap-status { font-family: var(--font-mono); font-size: 9px; border: 1px solid var(--border); border-radius: 3px; padding: 1px 5px; color: var(--muted-foreground); white-space: nowrap; }
 .ib-butler-ap-status.is-approved { color: oklch(0.52 0.12 148); border-color: color-mix(in oklch, oklch(0.52 0.12 148) 35%, var(--border)); }
 .ib-butler-ap-status.is-denied, .ib-butler-ap-status.is-failed { color: var(--destructive, #b42318); border-color: color-mix(in oklch, var(--destructive, #b42318) 30%, var(--border)); }
+.ib-butler-ap-status.is-ignored { color: var(--muted-foreground); }
 .ib-butler-ap-hist-time { font-family: var(--font-mono); font-size: 9px; color: var(--muted-foreground); white-space: nowrap; }
 .ib-butler-ap-hist-note { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 10.5px; line-height: 1.5; }
 @media (max-width: 640px) {

@@ -59,6 +59,19 @@ describe("需求上下文：现算第一手事实", () => {
     expect(ctx.derived.forButler[0]).toContain("request-review");
   });
 
+  test("主人忽略过的交付物：上下文标已忽略，不再派生待裁决/挂 request-review", () => {
+    const requirement = routes.store.create({ title: "建页调研" });
+    const spec = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/spec.md", title: "路线③调研" });
+    routes.store.reviewIgnored(requirement.id, spec.id);
+    const api = contexts();
+    const ctx = api.of(requirement.id)!;
+    expect(ctx.deliverables.find((entry) => entry.id === spec.id)).toMatchObject({ verdict: "ignored", pendingReview: null });
+    expect(ctx.derived.forOwner).toEqual([]);
+    expect(ctx.derived.forButler).toEqual([]);
+    expect(api.render(requirement.id)).toContain("已忽略");
+    expect(api.render(requirement.id)).not.toContain("request-review");
+  });
+
   test("同一 (kind, 归一化 ref) 重复交付物 → duplicates + 管家待办警告 + 渲染警告", () => {
     const requirement = routes.store.create({ title: "桌宠" });
     const first = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "C:\\work\\spec.md", title: "Spec v1" });
