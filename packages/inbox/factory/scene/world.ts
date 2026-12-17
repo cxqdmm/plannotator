@@ -29,8 +29,6 @@ export interface FactoryWorld {
   focus: (req: string) => void;
   resetCamera: () => void;
   setMuted: (muted: boolean) => void;
-  /** 低多边形场景的镜头方位（度）；2D 没有这个动作。 */
-  setYaw?: (deg: number) => void;
   setPaused?: (paused: boolean) => void;
   destroy: () => void;
 }
@@ -38,10 +36,15 @@ export interface FactoryWorld {
 const xpWord = (xp: number, word: string): string => (xp > 0 ? `+${xp} 经验 · ${word}` : word);
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
+/** 基础设施区的最高点（世界坐标）：看台猫头鹰的「干活中」气泡顶 ≈ y40（typing 气泡锚 y74、体上沿 ≈44）。 */
+const TOP_WORLD_Y = 40;
+/** 视口顶部净空（px）：顶栏（fct-top ≈50px 高）+ 余量——场景内容不许进这条带。 */
+const TOP_CLEAR_PX = 64;
+
 export async function createFactoryWorld(
   mount: HTMLElement,
   handlers: WorldHandlers,
-  initial: { view: FactoryView | null; selected: string | null; muted: boolean; /** 3D 场景才有；2D 忽略。 */ yaw?: number },
+  initial: { view: FactoryView | null; selected: string | null; muted: boolean },
 ): Promise<FactoryWorld> {
   mount.classList.add('fct-svg-mount');
   mount.style.background = hex(GRASS);
@@ -102,6 +105,14 @@ export async function createFactoryWorld(
     camScale = scale;
     camX = width / 2 - cam.cx * scale;
     camY = height / 2 - cam.cy * scale;
+    // 小窗不遮猫头鹰（owner 2026-12-17「限制 2D 画面离页面顶部的距离」）：默认全景
+    // （zoom=1，此时纵向本就锁在居中、没有自由平移）下，基础设施区最高点（看台气泡
+    // ≈世界 y40）距视口顶不足顶栏净空时，整幅画面下移补足——顶栏盖不住猫头鹰；
+    // 底部多裁掉的草地被提示条压住，无碍。放大/平移后不干预，镜头照常自由。
+    if (cam.zoom <= 1) {
+      const topAt = TOP_WORLD_Y * scale + camY;
+      if (topAt < TOP_CLEAR_PX) camY += TOP_CLEAR_PX - topAt;
+    }
     camera.style.transform = `translate(${camX.toFixed(2)}px, ${camY.toFixed(2)}px) scale(${scale.toFixed(4)})`;
   };
 

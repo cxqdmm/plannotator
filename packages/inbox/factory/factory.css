@@ -116,23 +116,6 @@
 .fct-menu { display: flex; gap: 6px; align-items: flex-start; }
 
 /* 视角角度菜单：挂在旋转钮下方的一小块（细线扁平）。 */
-.fct-cam { position: relative; display: flex; }
-.fct-cam-menu {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 132px;
-  display: flex; flex-direction: column; gap: 1px; padding: 6px;
-  background: rgba(255, 255, 255, 0.96); border: 1px solid rgba(43, 52, 64, 0.12);
-  border-radius: 10px; box-shadow: 0 10px 28px rgba(31, 41, 51, 0.18);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-}
-.fct-cam-menu b { padding: 3px 8px 5px; font-size: 10.5px; font-weight: 600; color: var(--fct-dim); letter-spacing: 0.06em; }
-.fct-cam-menu button {
-  display: flex; align-items: center; gap: 7px; padding: 6px 8px; border: 0; border-radius: 7px;
-  background: transparent; color: var(--fct-ink); font-size: 12.5px; text-align: left; cursor: pointer;
-}
-.fct-cam-menu button:hover { background: rgba(43, 52, 64, 0.06); }
-.fct-cam-menu button i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid rgba(43, 52, 64, 0.35); }
-.fct-cam-menu button.on { background: rgba(59, 110, 246, 0.08); font-weight: 600; }
-.fct-cam-menu button.on i { background: #3b6ef6; border-color: #3b6ef6; }
 
 /* ── 呼叫行（留言签常驻，有【等你】时琥珀；厂长呼叫只在有待批时现形；整行静置不晃）── */
 .fct-callrow {
@@ -410,7 +393,7 @@
   margin: 0 0 8px; font-size: 11px; color: var(--muted-foreground);
   display: flex; align-items: center; gap: 5px;
 }
-.fct-chatstatus span { display: inline-block; animation: fct3-breathe 1.4s ease-in-out infinite; }
+.fct-chatstatus span { display: inline-block; animation: fct-pulse 1.4s ease-in-out infinite; }
 .fct-earlier {
   align-self: center; margin-bottom: 4px; padding: 3px 12px; border-radius: 999px; border: 1.5px dashed var(--border);
   background: transparent; color: var(--muted-foreground); font-size: 10.5px; cursor: pointer;
@@ -1130,106 +1113,6 @@ body.fct-bench-open .ib-workbench-rail { border-right: 1px solid var(--border); 
 .fct-chatlog .ib-butler-md code { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 11.5px; background: rgba(43, 52, 64, 0.08); padding: 1px 5px; border-radius: 5px; color: #4a3421; }
 .fct-chatlog .ib-butler-md a { color: #2f6fd0; }
 
-/* ═══ 低多边形 3D 场景（fct3-）：画布、星空、跟着世界坐标走的标签层 ═══
-   细线、扁平、小圆角、柔影——和 3D 场景一套气质，不沿用贴纸粗描边。 */
-.fct3-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
-.fct3-stars {
-  position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.2s linear;
-  background-image:
-    radial-gradient(1.5px 1.5px at 9% 14%, #fff, transparent), radial-gradient(1px 1px at 21% 6%, #fff, transparent),
-    radial-gradient(1.5px 1.5px at 34% 22%, #fff, transparent), radial-gradient(1px 1px at 47% 9%, #fff, transparent),
-    radial-gradient(1.5px 1.5px at 58% 18%, #fff, transparent), radial-gradient(1px 1px at 71% 7%, #fff, transparent),
-    radial-gradient(1.5px 1.5px at 83% 20%, #fff, transparent), radial-gradient(1px 1px at 93% 11%, #fff, transparent),
-    radial-gradient(1px 1px at 15% 34%, #fff, transparent), radial-gradient(1px 1px at 88% 38%, #fff, transparent),
-    radial-gradient(1px 1px at 64% 30%, #fff, transparent), radial-gradient(1px 1px at 40% 36%, #fff, transparent);
-}
-.fct3-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.fct3-label { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; color: #2b3440; }
-.fct3-fps {
-  position: absolute; right: 12px; bottom: 12px; z-index: 40; padding: 3px 9px; border-radius: 6px;
-  background: rgba(31, 41, 51, 0.7); color: #fff; font: 600 11px/1.6 ui-monospace, monospace; pointer-events: none;
-}
-.fct3-hover {
-  position: absolute; left: 0; top: 0; white-space: nowrap; z-index: 20000; pointer-events: none;
-  padding: 3px 8px; border-radius: 6px; background: rgba(31, 41, 51, 0.9); color: #fff; font-size: 11.5px; font-weight: 500;
-}
-
-.fct3-plate {
-  padding: 2px 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.88); border: 1px solid rgba(43, 52, 64, 0.12);
-  font-size: 11px; font-weight: 600; box-shadow: 0 2px 6px rgba(31, 41, 51, 0.16);
-}
-.fct3-plate.barn { font-size: 12px; padding: 3px 11px; }
-
-.fct3-badge {
-  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #e05d75; color: #fff;
-  font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; box-shadow: 0 2px 6px rgba(31, 41, 51, 0.28);
-}
-
-.fct3-bubble {
-  padding: 4px 10px; border-radius: 10px; background: #fff; font-size: 12px; font-weight: 600;
-  box-shadow: 0 3px 10px rgba(31, 41, 51, 0.2);
-}
-.fct3-bubble::after {
-  content: ''; position: absolute; left: 50%; bottom: -4px; width: 8px; height: 8px; margin-left: -4px;
-  background: inherit; transform: rotate(45deg); border-radius: 1px;
-}
-.fct3-bubble.amber { background: #ffb020; pointer-events: auto; cursor: pointer; font-weight: 700; }
-.fct3-bubble.amber:hover { background: #ffc24d; }
-
-.fct3-z { font-size: 15px; font-weight: 800; color: #fff; text-shadow: 0 1px 3px rgba(31, 41, 51, 0.55); }
-
-.fct3-tip {
-  padding: 3px 8px; border-radius: 6px; background: rgba(31, 41, 51, 0.9); color: #fff; font-size: 11.5px; font-weight: 500;
-}
-
-/* 圃前木牌：左沿需求色条；点牌选中，点「果 ×N」开交付物。 */
-.fct3-sign {
-  pointer-events: auto; cursor: pointer; width: 98px; padding: 4px 7px 5px 6px;
-  border-radius: 8px; background: rgba(255, 253, 248, 0.94); border: 1px solid rgba(43, 52, 64, 0.1);
-  border-left: 3px solid var(--c, #4a90d9); box-shadow: 0 4px 12px rgba(31, 41, 51, 0.18);
-}
-.fct3-sign.on { box-shadow: 0 0 0 2px var(--c, #4a90d9), 0 6px 16px rgba(31, 41, 51, 0.26); }
-.fct3-sign .t { overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; font-weight: 700; line-height: 1.35; }
-.fct3-sign .r { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 3px; }
-.fct3-sign .dots { display: inline-flex; gap: 1.5px; }
-.fct3-sign .dots i { display: inline-block; width: 6px; height: 4px; border-radius: 1px; background: rgba(43, 52, 64, 0.16); }
-.fct3-sign .dots i.on { background: var(--c, #4a90d9); }
-.fct3-sign .dlv { padding: 0 4px; border-radius: 5px; background: rgba(43, 52, 64, 0.07); font-size: 10px; font-weight: 700; color: #4a5563; }
-.fct3-sign .dlv:hover { background: rgba(43, 52, 64, 0.16); }
-.fct3-sign .dlv.zero { opacity: 0.45; }
-.fct3-sign .flag {
-  position: absolute; right: -8px; top: -9px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-  background: #e05d75; color: #fff; font-size: 10.5px; font-weight: 700; line-height: 18px; text-align: center;
-}
-
-.fct3-stage {
-  padding: 1px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.92); border: 1px solid rgba(43, 52, 64, 0.12);
-  font-size: 10.5px; font-weight: 700;
-}
-.fct3-stage.done { background: #d9f5d0; color: #1f6b33; border-color: rgba(31, 107, 51, 0.2); }
-
-.fct3-btn {
-  pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px;
-  border-radius: 999px; background: #ffb020; color: #2b3440; font-size: 12px; font-weight: 800;
-  box-shadow: 0 3px 10px rgba(31, 41, 51, 0.26); animation: fct3-breathe 2.2s ease-in-out infinite;
-}
-.fct3-btn:hover { background: #ffc24d; }
-.fct3-btn i { width: 10px; height: 8px; border-radius: 2px; background: #fffdf5; box-shadow: inset 0 -3px 0 rgba(43, 52, 64, 0.18); }
-
-.fct3-float span {
-  display: inline-block; font-size: 16px; font-weight: 800;
-  text-shadow: 0 1px 0 rgba(31, 41, 51, 0.6), 0 0 8px rgba(31, 41, 51, 0.4);
-  animation: fct3-float 1.6s ease-out forwards;
-}
-@keyframes fct3-breathe { 50% { scale: 1.05; } }
-@keyframes fct3-float {
-  0% { opacity: 0; scale: 0.5; }
-  12% { opacity: 1; scale: 1.18; }
-  22% { scale: 1; }
-  70% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
 /* ═══ 事件电报（dev 2026-12-15 可读性重构）：需求筛签 + 类型/来源/结果小签 + 因果展开 + 上下文卡 ═══ */
 .fct-tg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
 .fct-tg-chip {
@@ -1289,15 +1172,6 @@ body.fct-bench-open .ib-workbench-rail { border-right: 1px solid var(--border); 
 /* ── 等你留言挂上需求园圃（owner 2026-12-15）── */
 .fct-card .btns button.fct-waitbtn { background: #ffe3e8; border-color: rgba(224, 93, 117, 0.55); color: #b0304a; font-weight: 700; }
 .fct-card .btns button.fct-waitbtn:hover { background: #ffd1da; }
-.fct3-sign.has-wait { width: 138px; }
-.fct3-sign .w {
-  display: flex; align-items: center; gap: 4px; margin-top: 3px; padding: 2px 5px; border-radius: 5px;
-  background: rgba(224, 93, 117, 0.16); color: #a82c46; font-size: 10px; font-weight: 700;
-  cursor: pointer; overflow: hidden; white-space: nowrap;
-}
-.fct3-sign .w:hover { background: rgba(224, 93, 117, 0.3); }
-.fct3-sign .w .n { flex: none; }
-.fct3-sign .w .s { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 
 /* 工头留言签：一键全部已读（owner 2026-12-15） */
 .fct-mail-head .mail-readall {
@@ -1318,8 +1192,6 @@ body.fct-bench-open .ib-workbench-rail { border-right: 1px solid var(--border); 
 .fct-mb-read[open] > summary::after { content: '▴'; }
 .fct-mb-read > summary:hover { background: #fff3d6; }
 .fct-mb-readlist { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; opacity: 0.82; }
-.fct3-sign .w.read { background: rgba(43, 52, 64, 0.08); color: #56606c; }
-.fct3-sign .w.read:hover { background: rgba(43, 52, 64, 0.16); }
 .fct-card .btns button.fct-waitbtn.read { background: #f1f3f5; border-color: rgba(43, 52, 64, 0.25); color: #59636f; }
 .fct-card .btns button.fct-waitbtn.read:hover { background: #e6e9ed; }
 

@@ -5,7 +5,6 @@
  *
  * 只读场景算好的视图（model.ts / progress.ts），自己不取数、不存状态——按钮一律往外报。
  */
-import { useEffect, useState } from 'react';
 import type { InboxButlerGroupItem, InboxButlerQueueItem } from '../api';
 import { GroupsView, QueueView } from '../components/LiveDuty';
 import type { CrateView, FactoryView, StationId } from './model';
@@ -33,9 +32,6 @@ export interface FactoryHudProps {
   action: ActionBucket | null;
   clock: string;
   muted: boolean;
-  /** 镜头方位角（度）。 */
-  yaw: number;
-  onYaw: (deg: number) => void;
   banners: Banner[];
   onOpen: (key: PanelKey, req?: string) => void;
   onSelect: (req: string | null) => void;
@@ -60,7 +56,6 @@ const GLYPH = {
   sound: 'M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z',
   mute: 'M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z',
   target: 'M12 3v3m0 12v3M3 12h3m12 0h3m-3 0a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-3 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-  rotate: 'M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99',
   mail: 'M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75',
   pen: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z',
   doc: 'M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z',
@@ -76,15 +71,6 @@ function Glyph({ name, size = 18 }: { name: keyof typeof GLYPH; size?: number })
   );
 }
 
-/** 镜头方位预设（度）：0 水平、30 斜角（原本的等距视角）、90/180/270 转四分之一圈。 */
-const YAW_OPTIONS: { deg: number; label: string }[] = [
-  { deg: 0, label: '水平 0°' },
-  { deg: 30, label: '斜角 30°' },
-  { deg: 90, label: '90°' },
-  { deg: 180, label: '180°' },
-  { deg: 270, label: '270°' },
-];
-
 const STATION_WORD: Record<StationId, string> = { intake: '待投放', design: '设计中', build: '实现中', store: '已入仓' };
 const STATION_ORDER: StationId[] = ['intake', 'design', 'build', 'store'];
 const STATION_TITLE: Record<StationId, string> = { intake: '投放口', design: '设计中', build: '实现中', store: '已入仓' };
@@ -93,25 +79,7 @@ export const hexOf = (color: number): string => `#${color.toString(16).padStart(
 /** 广场上的桌子（仓库里的不算）。 */
 const onLine = (crate: CrateView): boolean => crate.station !== 'store';
 
-export function FactoryHud({ view, progress, selected, action, clock, muted, yaw, onYaw, banners, onOpen, onSelect, onCodeReview, onArchive, onOpenActions, onToggleMute, onResetCamera }: FactoryHudProps) {
-  const [yawOpen, setYawOpen] = useState(false);
-  // 点菜单外面或按 Esc 收起来。
-  useEffect(() => {
-    if (!yawOpen) return;
-    const close = (event: Event): void => {
-      if (event instanceof KeyboardEvent) {
-        if (event.key === 'Escape') setYawOpen(false);
-        return;
-      }
-      if (!(event.target as HTMLElement).closest('.fct-cam')) setYawOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [yawOpen]);
+export function FactoryHud({ view, progress, selected, action, clock, muted, banners, onOpen, onSelect, onCodeReview, onArchive, onOpenActions, onToggleMute, onResetCamera }: FactoryHudProps) {
   const active = view ? view.crates.filter(onLine) : [];
   // 全厂看板模块的数（owner 2026-12-11「看板放顶部,一个圆角模块」）:
   // 在跑 = 有工人在出活;待签 = 等厂长批示;出货 = 已完成（出货口+仓库）。
@@ -148,36 +116,6 @@ export function FactoryHud({ view, progress, selected, action, clock, muted, yaw
           <button type="button" className="fct-round" onClick={() => onOpen('progress')} title="成就" aria-label="成就"><Glyph name="trophy" /><em>{progress.unlocked}/{progress.achievements.length}</em></button>
           <button type="button" className="fct-round" onClick={() => onOpen('config')} title="配电箱" aria-label="配电箱"><Glyph name="gear" /></button>
           <button type="button" className="fct-round" onClick={onToggleMute} title={muted ? '打开声音' : '静音'} aria-label={muted ? '打开声音' : '静音'}><Glyph name={muted ? 'mute' : 'sound'} /></button>
-          <button type="button" className="fct-round" onClick={() => {
-            const url = new URL(window.location.href);
-            const is2D = /[?&#]fct2d\b/.test(url.href);
-            if (is2D) { url.searchParams.delete('fct2d'); } else { url.searchParams.set('fct2d', '1'); }
-            window.location.href = url.href;
-          }} title={/fct2d/.test(window.location.href) ? '切回 3D 工厂' : '切到 2D 园圃'} aria-label="切换 2D/3D"><Glyph name="rotate" /></button>
-          <div className="fct-cam">
-            <button type="button" className="fct-round" onClick={() => setYawOpen((open) => !open)} title="视角角度" aria-label="视角角度" aria-expanded={yawOpen}><Glyph name="rotate" /></button>
-            {yawOpen && (
-              <div className="fct-cam-menu" role="menu">
-                <b>视角角度</b>
-                {YAW_OPTIONS.map((option) => (
-                  <button
-                    key={option.deg}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={yaw === option.deg}
-                    className={yaw === option.deg ? 'on' : ''}
-                    onClick={() => {
-                      onYaw(option.deg);
-                      setYawOpen(false);
-                    }}
-                  >
-                    <i />
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
           <button type="button" className="fct-round" onClick={onResetCamera} title="镜头复位" aria-label="镜头复位"><Glyph name="target" /></button>
         </div>
       </div>
