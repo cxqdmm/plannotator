@@ -2256,6 +2256,10 @@ export const inboxApi = {
       onTool?: (tool: { id: string; name: string; input: Record<string, unknown> }) => void;
       /** 该工具的结果（成功文本或失败原因）。 */
       onToolResult?: (result: { id: string | null; text: string }) => void;
+      /** 厂长在忙，这条主人消息已入队等待（owner 2026-12-17）。 */
+      onQueued?: (item: InboxButlerOwnerChatQueueItem) => void;
+      /** 排队的这条被消费，开始流式回答（带服务端队列 id，便于立刻从排队列表移除）。 */
+      onStarted?: (queueId?: string) => void;
     },
     files: { name: string; mime: string; data: string }[] = [],
     /** 卡片快捷回复的引用摘要（消息卡片 spec）：服务端附进 prompt,history 留净话。 */
@@ -2290,10 +2294,15 @@ export const inboxApi = {
             done?: boolean;
             reply?: string;
             error?: string;
+            started?: boolean;
+            id?: string;
+            queued?: InboxButlerOwnerChatQueueItem;
             reasoning?: string;
             tool?: { id?: unknown; name?: unknown; input?: unknown };
             tool_result?: { id?: unknown; text?: unknown };
           };
+          if (payload.queued && typeof payload.queued.id === 'string') handlers.onQueued?.(payload.queued);
+          if (payload.started === true) handlers.onStarted?.(typeof payload.id === 'string' ? payload.id : undefined);
           if (typeof payload.reasoning === 'string' && payload.reasoning) handlers.onReasoning?.(payload.reasoning);
           if (payload.tool && typeof payload.tool.id === 'string' && typeof payload.tool.name === 'string') {
             handlers.onTool?.({
@@ -2363,8 +2372,9 @@ export const inboxApi = {
     post<{ auto: Record<string, boolean> }>(inboxUrl('/butler/approvals/settings'), { action, mode }),
   /** 管家会话的终端入口：会话 id 与可直接粘贴的命令（首次调用会先把会话起好）。 */
   butlerSession: () => get<{ sessionId: string; dir: string; command: string }>(inboxUrl('/butler/session')),
-  /** 管家实时忙碌（回合在跑/大脑活跃）——工厂猫头鹰的叫醒信号（owner 2026-12-13）。 */
-  butlerBusy: () => get<{ busy: boolean }>(inboxUrl('/butler/busy')),
+  /** 管家实时忙碌（回合在跑/大脑活跃/主任消息排队）+ 排队中的主任问题——工厂猫头鹰的叫醒信号
+   *  （owner 2026-12-13）与热线排队列表（owner 2026-12-17）。 */
+  butlerBusy: () => get<{ busy: boolean; queue?: InboxButlerOwnerChatQueueItem[] }>(inboxUrl('/butler/busy')),
   askSend: (threadId: string, turnId: string, question: string, showMe?: InboxShowMeAsk, source?: string) =>
     post<InboxAskPosted>(inboxUrl(`/threads/${threadId}/ask`), { turn_id: turnId, question, ...(showMe ?? {}), ...(source ? { source } : {}) }),
   askSeen: (threadId: string, seenAt: string) => post<unknown>(inboxUrl(`/threads/${threadId}/ask/seen`), { seen_at: seenAt }),
@@ -2444,6 +2454,15 @@ export interface InboxButlerGroupItem {
   level: 'record' | 'notify' | 'act';
   state: 'pending' | 'claimed';
   events: { id: string; at: string; kind: string; level: 'record' | 'notify' | 'act'; actor?: 'person' | 'agent' | 'butler' | 'system'; summary: string }[];
+}
+
+/** 主人发给厂长、正在排队等厂长空闲的问题（owner 2026-12-17）。 */
+export interface InboxButlerOwnerChatQueueItem {
+  id: string;
+  at: string;
+  text: string;
+  files?: string[];
+  quote?: string;
 }
 
 export interface InboxButlerQueueItem {

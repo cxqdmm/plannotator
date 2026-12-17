@@ -236,8 +236,8 @@ export function createYard(layer: SVGGElement, overlay: HTMLElement, hooks: Yard
   speech.setPos(stageX, 80);
   speech.setVisible(false);
   const typing = createBubble(overlay, 'svg-typing');
-  typing.setPos(stageX + 62, 76);
-  typing.setText('···');
+  typing.setPos(stageX, 74);
+  typing.setText('⚙ 干活中');
   typing.setVisible(false);
 
   const bindHot = (el: SVGGElement, openKey: string): void => {

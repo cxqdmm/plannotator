@@ -384,6 +384,33 @@
   border-bottom-right-radius: 4px;
 }
 .fct-typing { color: var(--muted-foreground); animation: fct-pulse 1.2s ease-in-out infinite; }
+/* 厂长热线：主任消息排队列表 + 厂长干活状态（owner 2026-12-17） */
+.fct-chatqueue {
+  margin: 0 0 8px; padding: 7px 10px; border-radius: 10px;
+  border: 1.5px dashed color-mix(in srgb, var(--warning, #f5a524) 55%, var(--border));
+  background: color-mix(in srgb, var(--warning, #f5a524) 8%, transparent);
+  max-height: 132px; overflow-y: auto; scrollbar-width: thin;
+}
+.fct-chatqueue-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
+.fct-chatqueue-head span { font-size: 11.5px; font-weight: 800; color: var(--fct-ink, var(--foreground)); }
+.fct-chatqueue-head small { font-size: 10.5px; color: var(--muted-foreground); }
+.fct-chatqueue-item { display: flex; align-items: flex-start; gap: 7px; padding: 3px 0; font-size: 12px; line-height: 1.55; }
+.fct-chatqueue-n {
+  flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%;
+  background: var(--warning, #f5a524); color: #2b3440; font-size: 10px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.fct-chatqueue-text { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; color: var(--fct-ink, var(--foreground)); }
+.fct-chatqueue-quote, .fct-chatqueue-files {
+  font-style: normal; margin-right: 5px; padding: 0 5px; border-radius: 4px;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent); font-size: 10.5px; color: var(--muted-foreground);
+}
+.fct-chatqueue-files { margin-left: 5px; margin-right: 0; }
+.fct-chatstatus {
+  margin: 0 0 8px; font-size: 11px; color: var(--muted-foreground);
+  display: flex; align-items: center; gap: 5px;
+}
+.fct-chatstatus span { display: inline-block; animation: fct3-breathe 1.4s ease-in-out infinite; }
 .fct-earlier {
   align-self: center; margin-bottom: 4px; padding: 3px 12px; border-radius: 999px; border: 1.5px dashed var(--border);
   background: transparent; color: var(--muted-foreground); font-size: 10.5px; cursor: pointer;
@@ -1809,8 +1836,8 @@ body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; widt
 .svg-woof { --bubble-bg: #ffd67a; }
 .svg-woof.is-alert .svg-bubble-body { animation: svg-woof-pop 2.6s infinite; }
 @keyframes svg-woof-pop { 0%, 22% { opacity: 1; transform: translateX(-50%) translateY(0); } 23%, 100% { opacity: 0; transform: translateX(-50%) translateY(-4px); } }
-.svg-typing .svg-bubble-body { --bubble-bg: #fff3dc; animation: svg-typing-pulse 1.1s ease-in-out infinite; }
-@keyframes svg-typing-pulse { 50% { opacity: 0.55; } }
+.svg-typing .svg-bubble-body { --bubble-bg: #ffb020; color: #2b3440; font-size: 11px; padding: 3px 9px; animation: svg-typing-pulse 1.1s ease-in-out infinite; }
+@keyframes svg-typing-pulse { 50% { opacity: 0.72; } }
 
 /* 静态底景 / 云 / 云影 */
 .svg-cloud { animation: svg-cloud-float 26s ease-in-out infinite alternate; }

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { inboxApi } from '../api';
+import { inboxApi, type InboxButlerOwnerChatQueueItem } from '../api';
 import { putList, useListModel } from '../data/queries/list';
 import { putThread } from '../data/queries/thread';
 import { useRequirements } from '../requirements/useRequirements';
@@ -117,13 +117,16 @@ function FactoryPage() {
       与管家工作台同款:live 累积思考与工具帧,回答落地后过程收起挂到轮次上）── */
   const [noticeTurns, setNoticeTurns] = useState<NoticeTurn[]>([]);
   const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
-  const [chatBusy, setChatBusy] = useState(false);
-  const [chatLive, setChatLive] = useState<FctProcess>({ reasoning: '', tools: [] });
-  // 流式回调闭包里取「当前 live」用 ref（state 闭包会吃到旧值）。
-  const chatLiveRef = useRef<FctProcess>({ reasoning: '', tools: [] });
+  // 当前正在流式的那一轮（服务端消费后开始回答；排队中的在主人在排队列表里）。
+  const [chatStreaming, setChatStreaming] = useState<{ token: number; text: string; process: FctProcess } | null>(null);
+  // 服务端排队中的主任消息（消费掉即消失；轮询 /butler/busy 同步）。
+  const [chatQueue, setChatQueue] = useState<InboxButlerOwnerChatQueueItem[]>([]);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const chatToken = useRef(0);
+  const chatStreamingRef = useRef(false);
   useEffect(() => {
-    chatLiveRef.current = chatLive;
-  }, [chatLive]);
+    chatStreamingRef.current = chatStreaming !== null;
+  }, [chatStreaming]);
   const chatLoaded = useRef(false);
   // 历史指纹（末条时间 + 条数）:截尾 60 条后长度不再变,轮询合并必须按指纹判新——
   // 旧的「长度变长才更新」在长历史下永不触发,等你卡转了信箱也不显示（owner 2026-12-13 现场修）。
@@ -133,82 +136,103 @@ function FactoryPage() {
     setNoticeTurns(history);
     setChatTurns(history.map((h) => ({ role: h.role, text: h.text, ...(h.files && h.files.length > 0 ? { files: h.files } : {}), origin: h.origin })));
   }, []);
+  const refreshHistory = useCallback(async (force = false) => {
+    const answer = await inboxApi.butlerHistory().catch(() => null);
+    if (!answer) return;
+    const history = (answer.history ?? []).slice(-60);
+    const fp = `${history.length}|${history.at(-1)?.at ?? ''}`;
+    if (!force && fp === lastHistoryFp.current) return;
+    applyHistory(history);
+  }, [applyHistory]);
   const loadChat = useCallback(() => {
     if (chatLoaded.current) return;
     chatLoaded.current = true;
-    void inboxApi.butlerHistory().then((answer) => {
-      applyHistory((answer?.history ?? []).slice(-60));
-    }).catch(() => {});
-  }, [applyHistory]);
+    void refreshHistory(true);
+  }, [refreshHistory]);
   useEffect(() => {
     loadChat();
   }, [loadChat]);
   // 与管家工作台同一节奏的历史对齐:每 5 秒对一次,按指纹判新;正在流式的不动。
   useEffect(() => {
     const timer = setInterval(() => {
-      if (chatBusy) return;
-      void inboxApi.butlerHistory().then((answer) => {
-        const history = (answer?.history ?? []).slice(-60);
-        const fp = `${history.length}|${history.at(-1)?.at ?? ''}`;
-        if (fp === lastHistoryFp.current) return;
-        applyHistory(history);
-      }).catch(() => {});
+      if (chatStreamingRef.current) return;
+      void refreshHistory();
     }, 5000);
     return () => clearInterval(timer);
-  }, [chatBusy, applyHistory]);
+  }, [refreshHistory]);
   // 空闲滴答:每 30 秒重估一次猫头鹰形态（工作台同款:闲满 10 分钟打盹）。
   const [presenceTick, setPresenceTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setPresenceTick((v) => v + 1), 30_000);
     return () => clearInterval(timer);
   }, []);
-  // 管家实时忙碌（owner 2026-12-13「任务在处理猫头鹰还在睡」）:轮询服务端真信号——
-  // 别的页面/终端发起的回合本页 chatBusy 看不见,猫头鹰会一直装睡。
+  // 管家实时忙碌 + 排队列表（owner 2026-12-13 / 12-17）:轮询服务端真信号——
+  // 别的页面/终端发起的回合与事件批处理本页看不见；排队列表以服务端为准（消费即消失）。
   const [butlerBusyLive, setButlerBusyLive] = useState(false);
-  useEffect(() => {
-    const tick = () => void inboxApi.butlerBusy().then((answer) => setButlerBusyLive(answer?.busy === true)).catch(() => {});
-    tick();
-    const timer = setInterval(tick, 3000);
-    return () => clearInterval(timer);
+  const refreshBusy = useCallback(async () => {
+    const answer = await inboxApi.butlerBusy().catch(() => null);
+    if (!answer) return;
+    setButlerBusyLive(answer.busy === true);
+    setChatQueue(answer.queue ?? []);
   }, []);
+  useEffect(() => {
+    void refreshBusy();
+    const timer = setInterval(() => { void refreshBusy(); }, 1000);
+    return () => clearInterval(timer);
+  }, [refreshBusy]);
   const chatSend = (text: string, files: { name: string; mime: string; data: string }[] = [], quote?: string) => {
     const message = text.trim();
-    if ((!message && files.length === 0) || chatBusy) return;
+    if (!message && files.length === 0) return;
     loadChat();
-    setChatTurns((turns) => [...turns, { role: 'you', text: message, ...(files.length > 0 ? { files: files.map((file) => file.name) } : {}) }, { role: 'butler', text: '' }]);
-    setChatLive({ reasoning: '', tools: [] });
-    setChatBusy(true);
-    const finish = (reply: string | null, why?: string) =>
-      setChatTurns((turns) => {
-        const next = [...turns];
-        const last = next[next.length - 1];
-        const text = why ? (last.text ? `${last.text}\n` : '') + `（这轮没成：${why}）` : reply || last.text;
-        next[next.length - 1] = { ...last, text, process: { ...chatLiveRef.current } };
-        return next;
-      });
-    inboxApi.butlerChatStream(message, {
-      onDelta: (delta) =>
-        setChatTurns((turns) => {
-          const next = [...turns];
-          const last = next[next.length - 1];
-          next[next.length - 1] = { ...last, text: last.text + delta };
-          return next;
-        }),
-      onReasoning: (delta) => setChatLive((cur) => ({ ...cur, reasoning: cur.reasoning + delta })),
+    setChatError(null);
+    const token = ++chatToken.current;
+    const settle = async (failure?: unknown) => {
+      const answer = await inboxApi.butlerHistory().catch(() => null);
+      if (answer) applyHistory((answer.history ?? []).slice(-60));
+      if (failure !== undefined) setChatError(failure instanceof Error ? failure.message : String(failure));
+      setChatStreaming((cur) => (cur && cur.token === token ? null : cur));
+      void refreshBusy();
+    };
+    void inboxApi.butlerChatStream(message, {
+      onQueued: (item) => {
+        setChatQueue((cur) => (cur.some((entry) => entry.id === item.id) ? cur : [...cur, item]));
+        void refreshBusy();
+      },
+      onStarted: (serverId) => {
+        if (serverId) setChatQueue((cur) => cur.filter((entry) => entry.id !== serverId));
+        setChatStreaming({ token, text: '', process: { reasoning: '', tools: [] } });
+        void refreshHistory(true);
+      },
+      onDelta: (delta) => setChatStreaming((cur) => (cur && cur.token === token ? { ...cur, text: cur.text + delta } : cur)),
+      onReasoning: (delta) =>
+        setChatStreaming((cur) =>
+          cur && cur.token === token ? { ...cur, process: { ...cur.process, reasoning: cur.process.reasoning + delta } } : cur,
+        ),
       onTool: (tool) =>
-        setChatLive((cur) => ({
-          ...cur,
-          tools: [...cur.tools.filter((each) => each.id !== tool.id), { id: tool.id, name: tool.name, input: tool.input }],
-        })),
+        setChatStreaming((cur) =>
+          cur && cur.token === token
+            ? {
+                ...cur,
+                process: {
+                  ...cur.process,
+                  tools: [...cur.process.tools.filter((each) => each.id !== tool.id), { id: tool.id, name: tool.name, input: tool.input }],
+                },
+              }
+            : cur,
+        ),
       onToolResult: (result) =>
-        setChatLive((cur) => ({
-          ...cur,
-          tools: cur.tools.map((each) => (result.id !== null && each.id !== result.id ? each : { ...each, result: result.text })),
-        })),
-    }, files, quote)
-      .then((reply) => finish(reply))
-      .catch((cause: unknown) => finish(null, cause instanceof Error ? cause.message : String(cause)))
-      .finally(() => setChatBusy(false));
+        setChatStreaming((cur) =>
+          cur && cur.token === token
+            ? {
+                ...cur,
+                process: {
+                  ...cur.process,
+                  tools: cur.process.tools.map((each) => (result.id !== null && each.id !== result.id ? each : { ...each, result: result.text })),
+                },
+              }
+            : cur,
+        ),
+    }, files, quote).then(() => settle(), (cause: unknown) => settle(cause));
   };
   const chatStop = () => {
     void inboxApi.butlerStop();
@@ -261,8 +285,8 @@ function FactoryPage() {
   // 闲满 10 分钟=打盹。presenceTick 只是让这个 useMemo 每 30 秒重算一次 Date.now()。
   const lastTurnAt = noticeTurns.at(-1)?.at ?? null;
   const idleForMs = lastTurnAt ? Date.now() - Date.parse(lastTurnAt) : 0;
-  // 忙碌口径换成服务端真信号（本页 chatBusy || 管家回合在跑）,打盹只在真闲时出现。
-  const foremanBusyLive = chatBusy || butlerBusyLive;
+  // 忙碌口径换成服务端真信号（本页流式 / 服务端回合在跑 / 主任消息排队）,打盹只在真闲时出现。
+  const foremanBusyLive = chatStreaming !== null || butlerBusyLive || chatQueue.length > 0;
   const foremanSleeping = !foremanBusyLive && lastTurnAt !== null && idleForMs > 10 * 60_000;
   const view = useMemo(
     () =>
@@ -564,7 +588,18 @@ function FactoryPage() {
               <button type="button" className="fct-popclose" onClick={() => setPanel(null)} title="关闭（Esc）" aria-label="关闭">✕</button>
             </div>
             <div className="fct-popbody">
-              {panel === 'foreman' && <ChatPanel turns={chatTurns} live={chatLive} busy={chatBusy} onSend={chatSend} onStop={chatStop} mentions={(view?.crates ?? []).filter((crate) => crate.station !== 'store').map((crate) => ({ id: crate.req, title: crate.title }))} />}
+              {panel === 'foreman' && (
+                <ChatPanel
+                  turns={chatTurns}
+                  streaming={chatStreaming ? { text: chatStreaming.text, process: chatStreaming.process } : null}
+                  busy={foremanBusyLive}
+                  queued={chatQueue}
+                  error={chatError}
+                  onSend={chatSend}
+                  onStop={chatStop}
+                  mentions={(view?.crates ?? []).filter((crate) => crate.station !== 'store').map((crate) => ({ id: crate.req, title: crate.title }))}
+                />
+              )}
               {panel === 'intake' && (
                 <IntakePanel
                   recent={[...data.trace].reverse()}

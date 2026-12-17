@@ -26,6 +26,7 @@ import { BUTLER_FILE_INLINE_BYTES, BUTLER_FILE_MAX_BYTES, BUTLER_FILE_MAX_COUNT 
 import { butlerTraceOf, traceBrief } from "./inbox-butler-trace";
 import { butlerEngine, readButlerPreferences, setButlerEngine, writeButlerPreferences, type ButlerEngine } from "./inbox-butler-preferences";
 import { speechForOwner } from "./inbox-butler-review";
+import { createButlerOwnerChatQueue, type ButlerOwnerChatQueue, type ButlerOwnerChatView } from "./inbox-butler-chat-queue";
 
 /** 主人 opencode.json 里的默认模型（`glm/glm-5.3-flash` 之类），读不到给 null。 */
 function readOpencodeDefaultModel(): string | null {
@@ -192,6 +193,21 @@ interface ButlerStoredFile {
   dataUrl: string | null;
 }
 
+/** 一条排队中的主人对话（SSE 流的 send 挂在这里；弹出即消费）。 */
+interface QueuedOwnerChat {
+  id: string;
+  at: string;
+  message: string;
+  quote: string;
+  storedFiles: ButlerStoredFile[];
+  /** 吃掉后推给这条对话的 SSE 帧；连接已断时静默丢弃。 */
+  send: (payload: Record<string, unknown>) => void;
+  /** 这一轮收尾后关掉 SSE（done/error/stopped 帧之后）。 */
+  close: () => void;
+  /** 是否已被消费（用于入队后判断要不要立刻推一个 queued 帧）。 */
+  started?: boolean;
+}
+
 /** 附件验收：数量/大小/形态，过了直接回 413/422 的错。 */
 function storeButlerFiles(files: ButlerFile[]): { stored: ButlerStoredFile[] } | { error: string; status: number } {
   if (files.length > BUTLER_FILE_MAX_COUNT) return { error: `附件最多 ${BUTLER_FILE_MAX_COUNT} 个。`, status: 413 };
@@ -264,6 +280,11 @@ export class Butler {
   private readonly deferred: string[] = [];
   /** Queries running now: a wake never speaks over the owner's own turn. */
   private running = 0;
+  /** 主人对话队列（owner 2026-12-17）：忙时排队、空闲依序消费；主人消息优先于事件跑。 */
+  private readonly ownerChats: ButlerOwnerChatQueue<QueuedOwnerChat> = createButlerOwnerChatQueue<QueuedOwnerChat>({
+    canRun: () => this.running === 0 && !(this.brainSession?.isActive ?? false),
+    run: (item) => this.runOwnerChat(item),
+  });
   /** 连续由事件唤起、中间没有主人说话的次数：防「动作→事件→唤醒→动作」自我循环。 */
 
   /** 主人按过停止（stopStreaming）：聊天收尾只有在这个标记下才把 abort/中断字样的失败当成
@@ -558,8 +579,9 @@ export class Butler {
     // 没有会话不再是延迟理由——brain() 会自愈重建（哑火修复的机制），管家醒来开口，
     // 主人在会话里看得到。旧的「留到下一句对话」在重启后等于管家永远装睡（现场
     // 2026-12-02：猫头鹰需求的催办挂着，管家因无会话被延迟，主人质问为何不去处理）。
-    if (this.running > 0 || this.brainSession?.isActive) {
-      const deferredBy = "上一轮还在说话，延迟到它说完";
+    // 主人刚发的消息优先于事件：队列里还有主任问题就让路，等主人消息被消费完再补说。
+    if (this.running > 0 || this.brainSession?.isActive || this.ownerChats.hasPending()) {
+      const deferredBy = this.ownerChats.hasPending() ? "主任消息排队优先，延迟到主人消息说完" : "上一轮还在说话，延迟到它说完";
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "deferred", detail: deferredBy });
       this.deferred.push(text);
       this.armDeferredFlush();
@@ -591,6 +613,7 @@ export class Butler {
       trace.append({ at: new Date().toISOString(), type: "wake", summary: traceBrief(text, 160), cause, outcome: "error", detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
     } finally {
       this.running -= 1;
+      this.ownerChats.pump();
       this.armDeferredFlush();
     }
   }
@@ -612,7 +635,7 @@ export class Butler {
   /** 事件组调度（owner 2026-12-05 spec 管家事件管理）：管家是否空闲可整组批处理——
    *  无进行中的回合、无在途批处理即可（连醒熔断已退役,owner 2026-12-05「把限制去掉」）。 */
   get canProcessGroup(): boolean {
-    return this.running === 0 && !this.brainSession?.isActive;
+    return !this.ownerChats.hasPending() && this.running === 0 && !this.brainSession?.isActive;
   }
 
   /**
@@ -630,8 +653,8 @@ export class Butler {
     contextText?: string | null;
   }): Promise<boolean> {
     const trace = butlerTraceOf(this.dir);
-    if (this.running > 0 || this.brainSession?.isActive) {
-      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》让路：回合进行中`, outcome: "deferred", detail: input.req, refs: { requirement: input.req } });
+    if (this.running > 0 || this.brainSession?.isActive || this.ownerChats.hasPending()) {
+      trace.append({ at: new Date().toISOString(), type: "group", summary: `批处理《${input.req}》让路：${this.ownerChats.hasPending() ? "主任消息排队优先" : "回合进行中"}`, outcome: "deferred", detail: input.req, refs: { requirement: input.req } });
       return false;
     }
     // 事件行时间转本地时（owner 2026-12-13「14:21?现在都22:25了」）:at 是 UTC ISO,
@@ -699,6 +722,7 @@ export class Butler {
       return false;
     } finally {
       this.running -= 1;
+      this.ownerChats.pump();
     }
   }
 
@@ -710,8 +734,8 @@ export class Butler {
    */
   async reviewBoard(lines: readonly string[]): Promise<boolean> {
     const trace = butlerTraceOf(this.dir);
-    if (this.running > 0 || this.brainSession?.isActive) {
-      trace.append({ at: new Date().toISOString(), type: "review", summary: `整板回顾让路（${lines.length} 件）：回合进行中`, outcome: "deferred" });
+    if (this.running > 0 || this.brainSession?.isActive || this.ownerChats.hasPending()) {
+      trace.append({ at: new Date().toISOString(), type: "review", summary: `整板回顾让路（${lines.length} 件）：${this.ownerChats.hasPending() ? "主任消息排队优先" : "回合进行中"}`, outcome: "deferred" });
       return false;
     }
     const text = [
@@ -733,6 +757,7 @@ export class Butler {
       return false;
     } finally {
       this.running -= 1;
+      this.ownerChats.pump();
     }
   }
 
@@ -1002,14 +1027,25 @@ export class Butler {
     // 管家实时忙碌（owner 2026-12-13「任务在处理猫头鹰还在睡」）:回合在跑或大脑会话
     // 活跃即 busy——工厂页轮询这个信号叫醒猫头鹰,不再依赖本页 chatBusy。
     if (url.pathname === "/api/inbox/butler/busy" && req.method === "GET") {
-      return Response.json({ busy: this.butlerBusy });
+      return Response.json({ busy: this.butlerBusy, queue: this.ownerChatQueueView() });
     }
     return null;
   }
 
-  /** 管家此刻是否在处理（回合在跑或大脑会话活跃）——跨页面真实状态。 */
+  /** 管家此刻是否在处理（回合在跑、大脑会话活跃，或主任消息在排队）——跨页面真实状态。 */
   private get butlerBusy(): boolean {
-    return this.running > 0 || (this.brainSession?.isActive ?? false);
+    return this.running > 0 || (this.brainSession?.isActive ?? false) || this.ownerChats.hasPending();
+  }
+
+  /** 热线里展示的排队主任问题（被消费弹出即消失）。 */
+  private ownerChatQueueView(): ButlerOwnerChatView[] {
+    return this.ownerChats.view((item) => ({
+      id: item.id,
+      at: item.at,
+      text: item.message || `（主人发来了 ${item.storedFiles.length} 个附件）`,
+      ...(item.storedFiles.length ? { files: item.storedFiles.map((file) => file.name) } : {}),
+      ...(item.quote ? { quote: item.quote } : {}),
+    }));
   }
 
   private async chatRoute(req: Request): Promise<Response> {
@@ -1033,66 +1069,106 @@ export class Butler {
       message = "";
     }
     if (!message && files.length === 0) return Response.json({ error: "message: 要对管家说的话（或附件）不能为空。" }, { status: 422 });
-    // 流式（v3，owner 2026-11-25「像 web 版一样」）：SSE 增量 + 终帧；流中断历史照记。
-    let reply = "";
-    let received = "";
+    // 主人消息排队（owner 2026-12-17）：忙时不撞大脑会话，先入队；空闲立即消费。
+    // SSE 流按条挂 send/close：入队才收得到 queued/started 帧；断开后这轮仍会跑完并落历史。
+    const id = `chat_${crypto.randomUUID()}`;
+    const at = new Date().toISOString();
+    let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let closed = false;
+    const send = (payload: Record<string, unknown>) => {
+      if (closed || !controllerRef) return;
+      try {
+        controllerRef.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\n\n`));
+      } catch {
+        closed = true;
+      }
+    };
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        controllerRef?.close();
+      } catch {
+        // 连接已断：无事可做。
+      }
+    };
+    const item: QueuedOwnerChat = { id, at, message, quote, storedFiles: files, send, close };
     const stream = new ReadableStream<Uint8Array>({
-      start: async (controller) => {
-        const send = (payload: Record<string, unknown>) =>
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(payload)}\n\n`));
-            this.stopRequested = false;
-        try {
-          this.appendHistory({ at: new Date().toISOString(), role: "you", text: message, ...(files.length ? { files: files.map((file) => file.name) } : {}) });
-          const prompt = quote ? `（就「${quote}」卡）\n${message || `（主人发来了 ${files.length} 个附件）`}` : message || `（主人发来了 ${files.length} 个附件）`;
-          reply = await this.askButlerStream(
-            prompt,
-            (delta) => {
-              received += delta;
-              send({ delta });
-            },
-            files,
-            true,
-            undefined,
-            (event) => {
-              if (event.type === "reasoning") send({ reasoning: event.delta });
-              else if (event.type === "tool") send({ tool: { id: event.id, name: event.name, input: event.input } });
-              else send({ tool_result: { id: event.id, text: event.text } });
-            },
-          );
-          this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "asked" });
-          this.relayCardIfWaiting(reply);
-          send({ done: true, reply });
-        } catch (error) {
-          const why = error instanceof Error ? error.message : String(error);
-          // 主人主动打断：只有主人刚按过停止才算（stopRequested），不再按错误文本的字面猜——
-          // provider 的失败文本里也带 "interrupted"（现场 2026-12-01：失败被误判成打断，空的
-          // stopped 帧让页面一言不发）。已流出的部分算数——落历史、发 done 帧。
-          if (this.stopRequested && /abort|interrupt/i.test(why)) {
-            this.stopRequested = false;
-            if (received.trim()) {
-              this.appendHistory({ at: new Date().toISOString(), role: "butler", text: received.trim(), origin: "asked" });
-              send({ done: true, reply: received.trim(), stopped: true });
-            } else {
-              send({ done: true, reply: "", stopped: true });
-            }
-          } else {
-            // 失败要看得见也要查得到：错误帧给页面，trace 里留一条（「没反应」从此有据可查）。
-            butlerTraceOf(this.dir).append({
-              at: new Date().toISOString(),
-              type: "turn",
-              summary: traceBrief(message || `（主人发来了 ${files.length} 个附件）`, 160),
-              outcome: "error",
-              detail: why.slice(0, 200),
-            });
-            send({ error: why });
-          }
+      start: (controller) => {
+        controllerRef = controller;
+        this.ownerChats.enqueue(item);
+        // 厂长在忙：告诉页面这条已入队，热线里立刻能看见排队列表；空闲时已同步 started 开跑。
+        if (!item.started) {
+          const view = this.ownerChatQueueView().find((entry) => entry.id === id);
+          if (view) send({ queued: view });
         }
-        controller.close();
+      },
+      cancel: () => {
+        closed = true;
       },
     });
     return new Response(stream, {
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
     });
+  }
+
+  /** 消费一条排队的主任消息：落 you 历史 → 发 started → 流式回答 → 落 butler 历史 / 收尾。 */
+  private async runOwnerChat(item: QueuedOwnerChat): Promise<void> {
+    item.started = true;
+    let reply = "";
+    let received = "";
+    this.stopRequested = false;
+    try {
+      this.appendHistory({ at: new Date().toISOString(), role: "you", text: item.message, ...(item.storedFiles.length ? { files: item.storedFiles.map((file) => file.name) } : {}) });
+      item.send({ started: true, id: item.id });
+      const prompt = item.quote
+        ? `（就「${item.quote}」卡）\n${item.message || `（主人发来了 ${item.storedFiles.length} 个附件）`}`
+        : item.message || `（主人发来了 ${item.storedFiles.length} 个附件）`;
+      reply = await this.askButlerStream(
+        prompt,
+        (delta) => {
+          received += delta;
+          item.send({ delta });
+        },
+        item.storedFiles,
+        true,
+        undefined,
+        (event) => {
+          if (event.type === "reasoning") item.send({ reasoning: event.delta });
+          else if (event.type === "tool") item.send({ tool: { id: event.id, name: event.name, input: event.input } });
+          else item.send({ tool_result: { id: event.id, text: event.text } });
+        },
+      );
+      this.appendHistory({ at: new Date().toISOString(), role: "butler", text: reply, origin: "asked" });
+      this.relayCardIfWaiting(reply);
+      item.send({ done: true, reply });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      // 主人主动打断：只有主人刚按过停止才算（stopRequested），不再按错误文本的字面猜——
+      // provider 的失败文本里也带 "interrupted"（现场 2026-12-01：失败被误判成打断，空的
+      // stopped 帧让页面一言不发）。已流出的部分算数——落历史、发 done 帧。
+      if (this.stopRequested && /abort|interrupt/i.test(why)) {
+        this.stopRequested = false;
+        if (received.trim()) {
+          this.appendHistory({ at: new Date().toISOString(), role: "butler", text: received.trim(), origin: "asked" });
+          item.send({ done: true, reply: received.trim(), stopped: true });
+        } else {
+          item.send({ done: true, reply: "", stopped: true });
+        }
+      } else {
+        // 失败要看得见也要查得到：错误帧给页面，trace 里留一条（「没反应」从此有据可查）。
+        butlerTraceOf(this.dir).append({
+          at: new Date().toISOString(),
+          type: "turn",
+          summary: traceBrief(item.message || `（主人发来了 ${item.storedFiles.length} 个附件）`, 160),
+          outcome: "error",
+          detail: why.slice(0, 200),
+        });
+        item.send({ error: why });
+      }
+    } finally {
+      item.close();
+    }
   }
 }
 

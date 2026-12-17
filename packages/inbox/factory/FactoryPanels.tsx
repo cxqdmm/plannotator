@@ -11,7 +11,7 @@ import { ACTION_LABEL } from '../components/ButlerApprovals';
 import { ButlerActionIcon, ButlerVerdictIcon } from '../components/butlerIcons';
 import { RequirementContextCard } from '../components/RequirementContextCard';
 import { Icon } from '../icons';
-import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerLedgerRow, type InboxButlerTraceEntry } from '../api';
+import { inboxApi, type InboxButlerApproval, type InboxButlerApprovalsModel, type InboxButlerLedgerRow, type InboxButlerOwnerChatQueueItem, type InboxButlerTraceEntry } from '../api';
 import type { Usage } from './model';
 import { TraceEntryCard } from './TraceEntryCard';
 import { timeWord } from './traceContext';
@@ -140,12 +140,17 @@ interface ChatFile {
 }
 
 export function ChatPanel({
-  turns, live, busy, onSend, onStop, mentions,
+  turns, streaming, busy, queued, error, onSend, onStop, mentions,
 }: {
   turns: ChatTurn[];
-  /** 最后一轮正在流式时的过程（思考/工具帧实时落进来）。 */
-  live: FctProcess;
+  /** 当前正在流式的那一轮回答（主人消息已在历史里；过程帧实时落进来）。 */
+  streaming: { text: string; process: FctProcess } | null;
+  /** 厂长是否在干活（流式中 / 服务端回合在跑 / 有主任消息排队）。 */
   busy: boolean;
+  /** 服务端排队等厂长处理的主任消息（被消费就从列表消失）。 */
+  queued: InboxButlerOwnerChatQueueItem[];
+  /** 上一轮失败提示（下一次发送清掉）。 */
+  error?: string | null;
   onSend: (text: string, files: { name: string; mime: string; data: string }[]) => void;
   onStop: () => void;
   /** @ 候选（owner 2026-12-12「@后出需求选择下拉」）:在線需求 { id, title }。 */
@@ -192,7 +197,7 @@ export function ChatPanel({
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [turns, live, expanded, busy]);
+  }, [turns, streaming, expanded, busy, queued]);
   // 多行文本框随内容长高（最多 ~7 行，再多滚动），像工人的回复框一样能换行查看。
   useEffect(() => {
     const el = inputRef.current;
@@ -241,7 +246,6 @@ export function ChatPanel({
   });
 
   const send = () => {
-    if (busy) return;
     if (!draft.trim() && files.length === 0) return;
     onSend(draft, files.map(({ name, mime, data }) => ({ name, mime, data })));
     setDraft('');
@@ -261,15 +265,11 @@ export function ChatPanel({
           <button type="button" className="fct-earlier" onClick={() => setExpanded(false)}>收起，只看最近 10 条</button>
         )}
         {visible.map((turn, index) => {
-          const isLast = index === visible.length - 1;
-          const streaming = busy && isLast && turn.role === 'butler';
-          const process = streaming ? live : turn.process ?? { reasoning: '', tools: [] };
+          const process = turn.process ?? { reasoning: '', tools: [] };
           const procShown = process.reasoning !== '' || process.tools.length > 0;
           return (
             <div key={index} className={`fct-turn ${turn.role === 'you' ? 'owner' : 'butler'}`}>
-              {turn.role === 'butler' && procShown && (
-                <FctProc process={process} streaming={streaming} answered={turn.text !== ''} />
-              )}
+              {turn.role === 'butler' && procShown && <FctProc process={process} streaming={false} answered={turn.text !== ''} />}
               {turn.role === 'you' && turn.files && turn.files.length > 0 && (
                 <div className="fct-turnfiles">
                   {turn.files.map((name, fileIndex) => (
@@ -282,15 +282,56 @@ export function ChatPanel({
                   {turn.role === 'butler' && turn.text !== '' ? (
                     <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(turn.text) }} />
                   ) : (
-                    turn.text || (streaming && !procShown ? <span className="fct-typing">工头正在想…</span> : '')
+                    turn.text
                   )}
                 </div>
               )}
             </div>
           );
         })}
-        {turns.length === 0 && <p className="fct-fnnote">和工头说话：查线、催单、立卡、让它动手——它管整间厂。</p>}
+        {streaming && (() => {
+          const process = streaming.process;
+          const procShown = process.reasoning !== '' || process.tools.length > 0;
+          return (
+            <div className="fct-turn butler">
+              {procShown && <FctProc process={process} streaming answered={streaming.text !== ''} />}
+              {streaming.text !== '' ? (
+                <div className="fct-bubble butler">
+                  <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(streaming.text) }} />
+                </div>
+              ) : !procShown ? (
+                <div className="fct-bubble butler"><span className="fct-typing">工头正在想…</span></div>
+              ) : null}
+            </div>
+          );
+        })()}
+        {turns.length === 0 && !streaming && queued.length === 0 && <p className="fct-fnnote">和工头说话：查线、催单、立卡、让它动手——它管整间厂。</p>}
       </div>
+      {/* 排队中的主人消息（owner 2026-12-17）：厂长消费掉一条就少一条；主任消息优先于事件。 */}
+      {queued.length > 0 && (
+        <div className="fct-chatqueue" role="status" aria-label="排队中的主任消息">
+          <div className="fct-chatqueue-head">
+            <span>排队中 · {queued.length} 条</span>
+            <small>主任消息优先，厂长忙完当前这轮依次处理</small>
+          </div>
+          {queued.map((item, index) => (
+            <div className="fct-chatqueue-item" key={item.id}>
+              <span className="fct-chatqueue-n">{index + 1}</span>
+              <span className="fct-chatqueue-text">
+                {item.quote ? <em className="fct-chatqueue-quote">就「{item.quote}」</em> : null}
+                {item.text}
+                {item.files && item.files.length > 0 ? <em className="fct-chatqueue-files">{item.files.join('、')}</em> : null}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {busy && (
+        <p className="fct-chatstatus" role="status">
+          <span aria-hidden="true">⚙️</span> 厂长正在干活{queued.length > 0 ? '，你的消息已排队' : '…'}
+        </p>
+      )}
+      {error && <p className="fct-chaterr" role="alert">{error}</p>}
       <div
         className="fct-chatinput"
         data-drop-over={drop.over ? '' : undefined}
@@ -355,7 +396,7 @@ export function ChatPanel({
             ref={inputRef}
             value={draft}
             rows={2}
-            placeholder="对工头说…（Enter 发送，Shift+Enter 换行；可粘贴截图或拖文件进来；@ 提需求）"
+            placeholder="对工头说…（Enter 发送，Shift+Enter 换行；厂长在忙会自动排队；可粘贴截图或拖文件进来；@ 提需求）"
             aria-label="对工头说"
             onChange={(event) => { setDraft(event.target.value); setMentionPick(0); }}
             onClick={() => setMentionPick(0)}
@@ -385,11 +426,12 @@ export function ChatPanel({
               }}
             />
           </label>
-          {busy ? (
+          {busy && (
             <button type="button" className="fct-mbtn a" onClick={onStop}>停止</button>
-          ) : (
-            <button type="button" className="fct-mbtn" onClick={send} disabled={!draft.trim() && files.length === 0}>发送</button>
           )}
+          <button type="button" className="fct-mbtn" onClick={send} disabled={!draft.trim() && files.length === 0}>
+            {busy ? '排队' : '发送'}
+          </button>
         </div>
       </div>
     </>
