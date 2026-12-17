@@ -171,8 +171,14 @@ function FactoryPage() {
   const refreshBusy = useCallback(async () => {
     const answer = await inboxApi.butlerBusy().catch(() => null);
     if (!answer) return;
-    setButlerBusyLive(answer.busy === true);
-    setChatQueue(answer.queue ?? []);
+    // 只在真变化时 setState：轮询每秒一次，无变化不触发整页重渲。
+    const busy = answer.busy === true;
+    setButlerBusyLive((cur) => (cur === busy ? cur : busy));
+    setChatQueue((cur) => {
+      const next = answer.queue ?? [];
+      if (cur.length === next.length && cur.every((entry, i) => entry.id === next[i]!.id)) return cur;
+      return next;
+    });
   }, []);
   useEffect(() => {
     void refreshBusy();

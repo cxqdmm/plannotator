@@ -184,12 +184,5 @@ export function terrainSvg(): string {
     parts.push(bushMarkup(x, y, s));
   }
 
-  /* ── 7. 云影（飘过草地；CSS 动画，不占 JS）── */
-  for (let i = 0; i < 3; i++) {
-    const s = 1.4 + rand() * 0.7;
-    const y = 360 + rand() * 260;
-    const dur = 64 + i * 18;
-    parts.push(`<g transform="translate(0 ${y.toFixed(0)})"><g class="svg-cloud-shadow" style="animation-duration:${dur}s;animation-delay:-${i * 21 + 8}s">${cloudShape(s)}</g></g>`);
-  }
   return parts.join('');
 }

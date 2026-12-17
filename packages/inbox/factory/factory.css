@@ -705,6 +705,13 @@ body.fct-bench-open {
    只剩台内一份 Viewer，和产物直链的平铺页面同一条最轻路径。 */
 body.fct-bench-open .fct-root,
 body.fct-bench-open .fct-pop { visibility: hidden; }
+/* perf（owner 2026-12-17「减少不必要的性能影响因素」）：工厂页盖满窗口时，底下收件箱的
+   三层 chrome（侧栏壳 / rf 层 / 主区）仍参与绘制——尤其侧栏猫头鹰的 ib-bc-* 无限动画，
+   被盖住也照跑，实测拖走工厂近半的空闲 paint（1.5s 内 160→94ms）。侧栏 display:none
+   连动画一起停（visibility 只免绘制、动画照空转，实测只到 126ms）；另两层 visibility 收起。
+   都不动 React 状态，离开工厂路由（fct-root 卸载）即自动恢复。 */
+body:has(.fct-root) .ib-sb-wrapper { display: none; }
+body:has(.fct-root) :is(.ib-rf-layer, .ib-sr) { visibility: hidden; }
 body.fct-bench-open .ib-workbench-scrim {
   z-index: 300;
   background: radial-gradient(1200px 700px at 50% 30%, #2a323d 0%, #1b222b 100%);
@@ -1714,9 +1721,8 @@ body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; widt
 /* 静态底景 / 云 / 云影 */
 .svg-cloud { animation: svg-cloud-float 26s ease-in-out infinite alternate; }
 @keyframes svg-cloud-float { from { transform: translateX(-14px); } to { transform: translateX(14px); } }
-.svg-cloud-shadow { animation: svg-cloud-drift 70s linear infinite; opacity: 0.07; }
-.svg-cloud-shadow circle, .svg-cloud-shadow rect { fill: #3f7d45 !important; }
-@keyframes svg-cloud-drift { from { transform: translateX(-320px); } to { transform: translateX(1920px); } }
+/* 云影层已退役（perf，owner 2026-12-17「减少不必要的性能影响因素」）：0.07 透明度的影子
+   3 组 70s 全宽平移永不停止，让合成器一直全帧待命，肉眼几乎看不出——省下的比好看多。 */
 
 /* 场景交互 */
 .svg-hot { cursor: pointer; }
