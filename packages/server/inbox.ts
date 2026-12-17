@@ -263,7 +263,6 @@ import { createInboxCommentDrafts } from "./inbox-comment-drafts";
 import { createInboxTakeBack } from "./inbox-take-back";
 import { createInboxAsk } from "./inbox-ask";
 import { createInboxSessionTerminalRoute } from "./inbox-session-attach";
-import { createInboxStreamRoute, streamSourceOf } from "./inbox-stream";
 import { Butler, butlerDir } from "./inbox-butler";
 import { createPhonebook, syncPhonebookSessions } from "./butler-phonebook";
 import { createButlerEventGroups } from "./inbox-butler-groups";
@@ -5453,8 +5452,6 @@ data: {}\n\n`)) : () => {};
   const priority = createInboxPriority({ store, serverSession, readBody: (req) => readBody(req), json });
   // Tags on threads (packages/server/inbox-thread-tags.ts).
   const threadTags = createInboxThreadTags({ store, serverSession, readBody: (req) => readBody(req), json });
-  // 会话「对话流」 (packages/server/inbox-stream.ts): the thread's Claude Code transcript, read for the window.
-  const stream = createInboxStreamRoute({ store, environment: () => agentEnvironment, json });
   // 工坊会话详情的「在终端打开」命令 (packages/server/inbox-session-attach.ts): the thread's own session, by host.
   const sessionTerminal = createInboxSessionTerminalRoute({ store, attachOf: (threadId) => launch.attachOf(threadId), json });
   // Pinned artifacts and the Artifacts wall (packages/server/inbox-artifact-pins.ts).
@@ -5826,15 +5823,12 @@ data: {}\n\n`)) : () => {};
     // `run` (additive, launch only): the launched thread's run line; null while the agent rests.
     // `attach_command` (with `run`): the host's attach command, there while the agent rests too.
     const run = await launch.runOf(thread.thread_id, true);
-    // `stream` (additive): the thread's owner is a session whose stream this machine can read (claude-code's
-    // transcript, opencode's v2 库), so the pane's 「对话流」 entry shows. A cheap stat, never a read (inbox-stream.ts).
-    const streamOwner = streamSourceOf(thread.thread_id, store, agentEnvironment);
     const listed = store.listRow(thread.thread_id);
     // Its `tags` too, as the list's rows have them: an archived thread's header line reads them (approval "inbox-thread-tags").
     const tags = listed ? store.allThreadTags().get(thread.thread_id) : undefined;
     const row = listed && tags ? { ...listed, tags } : listed;
     // `row` (additive): the thread's list row, also for an archived thread, which the window's list leaves out.
-    return { serverSession, cursor, thread: { ...withRepo, ...(!("none" in streamOwner) ? { stream: true as const } : {}) }, row: row ? withSnooze(launch.rowDecorator()(row)) : row, ...(run === undefined ? {} : { run, attach_command: launch.attachOf(thread.thread_id) }) };
+    return { serverSession, cursor, thread: withRepo, row: row ? withSnooze(launch.rowDecorator()(row)) : row, ...(run === undefined ? {} : { run, attach_command: launch.attachOf(thread.thread_id) }) };
   };
 
   const handle = async (req: Request, via: RequestVia): Promise<Response> => {
@@ -7266,9 +7260,6 @@ data: {}\n\n`)) : () => {};
       // Ask AI: on for everyone; only the owner's own window is answered.
       const asked = await ask.route(req, url, via);
       if (asked) return asked;
-      // 会话「对话流」 (inbox-stream.ts): the thread's Claude Code transcript, the owner's window only.
-      const streamed = await stream.route(req, url);
-      if (streamed) return streamed;
       // 工坊会话详情的「在终端打开」 (inbox-session-attach.ts): the paste-able command, the owner's window only.
       const terminalOpened = await sessionTerminal.route(req, url);
       if (terminalOpened) return terminalOpened;

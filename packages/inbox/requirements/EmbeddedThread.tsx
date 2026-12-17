@@ -41,7 +41,8 @@ export function EmbeddedThread({ threadId, fileId = null, artifacts: artifactsFi
 
   return (
     <ThreadPane
-      thread={{ ...held.thread, stream: (held.thread as { stream?: true }).stream ?? undefined } as never}
+      thread={held.thread as never}
+      headerProject={{ name: held.thread.project.name, root: held.thread.project.root }}
       sent={null}
       onClose={onClose}
       onChanged={async () => {

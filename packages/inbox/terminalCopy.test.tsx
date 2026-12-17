@@ -88,7 +88,7 @@ async function settle() {
   });
 }
 
-async function render(props: { terminalCopy?: boolean } = {}) {
+async function render(props: { terminalCopy?: boolean; headerProject?: { name: string; root?: string | null } | null } = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   act(() => {
@@ -105,6 +105,7 @@ async function render(props: { terminalCopy?: boolean } = {}) {
           onOpenFile={() => {}}
           onOpenGuide={() => {}}
           terminalCopy={props.terminalCopy}
+          headerProject={props.headerProject}
           onToast={(toast) => toasts.push(toast)}
         />
       </div>,
@@ -121,6 +122,8 @@ if (hasDom) {
     await render({ terminalCopy: true });
     expect(terminalReads).toBe(1);
     expect(button()).not.toBeNull();
+    // 只保留「复制命令」：不再提供「在本机开一个终端」开窗能力（owner 2026-12-17）。
+    expect(host!.querySelector('[data-terminal-open]')).toBeNull();
     await act(async () => button()!.click());
     await settle();
     expect(clipboardText).toBe(COMMAND);
@@ -133,6 +136,14 @@ if (hasDom) {
     await render({ terminalCopy: true });
     expect(terminalReads).toBe(1);
     expect(button()).toBeNull();
+  });
+
+  test('会话弹框顶部左上角展示启动仓库项目名；对话流入口已移除', async () => {
+    await render({ terminalCopy: true, headerProject: { name: 'ledger', root: '/work/ledger' } });
+    const project = host!.querySelector('[data-header-project]');
+    expect(project?.textContent).toContain('ledger');
+    expect(host!.querySelector('[data-stream-button]')).toBeNull();
+    expect(host!.querySelector('.ib-phstream')).toBeNull();
   });
 
   test('收件箱自己的面板（不开 prop）：不取也不画', async () => {

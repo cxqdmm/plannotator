@@ -3352,6 +3352,10 @@ button.ib-vtime:hover { background: color-mix(in oklch, var(--primary) 22%, tran
 .ib-phsubj[data-on] { opacity: 1; }
 /* The title's words, as wide as they are (at most the box): its tooltip's anchor, so the tip opens under the words. */
 .ib-phsubj-t { display: inline-block; max-width: 100%; vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 会话弹框顶部左上角的启动仓库项目名（factory 机器人 / 工坊会话详情）：文件夹图标 + 项目名，超长省略。 */
+.pn-inbox .ib-phproj { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; max-width: 34%; min-width: 0; height: 28px; padding: 0 8px 0 6px; border-radius: 7px; background: var(--ib-band, var(--muted)); color: var(--muted-foreground); font-size: var(--ib-fs-12-5, 12.5px); font-weight: 550; white-space: nowrap; }
+.pn-inbox .ib-phproj svg.ib-ic { flex: none; }
+.ib-phproj-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pn-inbox .ib-ptool { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 7px; font-size: var(--ib-fs-12-5, 12.5px); color: var(--muted-foreground); white-space: nowrap; }
 .pn-inbox .ib-ptool:hover { background: var(--muted); color: var(--foreground); }
 @media (prefers-reduced-motion: reduce) {

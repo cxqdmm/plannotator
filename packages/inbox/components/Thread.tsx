@@ -2,7 +2,6 @@ import { perfInteraction, perfKeystroke } from '../perfMarks';
 import { useThreadArmed } from '../threadArmed';
 import { postDecisions, threadHasQuestionCards } from '../decisionExport';
 import { ThreadPullsButton } from '../threadPulls/ThreadPulls';
-import { SessionStreamPane } from '../stream/SessionStreamPane';
 import { machineOf } from '../inboxUrl';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { capturePlace, holdPlace, openerOf, opensFile, parsePlaceLayout, placeInView, placeLayoutKey, placeSelector, placeShown, restorePlace, type ThreadPlace } from '../threadPlace';
@@ -208,7 +207,7 @@ import { MessageBody } from '../parts/MessageBody/MessageBody';
 export { AckPill, MessageBody };
 export { routeSendAnnotations, sendTargetsOf, type SendTarget };
 
-export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, notice, thread: threadRead, threadSteps = null, codeReview = false, pullReview, machine = null, onMachineUpdate, onNewMessageWith, outbox = NO_OUTBOX, onDismissOutbox, sent, onQuestions, onSentRead, readPending = false, onPickSaves, onChanged, onTakenBack, draftChanged = 0, filesChanged = 0, draftSignal = null, filesSignal = null, onClose, file, onOpenFile, onOpenGuide, lookSeq, seenThrough = null, onSeen, covered = false, onScreenChange, row, drawn = null, onMarkRead, onMarkUnread, onAck, onAction, onArchive, pinned = false, onPin, priority, onSnooze, onUnsnooze, snoozeBlocked, replyRequest, onReplyOpened, shapeButton = null, onSide, onSideWords, replyWords = null, onReplyWordsTaken, replyPart = null, onReplyPartTaken, onToastGone, backLabel = '收件箱', cardChip, phone = false, stacked = false, fileStacked = false, namedFile = null, onOpenNamedFile, remote = false, onBackToList, onToast, linkOf, onInboxLink, fullFromSide = false, fullExitFile = null, landing = null, onLanded, artifacts: artifactsRoute = false, onArtifacts, links: linksRoute = false, onLinks, decide = null, threadAlone = false, fullSidebar = true, onFull, run: runLine, attachCommand = null, terminalCopy = false, onRunChanged, openedWith = null, snoozeBack = null, agentContext = null, agentFilter = null, onAgentFilter, replyContexts, replyContextsTitle = '需求' }: ThreadPaneProps) {
+export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, notice, thread: threadRead, threadSteps = null, codeReview = false, pullReview, machine = null, onMachineUpdate, onNewMessageWith, outbox = NO_OUTBOX, onDismissOutbox, sent, onQuestions, onSentRead, readPending = false, onPickSaves, onChanged, onTakenBack, draftChanged = 0, filesChanged = 0, draftSignal = null, filesSignal = null, onClose, file, onOpenFile, onOpenGuide, lookSeq, seenThrough = null, onSeen, covered = false, onScreenChange, row, drawn = null, onMarkRead, onMarkUnread, onAck, onAction, onArchive, pinned = false, onPin, priority, onSnooze, onUnsnooze, snoozeBlocked, replyRequest, onReplyOpened, shapeButton = null, onSide, onSideWords, replyWords = null, onReplyWordsTaken, replyPart = null, onReplyPartTaken, onToastGone, backLabel = '收件箱', cardChip, phone = false, stacked = false, fileStacked = false, namedFile = null, onOpenNamedFile, remote = false, onBackToList, onToast, linkOf, onInboxLink, fullFromSide = false, fullExitFile = null, landing = null, onLanded, artifacts: artifactsRoute = false, onArtifacts, links: linksRoute = false, onLinks, decide = null, threadAlone = false, fullSidebar = true, onFull, run: runLine, attachCommand = null, terminalCopy = false, onRunChanged, openedWith = null, snoozeBack = null, agentContext = null, agentFilter = null, onAgentFilter, replyContexts, replyContextsTitle = '需求', headerProject = null }: ThreadPaneProps) {
   /**
    * The questions this pane's own saves brought back (by `<message id>/<key>`), and how many saves landed. The thread
    * drawn is the one read, its questions never older than these: a read that left before the last keys were saved
@@ -216,7 +215,7 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
    */
   const savedQuestions = useRef(new Map<string, InboxQuestion>());
   const savesLanded = useRef(0);
-  const keptRead = useRef<{ read: InboxThread; saves: number; thread: InboxThread & { stream?: true } } | null>(null);
+  const keptRead = useRef<{ read: InboxThread; saves: number; thread: InboxThread } | null>(null);
   if (keptRead.current?.read !== threadRead || keptRead.current.saves !== savesLanded.current) {
     keptRead.current = { read: threadRead, saves: savesLanded.current, thread: keepSavedQuestions(threadRead, savedQuestions.current) };  }
   const thread = keptRead.current.thread;
@@ -264,7 +263,6 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
   // 回答。取不到（不是引擎会话、宿主不认）就没有这个图标，工具栏不空占一位。
   const [terminalCommand, setTerminalCommand] = useState<string | null>(null);
   const [terminalCopied, setTerminalCopied] = useState(false);
-  const [terminalOpening, setTerminalOpening] = useState(false);
   useEffect(() => {
     if (!terminalCopy) return;
     let alive = true;
@@ -275,23 +273,6 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
       .catch(() => { if (alive) setTerminalCommand(null); });
     return () => { alive = false; };
   }, [terminalCopy, thread.thread_id]);
-  // 在终端打开（owner 2026-11-29「mac 和 windows 的兼容处理」）：本机（非手机/非远程）
-  // 直接开一个终端窗口跑 attach 命令，不再只给一句要自己找地方贴的命令串；失败退回复制。
-  const openTerminalHere = !phone && remote !== true && !machine && terminalCommand !== null;
-  const openTerminalShop = openTerminalHere
-    ? () => {
-        setTerminalOpening(true);
-        inboxApi.terminalOpen(thread.thread_id)
-          .then(() => {
-            setTerminalOpening(false);
-            onToast?.({ icon: 'check', lead: '已在终端打开', detail: 'PowerShell / Terminal' });
-          })
-          .catch((cause) => {
-            setTerminalOpening(false);
-            onToast?.({ icon: 'warn', lead: '没有打开', detail: cause instanceof InboxApiError ? cause.message : '请复制命令粘贴' });
-          });
-      }
-    : null;
   const copyTerminal = terminalCommand === null
     ? null
     : () => {
@@ -448,13 +429,6 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
   const restoringRef = useRef(false);
   /** The box as the focus effect last saw it, and the thread it was in: Reply takes focus only when that box closes. */
   const boxSeen = useRef({ open: false, thread: thread.thread_id });
-  // 会话「对话流」: the pane over the thread (packages/inbox/stream/SessionStreamPane.tsx).
-  const [streamOpen, setStreamOpen] = useState(false);
-  /** 对话流按钮的宿主标：线程根的收件宿主（opencode 会话 → opencode 的标），退回 Claude Code。 */
-  const streamHost = (() => {
-    const root = thread.messages.find((message) => message.id === thread.thread_id);
-    return root?.to?.host ?? (root?.author.kind === "agent" ? root.author.host ?? "claude-code" : "claude-code");
-  })();
   /** The thread whose draft was put back already (once per visit). */
   const restoredFor = useRef<string | null>(null);
   // A paste is said in the thread's polite live region ("Attached pasted-image-….png").
@@ -4780,7 +4754,6 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
           </span>
         </div>
       )}
-      {streamOpen && <SessionStreamPane threadId={thread.thread_id} agentName={streamHost === "opencode" ? "OpenCode" : "Claude"} onClose={() => setStreamOpen(false)} />}
       <div className="ib-phead" ref={headRef} data-artifacts-on={artifactsOn ? '' : undefined}>
         {/* A phone leads with the way back to the list; the ⋯ menu (with Archive) sits at the right, where the close was. */}
         {phone && artifactsOn ? (
@@ -4843,6 +4816,19 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
             Expand / Fold all, ⋯ More (its read actions and Snooze lead it; Archive is in it), then the close. */}
         {phone && artifactsOn ? null : (
           <>
+            {/* 工坊/工厂机器人会话弹框：左上角露出启动仓库的项目名（悬停看完整文件夹路径）——
+                owner 2026-12-17「机器人的启动仓库文件夹不知道，顶部左上角把项目名称也展示出来」。 */}
+            {headerProject && !artifactsOn && (
+              <>
+                <Tip content={headerProject.root ? `${headerProject.name} · ${headerProject.root}` : headerProject.name}>
+                  <span className="ib-phproj" data-header-project="">
+                    <Icon name="folder" size={13} />
+                    <span className="ib-phproj-t">{headerProject.name}</span>
+                  </span>
+                </Tip>
+                <span className="ib-vsep" aria-hidden="true" />
+              </>
+            )}
             {one && !artifactsOn && !barName ? (
               <span className="ib-sp" />
             ) : (
@@ -4877,37 +4863,7 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
                 review={pullReview}
               />
             )}
-            {/* 会话「对话流」 (packages/inbox/stream/): the thread's own agent session working, as a pane over the
-                thread. Offered only when the read says a stream is there (`stream`: claude-code's transcript,
-                opencode's v2 库), and drawn with the session's own host mark — the icon names whose work the pane shows. */}
-            {!artifactsOn && thread.stream === true && (
-              <button
-                type="button"
-                className="ib-iconbtn ib-phstream"
-                aria-label="对话流"
-                aria-pressed={streamOpen}
-                title="对话流：这个会话自己在读什么、跑什么、改什么"
-                data-stream-button=""
-                onClick={() => setStreamOpen((open) => !open)}
-              >
-                <HostMark host={streamHost} />
-              </button>
-            )}
-            {/* 在终端打开（工坊会话详情，terminalCopy 开）：本机开窗，失败退回复制；产物视图里不画。 */}
-            {openTerminalShop !== null && !artifactsOn && (
-              <Tip content="在本机开一个终端窗口接上这个会话">
-                <button
-                  type="button"
-                  className="ib-iconbtn"
-                  aria-label="在终端打开会话"
-                  data-terminal-open={terminalOpening ? 'opening' : ''}
-                  onClick={openTerminalShop}
-                >
-                  <Icon name="terminal" size={16} />
-                </button>
-              </Tip>
-            )}
-            {/* 复制在终端打开（工坊会话详情，terminalCopy 开）：图标在对话流之后、产物之前，产物视图里不画。 */}
+            {/* 复制在终端打开（工坊会话详情，terminalCopy 开）：只复制命令，不代开本机终端（owner 2026-12-17 去掉开窗能力）；产物视图里不画。 */}
             {copyTerminal !== null && !artifactsOn && (
               <Tip content="复制在终端打开会话的命令">
                 <button

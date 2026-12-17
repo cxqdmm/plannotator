@@ -22,10 +22,7 @@ export interface ThreadPaneProps {
   fullSidebar?: boolean;
   onFull?: (on: boolean) => void;
   notice?: ReactNode;
-  thread: InboxThread & {
-    /** 会话「对话流」 (windowThreadRead's additive): the owner is a Claude Code session with a transcript here. */
-    stream?: true;
-  };
+  thread: InboxThread;
   machine?: MachineView | null;
   onMachineUpdate?: (machineId: string) => void;
   onNewMessageWith?: (source: ReuseSource) => void;
@@ -121,4 +118,6 @@ export interface ThreadPaneProps {
    */
   replyContexts?: { id: string; kind: string; name: string; ref?: string; image?: boolean }[];
   replyContextsTitle?: string;
+  /** 会话弹框顶部左上角展示的启动仓库项目名（工厂机器人 / 工坊会话详情传入；悬停给完整路径）。 */
+  headerProject?: { name: string; root?: string | null } | null;
 }

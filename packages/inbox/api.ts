@@ -2342,8 +2342,6 @@ export const inboxApi = {
   butlerContext: (req: string) => get<{ context: InboxRequirementContext | null; text: string | null }>(inboxUrl(`/butler/context/${encodeURIComponent(req)}`)),
   /** 交付物直达：系统默认程序打开一个交付物（reveal: 回资源管理器定位）。 */
   butlerOpen: (ref: string, reveal?: boolean, requirement?: string) => post<{ ok: boolean; error?: string }>(inboxUrl('/butler/open'), { ref, ...(reveal ? { reveal: true } : {}), ...(requirement ? { requirement } : {}) }),
-  /** 工坊会话详情「在终端打开」：GET 取命令串（terminal），POST 本机开窗（owner 2026-11-29「mac 和 windows 兼容」）。 */
-  terminalOpen: (threadId: string) => post<{ ok: true; command: string }>(inboxUrl(`/threads/${encodeURIComponent(threadId)}/terminal`), {}),
   /** 管家行为 trace：事件入账、唤醒处置、开口、动作与结果、熔断自愈（14 天/2000 条）。 */
   butlerTrace: (limit?: number) => get<{ entries: InboxButlerTraceEntry[] }>(inboxUrl(`/butler/trace${limit ? `?limit=${limit}` : ''}`)),
   /** 期望未达定时器的节奏（分钟）：闲置阈值 / 冷却 / 最多催几次。 */
@@ -2379,12 +2377,6 @@ export const inboxApi = {
     post<InboxAskPosted>(inboxUrl(`/threads/${threadId}/ask`), { turn_id: turnId, question, ...(showMe ?? {}), ...(source ? { source } : {}) }),
   askSeen: (threadId: string, seenAt: string) => post<unknown>(inboxUrl(`/threads/${threadId}/ask/seen`), { seen_at: seenAt }),
   askStop: (threadId: string, turnId: string) => post<{ stopped: boolean }>(inboxUrl(`/threads/${threadId}/ask/stop`), { turn_id: turnId }),
-  /** 会话「对话流」 (packages/server/inbox-stream.ts): the thread's Claude Code transcript tail, what grew past
-   *  `after`, or the page before `before` (加载更早). The pane polls `after` while it is open. */
-  streamRead: (threadId: string, page: { after?: number; before?: number } = {}) => {
-    const query = Object.entries(page).filter(([, value]) => value !== undefined).map(([key, value]) => `${key}=${value}`).join('&');
-    return get<InboxStreamModel>(inboxUrl(`/threads/${threadId}/stream`, query || undefined));
-  },
   deleteProject: (projectId: string) => post<{ store: InboxStorageModel }>(inboxUrl(`/projects/${encodeURIComponent(projectId)}/delete`), {}),
   /** 管家数据管理（owner 2026-12-04）：需求列表（含台账标记）/ 需求删除联动 / 记忆三档。 */
   butlerDataRequirements: () => get<{ requirements: { id: string; title: string; stage: string; archived: boolean; ledger: boolean }[] }>(inboxUrl('/butler/data/requirements')),
@@ -2568,28 +2560,6 @@ export interface InboxDeliverableRef {
 export interface InboxButlerApprovalsModel {
   approvals: { pending: InboxButlerApproval[]; decided: InboxButlerApproval[] };
   auto: Record<string, boolean>;
-}
-
-/** 会话「对话流」: one transcript line as the pane draws it, keyed by its line index (`i`; a tool's result lands
- *  on the same one, so the window upserts). `packages/server/inbox-stream.ts` owns the shape. */
-export interface InboxStreamEntry {
-  i: number;
-  kind: 'you' | 'text' | 'think' | 'tool';
-  /** When the line was written (ms since the epoch), so the pane merges the transcript with the ask conversation by time. */
-  t?: number;
-  text?: string;
-  tool?: string;
-  brief?: string;
-  input?: string;
-  result?: string;
-}
-
-/** The stream read's answer (packages/server/inbox-stream.ts): a page of entries and the line count cursor. */
-export interface InboxStreamModel {
-  entries: InboxStreamEntry[];
-  cursor: number;
-  more: boolean;
-  session: { id: string; host: string; project?: string };
 }
 
 /** One question and what came of it (`packages/shared/inbox/ask.ts`). */
