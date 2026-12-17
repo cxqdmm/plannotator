@@ -86,6 +86,12 @@ test('视图：站位、完工标记、工人、欠活角标、待签气泡、�
     ['t2', 'a', '会话 …t2', false],
     ['t3', 'b', '会话 …t3', false],
   ]);
+  // 头上「等你」数字徽章（owner 2026-12-17）：工人带上需求名下的未读等你数，谁有问题一眼看到。
+  expect(view.workers.map((worker) => [worker.id, worker.waiting])).toEqual([
+    ['t1', 0],
+    ['t2', 0],
+    ['t3', 0],
+  ]);
   expect(view.pending).toBe(1);
   // 运转口径不含完工单：c 完工、d 入仓，都不占分母。
   expect(view.activeCount).toBe(2);
@@ -267,12 +273,17 @@ test('演出：工头正在回话时不逐字冒气泡，说完才冒一次', ()
 test('等你留言挂在需求上：按需求数条数+摘要，信箱只算待批示（owner 2026-12-15）', () => {
   const view = buildView(input({
     ledger: [row('a'), row('b')],
+    requirements: [requirement('a', { threads: ['t1', 't2'] }), requirement('b', { threads: ['t3'] })],
+    rowsByThread: new Map([['t1', { subject: '会话一' }], ['t2', {}], ['t3', {}]] as never),
     approvals: approvals([{ requirement: 'b' }]),
     foremanWaiting: 2,
     waitingByReq: new Map([['a', { count: 2, read: 3, excerpt: '要主人拍板' }]]),
   }))!;
   expect(view.crates[0]).toMatchObject({ req: 'a', waiting: 2, waitingRead: 3, waitingSummary: '要主人拍板' });
   expect(view.crates[1]).toMatchObject({ req: 'b', waiting: 0, waitingRead: 0, waitingSummary: '' });
+  // 需求 a 的两个工人都亮「等你 ×2」徽章（owner 2026-12-17「每个机器人头上展示数字标记」）。
+  expect(view.workers.filter((worker) => worker.req === 'a').map((worker) => worker.waiting)).toEqual([2, 2]);
+  expect(view.workers.filter((worker) => worker.req === 'b').map((worker) => worker.waiting)).toEqual([0]);
   // 待批示照旧（信箱入口退役后仍由厂长呼叫/签字台承接）。
   expect(view.pending).toBe(1);
   expect(view.foremanWaiting).toBe(2);

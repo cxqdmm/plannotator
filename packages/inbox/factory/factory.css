@@ -1815,6 +1815,11 @@ body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; widt
 .svg-worker.mode-water .svg-drops-water { display: inline; }
 .svg-worker.mode-feed .svg-drops-feed { display: inline; }
 .svg-worker .svg-drop { opacity: 0; animation: svg-drop 1.1s linear infinite; }
+/* 头上「等你」数字徽章（owner 2026-12-17）：名下有未读等你留言才亮，点击直达该需求的等你面板 */
+.svg-w-badge { display: none; pointer-events: all; cursor: pointer; transform-box: fill-box; transform-origin: 50% 50%; }
+.svg-worker.has-waiting .svg-w-badge { display: inline; animation: svg-badge-bob 1.6s ease-in-out infinite; }
+.svg-w-badge:hover circle { fill: #ffc24d; }
+@keyframes svg-badge-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
 .svg-worker .svg-drop:nth-child(2) { animation-delay: 0.22s; }
 .svg-worker .svg-drop:nth-child(3) { animation-delay: 0.44s; }
 .svg-worker .svg-drop:nth-child(4) { animation-delay: 0.66s; }

@@ -22,6 +22,8 @@ import { colorOf, type WorkerView } from '../model';
 
 export interface WorkerHooks {
   open: (threadId: string) => void;
+  /** 头上「等你」徽章点击：直达该需求的等你留言面板（owner 2026-12-17）。 */
+  openWaiting: (req: string) => void;
   swallowed: () => boolean;
 }
 
@@ -46,6 +48,10 @@ interface WorkerNode {
   can: SVGGElement;
   trowel: SVGGElement;
   drops: SVGGElement;
+  /** 头上「等你」数字徽章（has-waiting 时显示，点击开面板）。 */
+  badge: SVGGElement;
+  badgeText: SVGTextElement;
+  badgeCount: number;
   name: BubbleEl;
   x: number;
   y: number;
@@ -89,18 +95,19 @@ function jointSvg(x: number, y: number, r: number): string {
 }
 
 function armMarkup(prefix: string, tools: boolean): string {
-  let s = `<g class="svg-w-${prefix}Sh" transform="translate(${prefix === 'armNear' ? 7 : -7} -32.5) rotate(0)">`;
+  // 手臂按人的结构分两段（owner 2026-12-17「应该是有上下臂的，一堆圆圈很奇怪」）：
+  // 肩关节 → 上臂长胶囊（机身蓝）→ 肘关节 → 前臂胶囊（奶油）→ 圆手掌；工具挂在手掌下。
+  let s = `<g class="svg-w-${prefix}Sh" transform="translate(${prefix === 'armNear' ? 9.5 : -9.5} -32.5) rotate(0)">`;
   s += jointSvg(0, 0, 3.7);
-  s += `<rect x="-3.3" y="2.5" width="6.6" height="6.5" rx="3" fill="${hex(ROBOT_BLUE)}" stroke="${hex(INK)}" stroke-width="2.1"/>`;
-  s += `<g class="svg-w-${prefix}El" transform="translate(0 8) rotate(0)">`;
-  s += jointSvg(0, 0, 3.2);
-  s += `<rect x="-3" y="2.5" width="6" height="6" rx="2.8" fill="${hex(ROBOT_CREAM)}" stroke="${hex(INK)}" stroke-width="2.1"/>`;
-  s += `<g class="svg-w-${prefix}Wr" transform="translate(0 7.5) rotate(0)">`;
-  s += jointSvg(0, 0, 2.8);
-  s += `<rect x="-3.2" y="1.8" width="6.4" height="5.6" rx="2.8" fill="${hex(ROBOT_CREAM)}" stroke="${hex(INK)}" stroke-width="1.8"/>`;
+  s += `<rect x="-3.4" y="3" width="6.8" height="11.5" rx="3.4" fill="${hex(ROBOT_BLUE_DARK)}" stroke="${hex(INK)}" stroke-width="2.1"/>`;
+  s += `<g class="svg-w-${prefix}El" transform="translate(0 12) rotate(0)">`;
+  s += jointSvg(0, 0, 3.1);
+  s += `<rect x="-3" y="2.8" width="6" height="10" rx="3" fill="${hex(ROBOT_CREAM)}" stroke="${hex(INK)}" stroke-width="2.1"/>`;
+  s += `<g class="svg-w-${prefix}Wr" transform="translate(0 10.5) rotate(0)">`;
+  s += `<circle cx="0" cy="2.6" r="3.2" fill="${hex(ROBOT_CREAM)}" stroke="${hex(INK)}" stroke-width="1.9"/>`;
   if (tools) {
-    s += `<g class="svg-tool svg-tool-can" transform="translate(0 -1) scale(0.82)"><circle cx="0" cy="9" r="5" fill="${hex(SKY_BLUE)}" stroke="${hex(INK)}" stroke-width="2"/><circle cx="0" cy="15" r="6.5" fill="${hex(SKY_BLUE)}" stroke="${hex(INK)}" stroke-width="2.2"/><path d="M-4,6 Q0,2.5 4,6" fill="none" stroke="${hex(ROBOT_BLUE_DARK)}" stroke-width="2.2" stroke-linecap="round"/><path d="M4,13 Q9.5,13 12,19" fill="none" stroke="${hex(BUTTER_DARK)}" stroke-width="4.4" stroke-linecap="round"/><circle cx="12.4" cy="19.6" r="2.2" fill="${hex(BUTTER)}"/></g>`;
-    s += `<g class="svg-tool svg-tool-trowel" transform="translate(0 -1) scale(0.82)"><rect x="-1.8" y="4" width="3.6" height="12" rx="1.8" fill="${hex(ROBOT_BLUE)}" stroke="${hex(INK)}" stroke-width="1.8"/><polygon points="-5,15 5,15 3.5,22 0,25 -3.5,22" fill="${hex(ROBOT_CREAM)}" stroke="${hex(INK)}" stroke-width="2" stroke-linejoin="round"/></g>`;
+    s += `<g class="svg-tool svg-tool-can" transform="translate(0 1.5) scale(0.82)"><circle cx="0" cy="9" r="5" fill="${hex(SKY_BLUE)}" stroke="${hex(INK)}" stroke-width="2"/><circle cx="0" cy="15" r="6.5" fill="${hex(SKY_BLUE)}" stroke="${hex(INK)}" stroke-width="2.2"/><path d="M-4,6 Q0,2.5 4,6" fill="none" stroke="${hex(ROBOT_BLUE_DARK)}" stroke-width="2.2" stroke-linecap="round"/><path d="M4,13 Q9.5,13 12,19" fill="none" stroke="${hex(BUTTER_DARK)}" stroke-width="4.4" stroke-linecap="round"/><circle cx="12.4" cy="19.6" r="2.2" fill="${hex(BUTTER)}"/></g>`;
+    s += `<g class="svg-tool svg-tool-trowel" transform="translate(0 1.5) scale(0.82)"><rect x="-1.8" y="4" width="3.6" height="12" rx="1.8" fill="${hex(ROBOT_BLUE)}" stroke="${hex(INK)}" stroke-width="1.8"/><polygon points="-5,15 5,15 3.5,22 0,25 -3.5,22" fill="${hex(ROBOT_CREAM)}" stroke="${hex(INK)}" stroke-width="2" stroke-linejoin="round"/></g>`;
   }
   s += `</g></g></g>`;
   return s;
@@ -154,6 +161,9 @@ function workerMarkup(accent: number): string {
   for (let k = 0; k < 4; k++) feed += `<circle class="svg-drop" cx="${22 + k * 4}" cy="-20" r="2.1" fill="${hex(k % 2 === 0 ? BUTTER : LEAF_DARK)}"/>`;
   s += `<g class="svg-w-drops"><g class="svg-drops-water">${water}</g><g class="svg-drops-feed">${feed}</g></g>`;
   s += `<text class="svg-worker-zzz" x="12" y="-68" font-size="13" font-weight="800" fill="${hex(ROBOT_BLUE_DARK)}" stroke="${hex(CREAM)}" stroke-width="3" paint-order="stroke fill">z</text>`;
+  // 头上「等你」数字徽章（owner 2026-12-17「每个机器人头上展示数字标记，一眼看到谁有问题」）：
+  // 平时隐藏，名下有未读等你留言才亮；点击直达该需求的等你面板。
+  s += `<g class="svg-w-badge"><circle cx="17" cy="-78" r="8.5" fill="${hex(BUTTER)}" stroke="${hex(INK)}" stroke-width="2.2"/><text class="svg-w-badge-n" x="17" y="-73.5" text-anchor="middle" font-size="12" font-weight="800" fill="${hex(INK)}">0</text></g>`;
   return s;
 }
 
@@ -193,6 +203,9 @@ export function createWorkers(layer: SVGGElement, overlay: HTMLElement, hooks: W
       can: q('.svg-tool-can'),
       trowel: q('.svg-tool-trowel'),
       drops: q('.svg-w-drops'),
+      badge: q('.svg-w-badge'),
+      badgeText: q('.svg-w-badge-n'),
+      badgeCount: -1,
       name,
       x: 0,
       y: TOWER.by + 12,
@@ -220,6 +233,12 @@ export function createWorkers(layer: SVGGElement, overlay: HTMLElement, hooks: W
       if (hooks.swallowed()) return;
       hooks.open(worker.id);
     });
+    // 头上「等你」徽章：点击直达该需求的等你面板（stopPropagation 先于 el 的 click）。
+    q('.svg-w-badge').addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (hooks.swallowed()) return;
+      hooks.openWaiting(worker.req);
+    });
     el.addEventListener('pointerenter', () => {
       worker.hover = true;
       worker.name.setVisible(true);
@@ -243,11 +262,11 @@ export function createWorkers(layer: SVGGElement, overlay: HTMLElement, hooks: W
     setTransform(w.legFarHip, `translate(-3.5 -21.5) rotate(${deg(w.hipFar)})`);
     setTransform(w.legNearKnee, `translate(0 8.5) rotate(${deg(w.kneeNear)})`);
     setTransform(w.legFarKnee, `translate(0 8.5) rotate(${deg(w.kneeFar)})`);
-    setTransform(w.armNearSh, `translate(7 -32.5) rotate(${deg(w.shNear)})`);
-    setTransform(w.armFarSh, `translate(-7 -32.5) rotate(${deg(w.shFar)})`);
-    setTransform(w.armNearEl, `translate(0 8) rotate(${deg(w.elNear)})`);
-    setTransform(w.armFarEl, `translate(0 8) rotate(${deg(w.elFar)})`);
-    setTransform(w.armNearWr, `translate(0 7.5) rotate(${deg(w.wrNear)})`);
+    setTransform(w.armNearSh, `translate(9.5 -32.5) rotate(${deg(w.shNear)})`);
+    setTransform(w.armFarSh, `translate(-9.5 -32.5) rotate(${deg(w.shFar)})`);
+    setTransform(w.armNearEl, `translate(0 12) rotate(${deg(w.elNear)})`);
+    setTransform(w.armFarEl, `translate(0 12) rotate(${deg(w.elFar)})`);
+    setTransform(w.armNearWr, `translate(0 10.5) rotate(${deg(w.wrNear)})`);
     setTransform(w.head, `translate(0 -38) rotate(${deg(w.headTilt)})`);
     setTransform(w.el, `translate(${w.x.toFixed(2)} ${w.y.toFixed(2)}) scale(${SCALE})`);
     setTransform(w.drops, `scale(${w.dir} 1)`);
@@ -277,6 +296,12 @@ export function createWorkers(layer: SVGGElement, overlay: HTMLElement, hooks: W
         worker.req = data.req;
         worker.slot = slot;
         worker.working = data.working;
+        // 头上「等你」数字徽章（owner 2026-12-17）：只在数量变化时写 DOM。
+        if (worker.badgeCount !== data.waiting) {
+          worker.badgeCount = data.waiting;
+          worker.badgeText.textContent = String(data.waiting);
+          worker.el.classList.toggle('has-waiting', data.waiting > 0);
+        }
         worker.face = face;
         worker.tx = tx;
         worker.name.setText(data.label);

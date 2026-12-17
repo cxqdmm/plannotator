@@ -83,6 +83,8 @@ export interface WorkerView {
   req: string;
   label: string;
   working: boolean;
+  /** 这个需求名下「等你」未读留言数（机器人头上的数字徽章，owner 2026-12-17「谁有问题一眼看到」）。 */
+  waiting: number;
 }
 
 export interface TelegramView {
@@ -232,6 +234,7 @@ export function buildView(input: FactoryInput): FactoryView | null {
         req: row.req,
         label: shortName(threadRow?.subject?.trim() || `会话 …${threadId.slice(-6)}`, 14),
         working: threadRow?.run === 'working' || threadRow?.busy === true,
+        waiting: wait?.count ?? 0,
       });
     }
   }

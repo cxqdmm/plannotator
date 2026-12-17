@@ -168,6 +168,10 @@ export async function createFactoryWorld(
       say('click');
       handlers.open('thread', threadId);
     },
+    openWaiting: (req) => {
+      say('click');
+      handlers.open('waiting', req);
+    },
     swallowed,
   });
 

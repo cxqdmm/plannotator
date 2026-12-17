@@ -259,12 +259,28 @@ function FactoryPage() {
       writeJson('ib-butler-cards-dismissed', next);
       return next;
     });
-  const tiers = relayCount(noticeTurns, noticeRead, noticeDismissed);
+  // 送审类留言与签字台去重（owner 2026-12-17「已经作为评审发给主人了，等你中还会再发，不合理」）：
+  // 审批本身就是决策面——需求挂着待批 request-review 时，「已送审等裁决」这类复读留言
+  // 不再进等你（计数/面板/机器人徽章一起消）；真提问（要路径/名字/选择）不受影响。
+  const reviewPendingReqs = useMemo(() => {
+    const set = new Set<string>();
+    for (const approval of data.approvals?.approvals.pending ?? []) {
+      if (approval.action === 'request-review' && approval.detail.requirement) set.add(approval.detail.requirement);
+    }
+    return set;
+  }, [data.approvals]);
+  const noticeTurnsVisible = useMemo(() => {
+    return noticeTurns.filter((turn) => {
+      if (turn.role !== 'butler' || turn.origin !== 'event' || !turn.req) return true;
+      if (!reviewPendingReqs.has(turn.req)) return true;
+      return relayTierOf(turn.text).tier !== 'waiting' || !/送审|审批|裁决|拍板|签字台|评审/.test(turn.text);
+    });
+  }, [noticeTurns, reviewPendingReqs]);
   // 等你留言按需求分组（owner 2026-12-15「等你留言应该放在需求上/需求园圃上」）:
   // 最新在前;每个需求算条数 + 最新一条摘要,挂在各自需求木牌上（点开 WaitingPanel 看全文/回复）。
   const waitingByReq = useMemo(() => {
     const map = new Map<string, { count: number; read: number; excerpt: string }>();
-    for (const turn of noticeTurns) {
+    for (const turn of noticeTurnsVisible) {
       if (turn.role !== 'butler' || turn.origin !== 'event') continue;
       if (noticeDismissed.includes(cardIdOf(turn))) continue;
       const { tier, body } = relayTierOf(turn.text);
@@ -282,7 +298,8 @@ function FactoryPage() {
       map.set(turn.req, entry);
     }
     return map;
-  }, [noticeTurns, noticeRead, noticeDismissed]);
+  }, [noticeTurnsVisible, noticeRead, noticeDismissed]);
+  const tiers = relayCount(noticeTurnsVisible, noticeRead, noticeDismissed);
 
   /* ── 视图：原始数据 → 场景画什么；两次视图的差 → 演出 ── */
   const foremanText = useMemo(() => chatTurns.filter((turn) => turn.role === 'butler').at(-1)?.text.trim() ?? '', [chatTurns]);
@@ -617,7 +634,7 @@ function FactoryPage() {
                 <WaitingPanel
                   req={panelReq}
                   title={view?.crates.find((crate) => crate.req === panelReq)?.title ?? panelReq}
-                  turns={noticeTurns}
+                  turns={noticeTurnsVisible}
                   readIds={noticeRead}
                   onMarkRead={markNoticeRead}
                   onDismissCard={dismissNoticeCard}
