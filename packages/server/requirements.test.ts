@@ -350,6 +350,114 @@ describe("the requirements routes", () => {
     expect(notes.length).toBe(notesBefore);
   });
 
+  test("退回批注原话可达（owner 2026-12-19「M0 退回批注谁也读不到」）：裁决事件带原话；交付物无线程时回退需求最新线程送达", async () => {
+    const docPath = join(dataDir, "docs", "m0.md");
+    mkdirSync(join(dataDir, "docs"), { recursive: true });
+    writeFileSync(docPath, "# M0\n");
+    const notes: { thread: string; words: string }[] = [];
+    module = createBunRequirementRoutes({
+      dataDir,
+      spawnAnnotate: (file) => {
+        mkdirSync(join(dataDir, "sessions"), { recursive: true });
+        writeFileSync(join(dataDir, "sessions", "m0-review.json"), JSON.stringify({ pid: process.pid, url: "http://localhost:65214", mode: "annotate", gate: true, target: file }));
+        return { pid: process.pid, done: Promise.resolve({ stdout: `${JSON.stringify({ decision: "annotated", annotationCount: 1, feedback: "# File Feedback\n\n## 1. General feedback\n> 我不要3d风格的，我还是要2.5d风格的，上帝视角的游戏" })}\n`, code: 0 }) };
+      },
+      notifyThread: (thread, words) => notes.push({ thread, words }),
+    });
+    const made = await createOne();
+    // 需求挂着线程（会话归属），但交付物由管家代登记——不带 thread。
+    routes().store.link(made.id, "msg_thread_m0", "管家");
+    const delivered = await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "file", ref: docPath, title: "M0 原型" });
+    const docId = (delivered.data.deliverable as { id: string }).id;
+    const review = await call("POST", `/api/requirements/${made.id}/deliverables/${docId}/review`);
+    expect(review.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const detail = (await call("GET", `/api/requirements/${made.id}`)).data as { events: { kind: string; field?: string; from?: string; to?: string; note?: string }[] };
+    const verdictEvent = detail.events.find((e) => e.kind === "say" && e.field === "审阅裁决" && e.from === docId);
+    expect(verdictEvent?.note).toContain("批注 1 条");
+    expect(verdictEvent?.note).toContain("批注原话：");
+    expect(verdictEvent?.note).toContain("2.5d风格");
+    // 交付物没记线程 → 回退需求最新线程，原话送达。
+    expect(notes).toEqual([{ thread: "msg_thread_m0", words: expect.stringContaining("2.5d风格") }]);
+    expect(notes[0]!.words).toContain("已退回");
+  });
+
+  test("目录交付的审阅落在 index.html（owner 2026-12-19「大洪荒漂流 Only documents open for review」）", async () => {
+    // 可玩原型整包：ref 是目录，里面有 index.html。
+    const protoDir = join(dataDir, "proto");
+    const docs = join(protoDir, "index.html");
+    mkdirSync(protoDir, { recursive: true });
+    writeFileSync(docs, "<!doctype html><title>proto</title>");
+    const spawnedFiles: string[] = [];
+    module = createBunRequirementRoutes({
+      dataDir,
+      spawnAnnotate: (file) => {
+        spawnedFiles.push(file);
+        mkdirSync(join(dataDir, "sessions"), { recursive: true });
+        writeFileSync(join(dataDir, "sessions", "dir-review.json"), JSON.stringify({ pid: process.pid, url: "http://localhost:65213", mode: "annotate", gate: true, target: file }));
+        return { pid: process.pid, done: new Promise(() => {}) } as never;
+      },
+    });
+    const made = await createOne();
+    const delivered = await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "file", ref: protoDir, title: "M0 失稳手感原型" });
+    const docId = (delivered.data.deliverable as { id: string }).id;
+    const review = await call("POST", `/api/requirements/${made.id}/deliverables/${docId}/review`);
+    expect(review.status).toBe(200);
+    expect(spawnedFiles).toHaveLength(1);
+    expect(spawnedFiles[0]!.replaceAll("\\", "/")).toBe(docs.replaceAll("\\", "/"));
+    // 没有 index.html 的目录仍明确 415（另起一张需求：同一需求的评审锁会把第二单引去重开在跑的那份）。
+    const other = await createOne("另一张");
+    const emptyDir = join(dataDir, "empty-proto");
+    mkdirSync(emptyDir, { recursive: true });
+    const bare = await call("POST", `/api/requirements/${other.id}/deliverables`, { kind: "file", ref: emptyDir, title: "空原型包" });
+    const bareId = (bare.data.deliverable as { id: string }).id;
+    const refused = await call("POST", `/api/requirements/${other.id}/deliverables/${bareId}/review`);
+    expect(refused.status).toBe(415);
+    expect(refused.data.code).toBe("not_reviewable");
+  });
+
+  test("评审锁自愈（owner 2026-12-19「tab 关了去审阅 409 死锁」）：子进程已死而退出 Promise 悬挂着——再点直接重开，不再永久 409；登记项丢失但进程活着时退回记住的 url", async () => {
+    const docPath = join(dataDir, "docs", "heal.md");
+    mkdirSync(join(dataDir, "docs"), { recursive: true });
+    writeFileSync(docPath, "# 自愈\n");
+    mkdirSync(join(dataDir, "sessions"), { recursive: true });
+    // 真一次性子进程：活着时登记项可被探活，随后杀掉模拟「tab 关了、子进程也没了」。
+    const disposable = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 120000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    const made = await createOne();
+    const delivered = await call("POST", `/api/requirements/${made.id}/deliverables`, { kind: "design-doc", ref: docPath, title: "自愈稿" });
+    const docId = (delivered.data.deliverable as { id: string }).id;
+    let spawned = 0;
+    module = createBunRequirementRoutes({
+      dataDir,
+      spawnAnnotate: () => {
+        spawned += 1;
+        if (spawned === 1) {
+          writeFileSync(join(dataDir, "sessions", "dead-review.json"), JSON.stringify({ pid: disposable.pid, url: "http://localhost:65211", mode: "annotate", gate: true, target: docPath }));
+          return { pid: disposable.pid, done: new Promise(() => {}) } as never; // 永不落：模拟 stdout 管道悬挂
+        }
+        writeFileSync(join(dataDir, "sessions", `live-${spawned}.json`), JSON.stringify({ pid: process.pid, url: "http://localhost:65212", mode: "annotate", gate: true, target: docPath }));
+        return { pid: process.pid, done: new Promise(() => {}) } as never;
+      },
+    });
+    const first = await call("POST", `/api/requirements/${made.id}/deliverables/${docId}/review`);
+    expect(first.status).toBe(200);
+    expect(first.data.url).toBe("http://localhost:65211");
+    // 子进程死了、登记项还在（退出 Promise 悬挂着，锁赖着）：第二击不再 409，清死锁重开一份。
+    disposable.kill(9);
+    await disposable.exited;
+    const second = await call("POST", `/api/requirements/${made.id}/deliverables/${docId}/review`);
+    expect(second.status).toBe(200);
+    expect(second.data.url).toBe("http://localhost:65212");
+    expect(spawned).toBe(2);
+    // 登记项被外部清掉但子进程活着（本测试进程）：第三击退回记住的 url，不再起第三份。
+    rmSync(join(dataDir, "sessions", `live-${spawned}.json`), { force: true });
+    const third = await call("POST", `/api/requirements/${made.id}/deliverables/${docId}/review`);
+    expect(third.status).toBe(200);
+    expect(third.data.url).toBe("http://localhost:65212");
+    expect(third.data.reopened).toBe(true);
+    expect(spawned).toBe(2);
+  });
+
   test("批注完成的 say 带 from=交付物 id（面板按交付物回查会话归属，不再无归属）", async () => {
     const docPath = join(dataDir, "docs", "note.md");
     mkdirSync(join(dataDir, "docs"), { recursive: true });

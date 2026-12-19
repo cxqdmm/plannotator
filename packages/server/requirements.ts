@@ -96,7 +96,7 @@ export interface RequirementStore {
   say(id: string, note: string, by?: string | null, thread?: string | null, from?: string | null): void;
   /** 设计评审的裁决落账（350d4537a 后阶段不再自动流转）：一条 审阅裁决 事件（from=交付物 id、to=approved/annotated），
    *  读侧把它算成 deliverable.verdict，窗口据此显示 已批准/已退回；不挪阶段、不送达会话。 */
-  reviewVerdict(id: string, deliverableId: string, decision: "approved" | "annotated", annotationCount: number | null): void;
+  reviewVerdict(id: string, deliverableId: string, decision: "approved" | "annotated", annotationCount: number | null, feedback?: string | null): void;
   /** 主人忽略了本次审批（未批准也未退回）：落一条 审阅裁决 to=ignored，读侧翻篇，不再提示挂 request-review。 */
   reviewIgnored(id: string, deliverableId: string): void;
   addContext(id: string, input: { kind: "link" | "file"; name: string; ref: string; image?: boolean; by?: string | null }): RequirementContext;
@@ -600,13 +600,16 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       const owner = typeof thread === "string" && thread.trim() ? thread.trim() : null;
       recordEvent(id, "say", { note: `${by ? `${by}: ` : ""}${note.trim()}`, ...(owner ? { thread: owner } : {}), ...(typeof from === "string" && from.trim() ? { from } : {}) });
     },
-    reviewVerdict(id: string, deliverableId: string, decision: "approved" | "annotated", annotationCount: number | null) {
+    reviewVerdict(id: string, deliverableId: string, decision: "approved" | "annotated", annotationCount: number | null, feedback?: string | null) {
       const record = at(id);
       const doc = record.deliverables.find((entry) => entry.id === deliverableId);
       const title = doc?.title ?? doc?.ref ?? "设计文档";
+      // 批注原话进裁决事件（owner 2026-12-19「M0 退回批注读不到」）：裁决事件是管家 digest 与
+      // R 号依据的唯一文本来源——不带原话，管家只见「被退回（批注 1 条）」，谁也读不到主人写了什么。
+      const words = typeof feedback === "string" ? feedback.trim().slice(0, 400) : "";
       const note = decision === "approved"
-        ? `设计文档「${title}」已批准`
-        : `设计文档「${title}」被退回${annotationCount !== null ? `（批注 ${annotationCount} 条）` : ""}`;
+        ? `设计文档「${title}」已批准${words ? `\n批注/备注：${words}` : ""}`
+        : `设计文档「${title}」被退回${annotationCount !== null ? `（批注 ${annotationCount} 条）` : ""}${words ? `\n批注原话：${words}` : ""}`;
       recordEvent(id, "say", { field: "审阅裁决", from: deliverableId, to: decision, note });
       // 卡片锁改为「批准才锁」（owner 2026-11-30「主人没批之前管家都可以改」）：
       // 批准（approved）= 定稿上锁，草稿不再能悄悄改掉已批的版本；退回（annotated）
@@ -764,7 +767,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
    * and the child's exit writes the outcome back (a deliverable, a say, and on approval a suggestion for the
    * next stage — D1: only the person moves). One review of a requirement at a time.
    */
-  const reviewsInFlight = new Map<string, { gate: boolean; pid?: number }>();
+  const reviewsInFlight = new Map<string, { gate: boolean; pid?: number; /** 评审页起好后的地址：登记项丢失时兜底复用（关 tab 后重开）。 */ url?: string }>();
   const designDocOf = (id: string): string => join(options.dataDir, "requirements", "design-docs", `${id}.md`);
 
   /**
@@ -1267,14 +1270,28 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       if (reviewMatch && req.method === "POST") {
         if (!options.spawnAnnotate) return json({ error: "This Inbox cannot open a review here (no annotate runtime).", code: "no_runtime" }, 501);
         if (reviewsInFlight.has(`review:${id}`)) {
+          // 死锁自愈（owner 2026-12-19「tab 都关了，去审阅还是进行不下去」）：子进程已死
+          // （登记簿里没有它）而退出 Promise 因 stdout 管道被悬挂没落——finally 永远等不到，
+          // 锁就成了永久 409。pid 探活失败 = 子进程没了：锁作废，直接往下重开一份评审。
+          const stale = reviewsInFlight.get(`review:${id}`);
+          if (stale?.pid !== undefined) {
+            try {
+              process.kill(stale.pid, 0);
+            } catch {
+              reviewsInFlight.delete(`review:${id}`);
+            }
+          }
+        }
+        if (reviewsInFlight.has(`review:${id}`)) {
           // 关掉了浏览器标签不会杀门控子进程：锁还在，评审页其实活着——按同一文档找回它，
           // 把地址还给点击处（重新贴上标签页），而不是把人关在门外。只找**门控**会话（按本需求
           // 评审子进程 pid），绝不把同文件上活着的普通批注页当成评审页（那页的「通过」没人收裁决）。
           const at = deliverableAt(id, decodeURIComponent(reviewMatch[1]!));
           const target = "error" in at ? null : fileTargetOf(id, at.deliverable.ref);
           const inflight = reviewsInFlight.get(`review:${id}`);
+          // 兜底链：登记簿找到（正常）→ 记住的 url（登记项丢失但子进程还活着，服务端口仍在听）。
           const reopen = target && "file" in target
-            ? aliveAnnotateOf(target.file, { gate: true, ...(inflight?.pid !== undefined ? { pid: inflight.pid } : {}) })
+            ? aliveAnnotateOf(target.file, { gate: true, ...(inflight?.pid !== undefined ? { pid: inflight.pid } : {}) }) ?? inflight?.url ?? null
             : target && "url" in target ? target.url : null;
           if (reopen) return json({ ok: true, url: reopen, reopened: true });
           return json({ error: "同一需求一次只跑一份设计评审——先完成在跑的那份（提交裁决或放弃），这份再点就能打开。", code: "review_in_flight" }, 409);
@@ -1284,7 +1301,20 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
         // 评审不复用：裁决必须由本次 spawn 的 stdout 捕获（复用别人的会话 = 没人读它的 verdict，
         // 批准后阶段不动）。批注端点才复用。pn- 解出文档路径后照常自起门控评审。
         const reviewTarget = fileTargetOf(id, found.deliverable.ref);
-        const reviewFile = reviewTarget && "file" in reviewTarget ? reviewTarget.file : null;
+        let reviewFile = reviewTarget && "file" in reviewTarget ? reviewTarget.file : null;
+        // 目录交付（owner 2026-12-19「大洪荒漂流 Only documents open for review」）：可玩原型整包
+        // 交付时 ref 是 prototype/ 目录——审阅页落到目录里的 index.html（HTML 本就能门控批注，
+        // 原型在评审页里照样跑，批注/批准/退回一条不少）。没有 index.html 才是不无可审文档。
+        if (reviewFile && existsSync(reviewFile)) {
+          try {
+            if (statSync(reviewFile).isDirectory()) {
+              const indexDoc = join(reviewFile, "index.html");
+              reviewFile = existsSync(indexDoc) ? indexDoc : null;
+            }
+          } catch {
+            // 探不出形态按原文件走（下面的后缀/存在检查兜底）。
+          }
+        }
         if (!reviewFile || !/\.(md|markdown|txt|html?)$/i.test(reviewFile)) return json({ error: "Only documents open for review.", code: "not_reviewable" }, 415);
         if (!existsSync(reviewFile)) return json({ error: `设计文档不在磁盘上：${reviewFile}（会话的工作区可能已删除或移动）`, code: "doc_missing" }, 404);
         const key = `review:${id}`;
@@ -1303,7 +1333,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
             // 读侧算成 deliverable.verdict，工坊的 去审阅 换成 已批准/已退回。dismissed: nothing.
             if (outcome.decision === "approved" || outcome.decision === "annotated") {
               try {
-                store.reviewVerdict(id, doc.id, outcome.decision, typeof outcome.annotationCount === "number" ? outcome.annotationCount : null);
+                store.reviewVerdict(id, doc.id, outcome.decision, typeof outcome.annotationCount === "number" ? outcome.annotationCount : null, typeof outcome.feedback === "string" ? outcome.feedback : null);
               } catch {
                 // 需求在评审期间没了：无处落账。
               }
@@ -1315,8 +1345,11 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
               }
               // 裁决送达产出会话（与门控代码评审对齐，②④看齐）：交付物记的 thread 是会话归属换算后的
               // 收件箱线程 id——notifyThread 走回复框同款通道，agent 像收到任何回复一样被唤醒按结论开工。
-              // dismissed（放弃批注）不发。无归属（旧数据/会话未挂）跳过。
-              const thread = typeof doc.thread === "string" && doc.thread.trim() ? doc.thread : null;
+              // dismissed（放弃批注）不发。交付物没记线程（管家 annotate-deliverable 代登记的都没记，
+              // owner 2026-12-19「M0 批注谁也读不到」的另一半根因）→ 回退到需求名下最新线程：
+              // 代登记的材料本来就是那个会话产出的，裁决理应送回它手上，而不是静默跳过。
+              const thread = (typeof doc.thread === "string" && doc.thread.trim() ? doc.thread : null)
+                ?? (store.get(id)?.requirement.threads ?? []).filter((t) => t.trim()).at(-1) ?? null;
               if (thread && options.notifyThread) {
                 const label = outcome.decision === "approved" ? "已批准" : "已退回";
                 const count = typeof outcome.annotationCount === "number" && outcome.annotationCount > 0 ? `（批注 ${outcome.annotationCount} 条）` : "";
@@ -1337,6 +1370,8 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
         // 地址不还给评审。
         const url = await waitForAliveUrl(reviewFile, spawned.done, { gate: true, ...(spawned.pid !== undefined ? { pid: spawned.pid } : {}) });
         if (!url) return json({ error: "评审页没能启动，稍后再试。", code: "annotate_failed" }, 500);
+        // 记住地址：登记项丢失（子进程被外部清理/竞态）但进程还活着时，重开还能用它。
+        reviewsInFlight.set(key, { gate: true, pid: spawned.pid, url });
         return json({ ok: true, doc: doc.ref, url });
       }
       // 需求上下文 (contexts): the person adds a link, pasted text (which becomes a file in the requirement's
