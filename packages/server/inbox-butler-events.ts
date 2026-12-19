@@ -1362,7 +1362,17 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
           changes: record?.changes ? { total: record.changes.length, open: record.changes.filter((change) => change.open).length } : null,
           // 提示臂（owner 2026-12-06 第二程 去自动化裁定「管家推」）：收敛是事实计算,
           // packet 只报「已收敛未标完成」,扳阶段是管家 set-stage 的判断动作。
-          converged: record ? convergedRequirement(record, found?.events ?? []) : false,
+          // 门闸（owner 2026-12-18「只看过需求设计和已完成」）：最新交付批准 + 无未决变更
+          // 在中间产物（分篇调研的第一篇、迭代稿）上同样成立——不加门就把它当最终收敛，
+          // 单子从需求设计直接跳已完成。只有阶段已走到开发之后、或批准的正是验收清单，
+          // 才报收敛；还在设计段的「批准」先按阶段滞后提示补 set-stage dev。
+          converged: record
+            ? convergedRequirement(record, found?.events ?? []) &&
+              (record.stage === "dev" ||
+                record.stage === "qa" ||
+                record.stage === "code-review" ||
+                (record.deliverables ?? []).some((entry) => entry.kind === "checklist"))
+            : false,
           lastReview: ledger.review
             ? { decision: ledger.review.decision as ReviewDecisionKey, ...(ledger.review.why ? { why: ledger.review.why } : {}), ...(ledger.review.checkpoint ? { checkpoint: ledger.review.checkpoint } : {}), at: ledger.review.at }
             : null,
@@ -1557,6 +1567,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
         sessions,
         timeline: ledger.timeline,
         lastReviewAt: ledger.review?.at ?? null,
+        stage: record?.stage ?? ledger.stage,
       });
       if (reconciled.changed) {
         ledger.todos = { on_person: reconciled.onPerson, on_session: reconciled.onSession, on_butler: reconciled.onButler };
@@ -1799,7 +1810,13 @@ queue.sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
             spawn(isWin ? "cmd.exe" : process.platform === "darwin" ? "open" : "xdg-open", isWin ? ["/c", "start", "", target] : [target], { stdio: "ignore", windowsHide: true, detached: true }).unref();
           } else if (isWin) {
             const backslash = target.replaceAll("/", "\\");
-            if (reveal) spawn("explorer.exe", ["/select,", backslash], { stdio: "ignore", windowsHide: true, detached: true }).unref();
+            // 定位 = explorer /select（owner 2026-12-19「点了没反应」实测复现）：两个坑——
+            // ① windowsHide 会把 SW_HIDE 写进启动信息，explorer 新窗口照单全收**保持不可见**
+            // （后台守护进程 spawn 出来的窗口不会自己纠正显示状态，只会在壳里堆积隐形窗口）；
+            // ② /select, 与路径必须是同一个参数（分开会被拼成 "/select, C:\path"，空格吞掉选中，
+            // 只开文件夹不选文件）。GUI 拉起（explorer/cmd start）一律不 windowsHide——要藏的是
+            // 控制台黑框，而 start 的目标本来就是 GUI；黑框交给 cmd 自己的瞬态，不值得为它藏窗口。
+            if (reveal) spawn("explorer.exe", [`/select,${backslash}`], { stdio: "ignore", detached: true }).unref();
             else spawn("cmd.exe", ["/c", "start", "", backslash], { stdio: "ignore", windowsHide: true, detached: true }).unref();
           } else if (process.platform === "darwin") {
             spawn("open", reveal ? ["-R", target] : [target], { stdio: "ignore", detached: true }).unref();

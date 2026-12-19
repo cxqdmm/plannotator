@@ -197,6 +197,35 @@ describe("the ledger and the brief", () => {
     events.stop();
   });
 
+  test("收敛门闸（owner 2026-12-18「只看过需求设计和已完成」）：阶段还在设计段时中间产物的批准不报收敛；走到 dev 后才报", () => {
+    const routes = requirements();
+    const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });
+    events.start();
+    const requirement = routes.store.create({ title: "分篇调研" });
+    const spec = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/s.md", title: "第一篇调研" });
+    routes.store.reviewVerdict(requirement.id, spec.id, "approved", null);
+    // 推一事件立台账。
+    events.record({
+      v: 1, at: new Date().toISOString(), dedupe: `gate-${requirement.id}`, domain: "requirement", kind: "requirement.note", level: "record",
+      summary: "进展一行", subject: { requirement: requirement.id },
+    } as never);
+    // 阶段仍是 design：最新交付已批准 + 无未决变更在机械上"收敛"，但这是中间产物——不报。
+    expect(events.reviewBoard().find((packet) => packet.req === requirement.id)?.converged).toBe(false);
+    // 阶段补到 dev（管家按滞后提示推进）后：同样的事实现在报收敛，回顾可判断 set-stage done。
+    routes.store.patch(requirement.id, { stage: "dev" });
+    expect(events.reviewBoard().find((packet) => packet.req === requirement.id)?.converged).toBe(true);
+    // 验收清单路线不受阶段门限制：design 阶段批准的 checklist 仍算收敛（批准的就是终局材料）。
+    const other = routes.store.create({ title: "功能开发" });
+    const list = routes.store.deliver(other.id, { kind: "checklist", ref: "/tmp/c.md", title: "验收清单" });
+    routes.store.reviewVerdict(other.id, list.id, "approved", null);
+    events.record({
+      v: 1, at: new Date().toISOString(), dedupe: `gate-${other.id}`, domain: "requirement", kind: "requirement.note", level: "record",
+      summary: "进展一行", subject: { requirement: other.id },
+    } as never);
+    expect(events.reviewBoard().find((packet) => packet.req === other.id)?.converged).toBe(true);
+    events.stop();
+  });
+
   test("a delivery lands in 等你; a verdict clears it; short bursts of notes fold into one line", () => {
     const routes = requirements();
     const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });

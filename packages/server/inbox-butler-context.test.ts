@@ -47,7 +47,8 @@ describe("需求上下文：现算第一手事实", () => {
     expect(ctx.deliverables.find((entry) => entry.id === spec.id)).toMatchObject({ verdict: null, pendingReview: "apr_rr1", title: "Spec v1", kindLabel: "提案" });
     expect(ctx.deliverables.find((entry) => entry.id === approved.id)).toMatchObject({ verdict: "approved", pendingReview: null });
     expect(ctx.derived.forOwner).toEqual([`等审批：Spec v1（${spec.id}｜审批 apr_rr1）`]);
-    expect(ctx.derived.forButler).toEqual([]);
+    // 阶段与实况的出入（owner 2026-12-18）：只陈述事实落差，不指定目标阶段——判断归管家。
+    expect(ctx.derived.forButler).toEqual([expect.stringContaining("阶段与实况可能有出入")]);
   });
 
   test("未送审的交付物派生为待办：给管家指到精确 id", () => {
@@ -57,6 +58,55 @@ describe("需求上下文：现算第一手事实", () => {
     expect(ctx.derived.forOwner).toEqual([`待裁决：Spec v1（${spec.id}）`]);
     expect(ctx.derived.forButler[0]).toContain(spec.id);
     expect(ctx.derived.forButler[0]).toContain("request-review");
+  });
+
+  test("阶段与实况的出入只陈述事实、不指定目标阶段（done/归档不出；判断归管家推理）", () => {
+    const requirement = routes.store.create({ title: "建页平台" });
+    routes.store.link(requirement.id, "msg_t1", "测试");
+    const live = [{ session: "ses_a", host: "claude-code", busy: true, label: "会话A" }];
+    const threads = { ses_a: "msg_t1" };
+    // 1) 材料在等裁决、阶段还在 design → 出入陈述：有材料在等裁决；不写死目标阶段。
+    const spec = routes.store.deliver(requirement.id, { kind: "design-doc", ref: "/tmp/spec.md", title: "Spec v1" });
+    let ctx = contexts({ sessions: live, threads }).of(requirement.id)!;
+    let line = ctx.derived.forButler.find((l) => l.includes("阶段与实况可能有出入"));
+    expect(line).toBeDefined();
+    expect(line!).toContain("有材料在等裁决");
+    expect(line!).toContain("由您");
+    expect(line).not.toMatch(/set-stage (design-review|dev|qa|done)/);
+
+    // 2) 最新交付已批准 + 会话在干活 → 出入陈述带上这个事实。
+    routes.store.reviewVerdict(requirement.id, spec.id, "approved", null);
+    ctx = contexts({ sessions: live, threads }).of(requirement.id)!;
+    line = ctx.derived.forButler.find((l) => l.includes("阶段与实况可能有出入"));
+    expect(line).toContain("已批准且这单还在干活/返工");
+
+    // 3) 验收清单在等裁决 → 出入陈述带上验收清单事实。
+    routes.store.deliver(requirement.id, { kind: "checklist", ref: "/tmp/list.md", title: "验收清单" });
+    ctx = contexts({ sessions: live, threads }).of(requirement.id)!;
+    line = ctx.derived.forButler.find((l) => l.includes("阶段与实况可能有出入"));
+    expect(line).toContain("验收清单《验收清单》在等裁决");
+
+    // 4) 阶段到 done → 一律不出出入陈述。
+    routes.store.patch(requirement.id, { stage: "done" });
+    ctx = contexts({ sessions: live, threads }).of(requirement.id)!;
+    expect(ctx.derived.forButler.some((l) => l.includes("阶段与实况可能有出入"))).toBe(false);
+  });
+
+  test("幽灵「回答：」退场（owner 2026-12-19 大洪荒漂流案）：需求 done 后旧回答待办剔除，未 done 的保留", () => {
+    const requirement = routes.store.create({ title: "漂流" });
+    const ctxDone = contexts({
+      ledger: () => ({
+        todos: { on_person: ["回答：世界观基调取哪种？", "回答：美术风格走哪条线？", "处理失败的会话：x"] },
+      }),
+    }).of(requirement.id)!;
+    routes.store.patch(requirement.id, { stage: "done" });
+    const after = contexts({
+      ledger: () => ({
+        todos: { on_person: ["回答：世界观基调取哪种？", "回答：美术风格走哪条线？"] },
+      }),
+    }).of(requirement.id)!;
+    expect(after.todos.onPerson).toEqual([]);
+    void ctxDone;
   });
 
   test("主人忽略过的交付物：上下文标已忽略，不再派生待裁决/挂 request-review", () => {

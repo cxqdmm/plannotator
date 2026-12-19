@@ -72,6 +72,8 @@ export interface LedgerTodoFacts {
   timeline?: readonly { at?: string; kind?: string; summary?: string }[];
   /** 最近一次回顾时间（没有为 null）。 */
   lastReviewAt?: string | null;
+  /** 需求当前阶段（owner 2026-12-19「大洪荒漂流案」）：done 后旧「回答：」待办是幽灵欠账。 */
+  stage?: string | null;
 }
 
 /** 台账待办和现况对账：台账只记历史事件，很多后续事件没清它 → 读取时按现况剔掉
@@ -120,6 +122,10 @@ export function reconcileLedgerTodos(
     if (item.startsWith("看批注并决定下一步：")) return !(workAfterVerdict || anyBusy);
     // 交付已全部有结论（已批准/已退回/已忽略）→ 旧的「审阅：…」待办退场，不再挂账。
     if (item.startsWith("审阅：") && facts.deliverables.length > 0 && facts.deliverables.every((entry) => entry.verdict !== null)) return false;
+    // 需求已完成 → 旧「回答：…」待办是幽灵欠账（owner 2026-12-19 大洪荒漂流案）：worker 提问
+    // 挂过账，随后主人批准结项、worker 自评「不阻塞」收工——问题球没了、没人再等答案，只剩
+    // 台账里两条「等你」吓唬人（档案看起来像卡住）。主人想答随时在线程回，不再记账。
+    if (item.startsWith("回答：") && facts.stage === "done") return false;
     return true;
   });
   const onSession = rawSession.filter((item) => {
@@ -261,6 +267,7 @@ export function createRequirementContexts(deps: RequirementContextDeps) {
       sessions,
       timeline: ledger?.timeline ?? [],
       lastReviewAt: ledger?.review?.at ?? null,
+      stage: requirement.stage,
     });
     const todos = {
       onPerson: reconciled.onPerson.filter((item) => !item.startsWith("审阅：")),
@@ -281,6 +288,27 @@ export function createRequirementContexts(deps: RequirementContextDeps) {
     }
 
     const changes = requirement.changes ?? [];
+    // 阶段与实况的出入（owner 2026-12-18「状态不会变」→「不写死映射，让厂长推理」）：
+    // 只陈述事实落差、不指定目标阶段——推不推、推到哪由管家按这单的实际进程判断
+    // （set-stage 直接允许档：不出审批卡、不出【等你】）。此前中间阶段无人认领、收敛
+    // 启发式又把中间批准当终局，单子才会「需求设计 → 已完成」两头跳。
+    if (requirement.archived_at == null && requirement.stage !== "done") {
+      const anyPending = deliverables.some((entry) => entry.verdict === null);
+      const latest = deliverables[0] ?? null;
+      const openChanges = changes.some((change) => change.open);
+      const working = sessions.some((session) => session.busy === true);
+      const mismatches: string[] = [];
+      if (requirement.stage === "design" && anyPending) mismatches.push("有材料在等裁决");
+      if ((requirement.stage === "design" || requirement.stage === "design-review") && latest?.verdict === "approved" && (openChanges || working)) {
+        mismatches.push(`最新交付《${latest.title}》已批准且这单还在干活/返工`);
+      }
+      if (latest?.kind === "checklist" && latest.verdict === null && requirement.stage !== "qa" && requirement.stage !== "code-review") {
+        mismatches.push(`验收清单《${latest.title}》在等裁决`);
+      }
+      if (mismatches.length > 0) {
+        derived.forButler.push(`阶段与实况可能有出入（阶段＝${requirementStageLabel(requirement.stage)}）：${mismatches.join("；")}——要不要 set-stage、推到哪，由您按这单的实际进程推理（没有固定映射；直接允许档，不算打扰）`);
+      }
+    }
     return {
       req,
       title: requirement.title,
