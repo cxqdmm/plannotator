@@ -107,6 +107,14 @@ function FactoryPage() {
     };
   }, [qc]);
   const { requirements, archived } = useRequirements(true, subscribeRequirementFrames);
+  // 线程 → 人话标题（owner 2026-12-19「看门狗裸奔 msg_ id 看不懂」）：需求标题优先，退回会话行的名字。
+  const threadTitle = useMemo(() => {
+    const byThread = new Map<string, string>();
+    for (const row of rowsByThread.values()) if (row.subject?.trim()) byThread.set(row.thread_id, row.subject.trim());
+    for (const r of requirements ?? []) for (const t of r.threads ?? []) byThread.set(t, r.title);
+    return byThread;
+  }, [rowsByThread, requirements]);
+
   const { data, reloadCore } = useFactoryData();
   const worldRef = useRef<FactoryWorld | null>(null);
   /** 功能面板弹层的滚动容器：换面板/换需求时滚回顶部（从档案底部跳电报时不至于落到半截）。 */
@@ -670,7 +678,18 @@ function FactoryPage() {
                   onDossier={(req) => openPanel('dossier', req)}
                 />
               )}
-              {panel === 'watchdog' && <WatchdogPanel entries={data.trace} />}
+              {panel === 'watchdog' && (
+                <WatchdogPanel
+                  entries={data.trace}
+                  titleOf={(t) => {
+                    const exact = threadTitle.get(t);
+                    if (exact) return exact;
+                    for (const [id, title] of threadTitle) if (id.startsWith(t)) return title; // 旧电报里截断的 id 前缀
+                    return null;
+                  }}
+                  onOpenThread={(t) => setSessionThread(t)}
+                />
+              )}
               {panel === 'trace' && (
                 <TracePanel
                   entries={data.trace}

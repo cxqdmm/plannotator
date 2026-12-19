@@ -969,7 +969,7 @@ export function DlvPanel({ entries, onToast }: { entries: DlvEntry[]; onToast: (
         <span className="fct-dlv-hero-ico" aria-hidden="true">🧺</span>
         <div className="fct-dlv-hero-txt">
           <b>草原上收下来的成果</b>
-          <p>每件交付物是一颗果实：可以去审阅、用系统程序打开，或定位到文件夹。</p>
+          <p>每件交付物是一颗果实：可以去审阅、在浏览器预览，或打开所在文件夹。</p>
         </div>
         <span className="fct-dlv-count">{entries.length} 件</span>
       </div>
@@ -1006,8 +1006,22 @@ export function DlvPanel({ entries, onToast }: { entries: DlvEntry[]; onToast: (
                 >
                   审阅
                 </button>
-                <button type="button" className="fct-dlvc-btn" onClick={() => open(entry, false)}>打开</button>
-                <button type="button" className="fct-dlvc-btn" onClick={() => open(entry, true)}>定位</button>
+                <button
+                  type="button"
+                  className="fct-dlvc-btn"
+                  title="浏览器预览：md/html 在新标签页看，其它类型交给系统默认程序"
+                  onClick={() => open(entry, false)}
+                >
+                  预览
+                </button>
+                <button
+                  type="button"
+                  className="fct-dlvc-btn"
+                  title="打开所在文件夹：资源管理器打开并选中这个文件"
+                  onClick={() => open(entry, true)}
+                >
+                  打开文件夹
+                </button>
               </div>
             </article>
           );
@@ -1097,18 +1111,20 @@ export function ShipPanel({
 
 /* ═══ 投递看门狗 ═══ */
 
-export function WatchdogPanel({ entries }: { entries: InboxButlerTraceEntry[] }) {
+export function WatchdogPanel({ entries, titleOf, onOpenThread }: { entries: InboxButlerTraceEntry[]; /** 线程 → 人话标题（需求标题，退回会话名）；看门狗行不再裸奔 msg_ id（owner 2026-12-19「压根看不懂」）。 */ titleOf?: (thread: string) => string | null; /** 点行打开该会话弹框。 */ onOpenThread?: (thread: string) => void }) {
   /* 保安牌回归保安牌（owner 2026-12-12「看门狗和电报的区别」）:只答「现在有没有会话
    * 没接住转达」——按会话聚合、只看最近 24 小时;同一会话连环吠算一处,带次数徽。
    * 历史账在电报里,这里不翻。 */
   const DAY_MS = 24 * 60 * 60_000;
   const recent = entries.filter((entry) => Date.now() - Date.parse(entry.at) < DAY_MS);
   const hits = recent.filter((entry) => entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted');
-  // 按会话聚合:summary 里「thread msg_xxx」即吠的对象。
+  // 按会话聚合：吠的对象优先取 refs.thread（完整 id；summary 里的 thread id 是截断的展示文本，
+  // 拿它对不上需求/会话标题——owner 2026-12-19「看门狗裸奔 msg_ id 看不懂」的另一半根因），
+  // 旧记录没有 refs 再退回从 summary 里抠（截断前缀，标题解析靠前缀匹配兜底）。
   const byThread = new Map<string, { thread: string; last: InboxButlerTraceEntry; count: number }>();
   for (const entry of hits) {
     const m = /thread (msg_[A-Za-z0-9]+)/.exec(entry.summary);
-    const thread = m?.[1] ?? 'unknown';
+    const thread = entry.refs?.thread ?? m?.[1] ?? 'unknown';
     const found = byThread.get(thread);
     if (found) {
       found.count += 1;
@@ -1131,15 +1147,26 @@ export function WatchdogPanel({ entries }: { entries: InboxButlerTraceEntry[] })
       {sessions.length === 0 && <p className="fct-fnnote" style={{ marginTop: 4 }}>今天没有超时 🎉</p>}
       {sessions.length > 0 && (
         <div className="fct-doglist">
-          {sessions.map(({ thread, last, count }) => (
-            <p key={thread}>
-              <span className="paw" aria-hidden="true">🐾</span>
-              <span className="tm">{timeWord(last.at)}</span>
-              <span className="th">会话 {thread.slice(0, 14)}…</span>
-              {count > 1 && <span className="cnt">×{count}</span>}
-              <span className="hint">{timeWord(last.at)} 吠的,话还没被接住</span>
-            </p>
-          ))}
+          {sessions.map(({ thread, last, count }) => {
+            const title = titleOf?.(thread) ?? null;
+            const label = title?.trim() || `会话 ${thread.slice(0, 14)}…`;
+            return (
+              <p key={thread}>
+                <span className="paw" aria-hidden="true">🐾</span>
+                <span className="tm">{timeWord(last.at)}</span>
+                <button
+                  type="button"
+                  className="th"
+                  title={title ? `${title}（${thread}）` : thread}
+                  onClick={() => onOpenThread?.(thread)}
+                >
+                  {label}
+                </button>
+                {count > 1 && <span className="cnt">叫了 {count} 次</span>}
+                <span className="hint">派的话 5 分钟没人接（最近 {timeWord(last.at)}）</span>
+              </p>
+            );
+          })}
         </div>
       )}
     </>

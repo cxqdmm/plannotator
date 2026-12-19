@@ -904,7 +904,13 @@ body.fct-bench-open .ib-workbench-rail { border-right: 1px solid var(--border); 
 }
 .fct-doglist .paw { font-size: 11px; flex: none; opacity: 0.7; }
 .fct-doglist .tm { color: var(--muted-foreground); font-size: 10px; font-variant-numeric: tabular-nums; flex: none; }
-.fct-doglist .th { font-weight: 600; flex: none; }
+.fct-doglist .th {
+  font-weight: 700; flex: none; max-width: 46%;
+  border: 0; background: none; padding: 0; font: inherit; color: inherit;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer; text-decoration: underline dotted rgba(75, 61, 51, 0.35); text-underline-offset: 3px;
+}
+.fct-doglist .th:hover { color: #3a6e39; }
 .fct-doglist .cnt {
   flex: none; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
   background: color-mix(in srgb, var(--fct-red) 14%, transparent); color: color-mix(in oklch, var(--fct-red) 75%, var(--foreground)); line-height: 15px;
