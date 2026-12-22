@@ -15,12 +15,14 @@ export const SUN_LIGHT = 0xfff6cf;
 export const HILL_FAR = 0xb8e69c;
 export const HILL_MID = 0x9bd980;
 
-export const GRASS = 0x7bc964;
-export const GRASS_LIGHT = 0x94d97c;
-export const GRASS_DARK = 0x69ba55;
+// 草地基调（owner 2026-12-22 三轮：「土色不好看」）：嫩草黄绿——比原版饱和草绿
+// 降饱和、提亮、偏黄，像春天新草坪；绿还是主角，但柔和耐看，不刺眼也不发土。
+export const GRASS = 0xcbe3a4;        // 嫩草黄绿（主地面）
+export const GRASS_LIGHT = 0xdcefc0;  // 阳光草坪（高光/上缘）
+export const GRASS_DARK = 0xb6d38e;   // 深一档的黄绿（下缘/阴影）
 
-export const PATH = 0xf3e4bd;
-export const PATH_EDGE = 0xd6bb8d;
+export const PATH = 0xf2e7c2;         // 浅奶路（亮路配绿地，像草坪上的小径）
+export const PATH_EDGE = 0xd6c08e;
 
 export const WOOD = 0xd2a06d;
 export const WOOD_DARK = 0xa87546;

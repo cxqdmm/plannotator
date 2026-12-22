@@ -1692,7 +1692,7 @@ body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; widt
 
 /* ═══ 2D 青青草原 SVG/DOM 场景（owner 2026-12-16「2D 改 SVG DOM」）═══
    静态整幅 SVG；动效优先 CSS（transform/opacity），只有机器人关节/木牌落位才跑轻量 JS 循环。 */
-.fct-svg-mount { position: absolute; inset: 0; overflow: hidden; background: #7bc964; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.fct-svg-mount { position: absolute; inset: 0; overflow: hidden; background: #cbe3a4; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
 .fct-svg-mount.is-dragging { cursor: grabbing; }
 .fct-svg-camera { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; transform-origin: 0 0; will-change: transform; }
 .fct-svg-world { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; }
