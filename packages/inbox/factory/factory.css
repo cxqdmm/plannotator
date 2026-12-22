@@ -1833,7 +1833,9 @@ body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; widt
 .svg-worker.mode-water .svg-w-drops, .svg-worker.mode-feed .svg-w-drops { display: inline; }
 .svg-worker .svg-drops-water, .svg-worker .svg-drops-feed { display: none; }
 .svg-worker.mode-water .svg-drops-water { display: inline; }
+/* 挖土粒子（owner 2026-12-22）：铲下溅的土屑——暖棕色小点 */
 .svg-worker.mode-feed .svg-drops-feed { display: inline; }
+.svg-worker.mode-feed .svg-drops-feed .svg-drop { fill: #c9a06d; }
 .svg-worker .svg-drop { opacity: 0; animation: svg-drop 1.1s linear infinite; }
 /* 头上「等你」数字徽章（owner 2026-12-17）：名下有未读等你留言才亮，点击直达该需求的等你面板 */
 .svg-w-badge { display: none; pointer-events: all; cursor: pointer; transform-box: fill-box; transform-origin: 50% 50%; }

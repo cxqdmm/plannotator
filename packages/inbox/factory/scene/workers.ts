@@ -8,7 +8,6 @@ import {
   BUTTER_DARK,
   CREAM,
   INK,
-  LEAF_DARK,
   ROBOT_BLUE,
   ROBOT_BLUE_DARK,
   ROBOT_CREAM,
@@ -157,8 +156,9 @@ function workerMarkup(accent: number): string {
   // 水滴 / 肥料粒
   let water = '';
   for (let k = 0; k < 4; k++) water += `<circle class="svg-drop" cx="${26 + k * 3}" cy="-20" r="${2.2 + k * 0.25}" fill="#9fe0ff"/>`;
+  // 挖土溅起的土屑（owner 2026-12-22）：颜色交给 CSS（mode-feed 下统一暖棕），markup 只管位置。
   let feed = '';
-  for (let k = 0; k < 4; k++) feed += `<circle class="svg-drop" cx="${22 + k * 4}" cy="-20" r="2.1" fill="${hex(k % 2 === 0 ? BUTTER : LEAF_DARK)}"/>`;
+  for (let k = 0; k < 4; k++) feed += `<circle class="svg-drop" cx="${22 + k * 4}" cy="-20" r="2.1"/>`;
   s += `<g class="svg-w-drops"><g class="svg-drops-water">${water}</g><g class="svg-drops-feed">${feed}</g></g>`;
   s += `<text class="svg-worker-zzz" x="12" y="-68" font-size="13" font-weight="800" fill="${hex(ROBOT_BLUE_DARK)}" stroke="${hex(CREAM)}" stroke-width="3" paint-order="stroke fill">z</text>`;
   // 头上「等你」数字徽章（owner 2026-12-17「每个机器人头上展示数字标记，一眼看到谁有问题」）：
@@ -346,7 +346,7 @@ export function createWorkers(layer: SVGGElement, overlay: HTMLElement, hooks: W
         let wantWrNear = 0;
         let wantLean = moving ? 0.035 : 0;
         let wantHead = 0;
-        let gardening: 'water' | 'feed' | null = null;
+        let gardening: 'water' | 'feed' | 'dig' | null = null;
         const dozing = !worker.working && !moving && worker.cheer <= 0;
         if (worker.cheer > 0) {
           worker.cheer = Math.max(0, worker.cheer - dt);
@@ -359,26 +359,17 @@ export function createWorkers(layer: SVGGElement, overlay: HTMLElement, hooks: W
           wantLean = -0.02;
           wantHead = -0.12;
         } else if (worker.working && !moving) {
-          gardening = Math.floor(t / 6 + worker.seed * 2.7) % 2 === 1 ? 'feed' : 'water';
-          if (gardening === 'water') {
-            wantShNear = -1.05 + stepped(t, 1.9, worker.seed) * 0.24;
-            wantElNear = 0.48 - stepped(t, 1.9, worker.seed + 0.7) * 0.18;
-            wantWrNear = 0.35 + stepped(t, 1.9, worker.seed + 1.4) * 0.15;
-            wantShFar = 0.12;
-            wantElFar = -0.2;
-            wantLean = 0.055;
-            wantHead = 0.12 + stepped(t, 1.9, worker.seed + 2) * 0.025;
-            lift += Math.abs(stepped(t, 3.8, worker.seed)) * 0.5;
-          } else {
-            wantShNear = -0.82 + stepped(t, 5.2, worker.seed) * 0.34;
-            wantElNear = 0.62 + stepped(t, 5.2, worker.seed + 1.1) * 0.3;
-            wantWrNear = 0.15 + stepped(t, 5.2, worker.seed + 2.2) * 0.18;
-            wantShFar = 0.1;
-            wantElFar = -0.25;
-            wantLean = 0.075;
-            wantHead = 0.16 + stepped(t, 5.2, worker.seed + 0.5) * 0.03;
-            lift += Math.abs(stepped(t, 5.2, worker.seed)) * 1.1;
-          }
+          // 挖土（owner 2026-12-22「别浇水了，就挖土」）：统一一个动作——持小铲刨地，
+          // 节奏用铲挖的起伏（抬铲→落铲），不再分浇水/施肥两态。
+          gardening = 'dig';
+          wantShNear = -0.82 + stepped(t, 5.2, worker.seed) * 0.34;
+          wantElNear = 0.62 + stepped(t, 5.2, worker.seed + 1.1) * 0.3;
+          wantWrNear = 0.15 + stepped(t, 5.2, worker.seed + 2.2) * 0.18;
+          wantShFar = 0.1;
+          wantElFar = -0.25;
+          wantLean = 0.075;
+          wantHead = 0.16 + stepped(t, 5.2, worker.seed + 0.5) * 0.03;
+          lift += Math.abs(stepped(t, 5.2, worker.seed)) * 1.1;
         }
         if (dozing) {
           wantLean = 0.04;
@@ -412,10 +403,10 @@ export function createWorkers(layer: SVGGElement, overlay: HTMLElement, hooks: W
         applyPose(worker, lift);
 
         // 工具 / 水滴 / 停机
-        worker.can.style.display = gardening === 'water' ? '' : 'none';
-        worker.trowel.style.display = gardening === 'feed' ? '' : 'none';
-        worker.el.classList.toggle('mode-water', gardening === 'water');
-        worker.el.classList.toggle('mode-feed', gardening === 'feed');
+        worker.can.style.display = 'none';  // 浇水壶退役（owner 2026-12-22）：只挖土。
+        worker.trowel.style.display = gardening === 'dig' ? '' : 'none';
+        worker.el.classList.toggle('mode-water', false);
+        worker.el.classList.toggle('mode-feed', gardening === 'dig');
         worker.el.classList.toggle('mode-idle', gardening === null);
         worker.el.classList.toggle('is-dozing', dozing);
         if (worker.hover) worker.name.setPos(worker.x, worker.y - 88);
