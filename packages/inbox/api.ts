@@ -7,7 +7,7 @@
 
 import type { InboxCloudAgentView, InboxCloudPreset, InboxCloudSetup } from '@plannotator/core/inbox-cloud';
 import type { InboxSidebarLayout } from '@plannotator/core/inbox-sidebar';
-import type { DecisionDataSummary, InboxAgentsGroup, InboxAgentFaceChange, InboxPriorityBefore } from '@plannotator/core/inbox-types';
+import type { DecisionDataSummary, InboxAgentsGroup, InboxAgentFaceChange, InboxPriorityBefore, InboxProjectGitState } from '@plannotator/core/inbox-types';
 import type { FaviconStyle } from '@plannotator/core/favicon';
 import type { InboxShowMeTarget } from '@plannotator/core/inbox-review';
 import type { SystemSetup, SystemSetupAnswer, SystemSetupInput } from '@plannotator/core/inbox-system-setup';
@@ -1633,6 +1633,8 @@ export const inboxApi = {
   /** Set picture… (letter marks): an image as a data: URL, or null to take it away. Answers the project with its `picture`. */
   setProjectPicture: (projectId: string, picture: string | null) =>
     post<{ project: ProjectFolder | null }>(projectUrl(projectId, `/picture`), { picture }),
+  /** 项目根目录的轻量 git 状态（未提交改动 / 未推送提交），项目名旁的一眼提示用（owner 2026-12-23）。 */
+  projectGitState: (projectId: string) => get<{ state: InboxProjectGitState }>(projectUrl(projectId, `/git-state`)),
   /** Combine a project into another, or undo that (null): answers the project the person now sees. */
   combineProject: (projectId: string, into: string | null) =>
     post<{ project: ProjectFolder | null }>(projectUrl(projectId, `/combine`), { into }),

@@ -277,6 +277,31 @@ export interface InboxProject {
 }
 
 /**
+ * 项目根目录的轻量 git 状态（owner 2026-12-23「不知道项目有没有未提交改动/未推送提交」）：
+ * 给项目名旁的一眼提示用——工作区有多少处未提交改动、本地领先/落后上游几个提交。
+ * 只看这四五项；详细差异留给代码评审。
+ */
+export interface InboxProjectGitState {
+  /** 项目根目录是不是 git 仓库（false 时其余字段全为零值，界面不显示提示）。 */
+  repo: boolean;
+  /** 当前分支；detached HEAD 时为 null。 */
+  branch: string | null;
+  /** 跟踪的上游（如 origin/chinese-fork），没有为 null。 */
+  upstream: string | null;
+  /** 工作区未提交的文件总数（已暂存 + 未暂存 + 未跟踪，同一文件只算一次）。 */
+  changed: number;
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  /** 本地领先上游的提交数（未推送）；无上游时按「不在任何远程分支上的提交」估算。 */
+  ahead: number;
+  /** 落后上游的提交数（未拉取）。 */
+  behind: number;
+  /** 这次检查的时间（ISO）。 */
+  checked_at: string;
+}
+
+/**
  * The repository a project's git `origin` names (#1840): its path on the
  * forge (`owner/repo`, or a GitLab `group/sub/project`) and the remote's host,
  * null when the host did not parse. The window links bare `#123` refs with it.

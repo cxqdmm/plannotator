@@ -159,6 +159,7 @@ import { INBOX_REPLY_SKILL_AUDIENCE, annotationSkillTexts, inboxSkillFilter, inb
 import { fetchSkillCatalog, getCachedSkillCatalog } from '@plannotator/ui/utils/skillCatalog';
 import { type ActionMark } from './ActionChecklist';
 import { Tip } from './Tip';
+import { ProjectGitHint } from './ProjectGitHint';
 import { ReplyQuoteLine, SentQuoteLine } from './ReplyQuote';
 import { arrowQuotesWhole, quoteToSend, selectedWordsIn } from '../replyQuote';
 import { useReplyQuote } from '../useReplyQuote';
@@ -4826,6 +4827,8 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
                     <span className="ib-phproj-t">{headerProject.name}</span>
                   </span>
                 </Tip>
+                {/* 项目名旁的一眼 git 状态（owner 2026-12-23）：有没有未提交改动 / 没推送的提交。 */}
+                <ProjectGitHint projectId={thread.project.id} />
                 <span className="ib-vsep" aria-hidden="true" />
               </>
             )}

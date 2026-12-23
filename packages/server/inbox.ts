@@ -205,6 +205,7 @@ import { markPlannotatorResponse, withPlannotatorServerHeader } from "./plannota
 import { createInboxMcpServer, INBOX_BOARD_OFF_TEXT, INBOX_STEPS_OFF_TEXT, type InboxMcpContext } from "./inbox-mcp";
 import { guidePullKey, inboxGuideFileContents, inboxGuideRoute, readInboxReviewSnapshot } from "./inbox-guides";
 import { createInboxRepoCache } from "./inbox-repos";
+import { createProjectGitStateCache } from "./inbox-project-git";
 import { createGitlabHosts, unnamedForgeHost, type GitlabHosts } from "./inbox-gitlab-hosts";
 import { classifyForgeHost, normalizeForgeHost } from "@plannotator/core/forge-refs";
 import { systemSetupRoute } from "./inbox-system-setup";
@@ -1357,6 +1358,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   // resolved for every known project once the server listens (below) and
   // when a project is first seen, never while a request waits (inbox-repos.ts).
   const repos = createInboxRepoCache(options.readProjectRepo ? { read: options.readProjectRepo } : {});
+  // 项目根目录的轻量 git 状态（未提交改动 / 未推送提交），项目名旁的提示用；共享短缓存。
+  const projectGitStates = createProjectGitStateCache();
   const gitlabHosts = options.gitlabHosts ?? createGitlabHosts(options.refRunner ? { run: options.refRunner } : {});
   const learnGitlabRemote = (repo: { host: string | null } | null): Promise<void> => (unnamedForgeHost(repo?.host) ? gitlabHosts.refresh().catch(() => undefined) : Promise.resolve());
   const gitlabRemote = (host: string | null): boolean => {
@@ -7615,6 +7618,21 @@ data: {}\n\n`)) : () => {};
         }
         store.renameProject(projectId, body.name as string | null);
         return json({ project: projectFolders().find((p) => p.id === projectId) ?? null });
+      }
+
+      // 项目根目录的轻量 git 状态（owner 2026-12-23「不知道项目有没有未提交改动/未推送提交」）：
+      // 只读 GET，窗口的项目名提示用（inbox-project-git.ts）。和图片一样只在本机窗口可读，不走设备门。
+      const projectGitStateMatch = /^\/api\/inbox\/projects\/([A-Za-z0-9_]+)\/git-state$/.exec(path);
+      if (projectGitStateMatch) {
+        if (req.method !== "GET") return json({ error: "Use GET." }, 405);
+        if (!isSameOriginOrNoOrigin(origin, req.headers.get("host") ?? "", req.headers.get("sec-fetch-site"))) {
+          return json({ error: "Cross-origin requests are not accepted.", code: "cross_origin" }, 403);
+        }
+        const projectId = projectGitStateMatch[1]!;
+        if (!isInboxId("prj", projectId)) throw new InboxError("validation_error", "A project id (prj_).", { field: "project" });
+        const project = store.project(store.canonicalProjectId(projectId)) ?? store.project(projectId);
+        if (!project) throw new InboxError("project_not_found", `No project ${projectId}.`);
+        return json({ state: await projectGitStates.get(project.root) });
       }
 
       // A project's letter-mark picture (approval "inbox-letter-marks"; inbox-project-pictures.ts). GET: the picture
