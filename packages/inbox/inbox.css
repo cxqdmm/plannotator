@@ -3367,6 +3367,11 @@ button.ib-vtime:hover { background: color-mix(in oklch, var(--primary) 22%, tran
 .pn-inbox .ib-pgit-i.is-clean { color: oklch(0.58 0.13 150); }
 .ib-pgit-tip { display: flex; flex-direction: column; gap: 2px; }
 .ib-pgit-tip-more { opacity: 0.7; font-size: 0.92em; }
+/* 项目名旁的「在 VS Code 打开」按钮（owner 2026-12-23）：装了 VS Code 才出现，和项目名 chip 同高同底色。 */
+.pn-inbox .ib-pvscode { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 28px; padding: 0 9px 0 7px; border: 0; border-radius: 7px; background: var(--ib-band, var(--muted)); color: var(--muted-foreground); font: inherit; font-size: var(--ib-fs-11-5, 11.5px); font-weight: 600; white-space: nowrap; cursor: pointer; transition: background 120ms ease-out, color 120ms ease-out; }
+.pn-inbox .ib-pvscode:hover { background: var(--muted); color: var(--foreground); }
+.pn-inbox .ib-pvscode:disabled { opacity: 0.6; cursor: default; }
+.pn-inbox .ib-pvscode .ib-appic { width: 14px; height: 14px; display: block; flex: none; }
 .pn-inbox .ib-ptool { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 7px; font-size: var(--ib-fs-12-5, 12.5px); color: var(--muted-foreground); white-space: nowrap; }
 .pn-inbox .ib-ptool:hover { background: var(--muted); color: var(--foreground); }
 @media (prefers-reduced-motion: reduce) {

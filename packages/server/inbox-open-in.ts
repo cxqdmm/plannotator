@@ -83,6 +83,8 @@ import type { InboxPullFile } from "./inbox-pulls";
 export const INBOX_OPEN_IN_PATH = "/api/inbox/open-in";
 export const INBOX_OPEN_IN_APPS_PATH = "/api/inbox/open-in/apps";
 export const INBOX_OPEN_IN_FILE_PATH = "/api/inbox/open-in/file";
+/** 在编辑器里打开整个项目文件夹（owner 2026-12-23「快速在 VS Code 打开项目」）：`{ project_id, app_id }`，只接受编辑器。 */
+export const INBOX_OPEN_IN_PROJECT_PATH = "/api/inbox/open-in/project";
 export const INBOX_OPEN_IN_CODE_PATH = "/api/inbox/open-in/file/code";
 /**
  * A file an agent's message names, for the pane (approval "inbox-file-refs-open-viewer"): its text or kind, an image's
@@ -599,6 +601,30 @@ export function createInboxOpenInRoute(context: InboxOpenInRouteContext) {
   };
 
   /** Launch what the per-kind policy allows and this computer has: the app first, nothing is opened for a refusal. */
+  /**
+   * 在编辑器里打开一个项目的根目录（owner 2026-12-23「快速在 VS Code 打开项目」）：
+   * 只认项目 id（根目录由项目记录给出，请求里不出现路径），只认编辑器类应用（vscode/cursor/…，不是终端或默认程序）。
+   * 和附件打开一样只在装上、本机可用的应用里选；启动走 launcher，测试能记录而不真起应用。
+   */
+  const projectRoute = async (req: Request): Promise<Response> => {
+    if (req.method !== "POST") return json({ error: "Use POST." }, 405);
+    const body = await readBody(req);
+    if (checkServerSession(body, serverSession) === "mismatch") return json(serverSessionMismatchBody(INBOX_SERVER_SESSION_MISMATCH_ERROR), 409);
+    const projectId = body.project_id;
+    if (typeof projectId !== "string" || !/^prj_[A-Za-z0-9]+$/.test(projectId)) throw new InboxError("validation_error", "project_id: a project id.", { field: "project_id" });
+    const project = store.project(store.canonicalProjectId(projectId));
+    if (!project) throw new InboxError("project_not_found", `No project ${projectId}.`);
+    if (!existsSync(project.root)) throw new InboxError("folder_not_found", `No folder ${project.root}.`);
+    const appId = body.app_id;
+    if (typeof appId !== "string" || appId === "") throw new InboxError("validation_error", "app_id: an editor's id.", { field: "app_id" });
+    const app = getOpenInApp(appId);
+    if (!app || app.kind !== "editor") throw new InboxError("open_not_allowed", `${appId} is not an editor the Inbox opens projects in.`);
+    if (!inboxApps(launcher).some((available) => available.id === app.id)) {
+      throw new InboxError("app_not_available", `${app.label} is not installed on this computer.`);
+    }
+    return json(await launcher.openWithApp(app, project.root));
+  };
+
   const launch = async (appId: string, target: { name: string; kind: unknown; path: string }, line?: number, check?: () => Promise<void>): Promise<Response> => {
     const policy = inboxOpenInPolicy(target, launcher.platform);
     const app = appId === INBOX_OPEN_IN_DEFAULT_APP ? null : getOpenInApp(appId);
@@ -625,11 +651,12 @@ export function createInboxOpenInRoute(context: InboxOpenInRouteContext) {
     if (path === INBOX_OPEN_IN_VIEW_PATH) return viewRoute(req);
     if (path === INBOX_OPEN_IN_RAW_PATH) return rawRoute(req);
     if (path === INBOX_OPEN_IN_ATTACH_PATH) return attachRoute(req);
-    if (path !== INBOX_OPEN_IN_PATH && path !== INBOX_OPEN_IN_APPS_PATH && path !== INBOX_OPEN_IN_FILE_PATH) return null;
+    if (path !== INBOX_OPEN_IN_PATH && path !== INBOX_OPEN_IN_APPS_PATH && path !== INBOX_OPEN_IN_FILE_PATH && path !== INBOX_OPEN_IN_PROJECT_PATH) return null;
     // Launching an app changes this computer: never through the tailnet.
     if (via === "tailnet") return localOnly();
 
     if (path === INBOX_OPEN_IN_FILE_PATH) return fileRoute(req);
+    if (path === INBOX_OPEN_IN_PROJECT_PATH) return projectRoute(req);
 
     if (path === INBOX_OPEN_IN_APPS_PATH) {
       if (req.method !== "GET") return json({ error: "Use GET." }, 405);

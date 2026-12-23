@@ -132,6 +132,31 @@ describe("Inbox Open in: the launch route", () => {
     expect((await fetch(`http://127.0.0.1:${server.port}/api/inbox/open-in/apps`, { method: "POST", body: "{}" })).status).toBe(405);
   });
 
+  test("在编辑器里打开整个项目（owner 2026-12-23）：vscode 打开项目根目录；只认编辑器、只认装了的、只认在册项目", async () => {
+    const { dataDir, project } = world();
+    const { launcher, launches } = recordingLauncher("mac", ["reveal", "vscode"]);
+    const server = await start(dataDir, { openInLauncher: launcher });
+    const prj = server.store.ensureProject({ name: "billing", root: project });
+    const post = (body: unknown) =>
+      fetch(`http://127.0.0.1:${server.port}/api/inbox/open-in/project`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const ok = await post({ project_id: prj.id, app_id: "vscode" });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true });
+    expect(launches).toEqual([{ how: "app", path: realpathSync(project), app: "vscode" }]);
+    // 不是编辑器（文件管理器、终端）/ 没装的编辑器 / 不存在的项目 / 不合法的 id：全部拒绝，且不再启动任何东西。
+    expect((await post({ project_id: prj.id, app_id: "reveal" })).status).toBe(422);
+    expect((await post({ project_id: prj.id, app_id: "terminal" })).status).toBe(422);
+    expect((await post({ project_id: prj.id, app_id: "cursor" })).status).toBe(422);
+    expect((await post({ project_id: "prj_nope", app_id: "vscode" })).status).toBe(404);
+    expect((await post({ project_id: "bad", app_id: "vscode" })).status).toBe(422);
+    expect((await fetch(`http://127.0.0.1:${server.port}/api/inbox/open-in/project`)).status).toBe(405);
+    expect(launches).toHaveLength(1);
+  });
+
   test("the per-kind policy: what each kind opens in, and every launch gets the record's realpath", async () => {
     const { dataDir, project } = world();
     const { launcher, launches } = recordingLauncher("mac");

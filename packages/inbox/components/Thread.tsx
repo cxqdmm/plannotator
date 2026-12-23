@@ -160,6 +160,7 @@ import { fetchSkillCatalog, getCachedSkillCatalog } from '@plannotator/ui/utils/
 import { type ActionMark } from './ActionChecklist';
 import { Tip } from './Tip';
 import { ProjectGitHint } from './ProjectGitHint';
+import { ProjectOpenButton } from './ProjectOpenButton';
 import { ReplyQuoteLine, SentQuoteLine } from './ReplyQuote';
 import { arrowQuotesWhole, quoteToSend, selectedWordsIn } from '../replyQuote';
 import { useReplyQuote } from '../useReplyQuote';
@@ -4827,7 +4828,8 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
                     <span className="ib-phproj-t">{headerProject.name}</span>
                   </span>
                 </Tip>
-                {/* 项目名旁的一眼 git 状态（owner 2026-12-23）：有没有未提交改动 / 没推送的提交。 */}
+                {/* 项目名旁的快速在 VS Code 打开（owner 2026-12-23）+ 一眼 git 状态。 */}
+                <ProjectOpenButton projectId={thread.project.id} projectName={headerProject.name} root={headerProject.root} onToast={onToast} />
                 <ProjectGitHint projectId={thread.project.id} />
                 <span className="ib-vsep" aria-hidden="true" />
               </>

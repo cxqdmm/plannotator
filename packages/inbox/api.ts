@@ -1846,6 +1846,9 @@ export const inboxApi = {
   /** "Open in": the file as it is now, in a catalog app or the default app, by the attachment's id (on this computer only). */
   openIn: (attachmentId: string, appId: string) =>
     post<{ ok: boolean; error?: string }>(inboxUrl('/open-in'), { attachment_id: attachmentId, app_id: appId }),
+  /** 在编辑器里打开一个项目的根目录（owner 2026-12-23「快速在 VS Code 打开项目」），只在本机启动。 */
+  openProjectIn: (projectId: string, appId: string) =>
+    post<{ ok: boolean; error?: string }>(inboxUrl('/open-in/project'), { project_id: projectId, app_id: appId }),
   /** A referenced file in its scope: whether it is on this computer, its real path and kind. 403 through the tailnet. */
   openInFileCheck: (scope: OpenInFileScope, path: string) =>
     get<{ found: boolean; path?: string; kind?: string }>(inboxUrl(`/open-in/file?${new URLSearchParams({ ...scope, path })}`)),
