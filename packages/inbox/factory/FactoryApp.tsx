@@ -78,10 +78,13 @@ function FactoryPage() {
   const list = useListModel(qc);
   const rowsByThread = useMemo(() => {
     const rows = [...(list?.sections ?? []).flatMap((section) => section.threads), ...(list?.snoozed ?? []), ...(list?.pins ?? [])];
-    // 已归档的会话不算活跃工人（归档后代理又写回来的 back_from_archive 仍算活跃）。
+    // 已归档的会话不算活跃工人（owner 2026-12-27「归档会话的机器人还停留在卡片上」）：
+    // 归档就是归档——此前 back_from_archive（归档后代理又写回一条）会让机器人复活，
+    // 结果主人明确归掉的会话（代理只是收尾回了句话）一直顶在花圃上。归档后想让工人
+    // 回来，重新开会话就是了；那条收尾消息仍留在会话里可查。
     const archived = (row: unknown): boolean => {
-      const value = row as { resolved_at?: unknown; back_from_archive?: unknown } | null;
-      return typeof value?.resolved_at === "string" && value.resolved_at !== "" && value.back_from_archive !== true;
+      const value = row as { resolved_at?: unknown } | null;
+      return typeof value?.resolved_at === "string" && value.resolved_at !== "";
     };
     return new Map(rows.filter((row) => !archived(row)).map((row) => [row.thread_id, row]));
   }, [list]);
