@@ -1,10 +1,10 @@
 /**
- * 数字化工厂（owner 2026-12-09「管家界面变成数字化工厂」→ 12-10「卡通 Q 版俯视 + 游戏的体验」）：
- * 需求卡=工单箱 / 执行会话=工人 / 管家=工头猫头鹰 / 待审批=签字台 / 交付物=出货带上的箱子 /
- * token=电表 / 轨迹=电报 / 归档=仓库。整页是一块会动的场景（scene/），HUD 与面板盖在上面。
+ * 数字化工厂（owner 2026-12-09「管家界面变成数字化工厂」→ 12-26「改成卡片式管理后台」）：
+ * 需求=花圃卡片 / 执行会话=卡片上的工人机器人 / 管家=看台上的猫头鹰 / 待审批=签字台 /
+ * 交付物=交付 / 轨迹=电报 / 归档=仓库。页面是卡片式管理后台（FactoryCards），面板弹框盖在上面。
  *
  * 这个文件只做接线：取数（useFactoryData / useRequirements）、把数据变成视图（model.ts）、
- * 把变化变成演出（diffViews → 场景）、面板开关。画在 scene/，零件在 FactoryPanels / FactoryHud。
+ * 面板开关。画在 FactoryCards，零件在 FactoryPanels / FactoryExtras。
  * 数据全走既有 API，现有管家页一字未动。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,14 +18,13 @@ import { subscribeRequirementFrames } from '../requirements/frames';
 import { EmbeddedThread } from '../requirements/EmbeddedThread';
 import { cardIdOf, relayCount, relayTierOf, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { archiveRequirement, startCodeReview } from '../requirements/api';
-import { FactoryScene } from './FactoryScene';
-import { ActionModal, FactoryHud, OrdersPanel, ProgressPanel, type ActionBucket, type Banner } from './FactoryHud';
-import { buildView, diffViews, type FactoryView, type FxEvent } from './model';
+import { FactoryCards } from './FactoryCards';
+import { ActionModal, OrdersPanel, ProgressPanel, type ActionBucket } from './FactoryExtras';
+import { buildView } from './model';
 import { PANEL_META, type PanelKey } from './panels';
 import { computeProgress, type Progress } from './progress';
 import { useFactoryData } from './useFactoryData';
 import { ChatPanel, ConfigPanel, DossierPanel, DlvPanel, IntakePanel, PowerPanel, ReviewPanel, ShipPanel, TracePanel, WaitingPanel, WatchdogPanel, timeWord, type ChatTurn, type FctProcess, type DlvEntry, type ModeAction } from './FactoryPanels';
-import type { FactoryWorld } from './scene/world';
 import './factory.css';
 
 const POP_ICON: Partial<Record<PanelKey, string>> = {
@@ -46,7 +45,6 @@ function plainExcerpt(text: string, max: number): string {
 }
 
 const SEEN_KEY = 'plannotator-factory-seen-achievements';
-const MUTE_KEY = 'plannotator-factory-muted';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -116,7 +114,6 @@ function FactoryPage() {
   }, [rowsByThread, requirements]);
 
   const { data, reloadCore } = useFactoryData();
-  const worldRef = useRef<FactoryWorld | null>(null);
   /** 功能面板弹层的滚动容器：换面板/换需求时滚回顶部（从档案底部跳电报时不至于落到半截）。 */
   const popcardRef = useRef<HTMLDivElement | null>(null);
 
@@ -339,14 +336,6 @@ function FactoryPage() {
       }),
     [data, requirements, rowsByThread, activeThreadIds, foremanText, noticeTurns, noticeRead, noticeDismissed, foremanBusyLive, foremanSleeping, presenceTick, waitingByReq],
   );
-  const prevView = useRef<FactoryView | null>(null);
-  useEffect(() => {
-    if (!view) return;
-    const events = diffViews(prevView.current, view);
-    prevView.current = view;
-    if (events.length > 0) worldRef.current?.fx(events);
-  }, [view]);
-
   /* ── 成长：经验 / 等级 / 成就全部现算；升级与新成就弹横幅、放礼花 ── */
   const today = new Date().toDateString();
   const progress = useMemo(
@@ -361,7 +350,13 @@ function FactoryPage() {
     // today 跨天时才要重算。
     [requirements, archived, data.approvals, view?.running, view?.tokens.sessions, today],
   );
-  const [banners, setBanners] = useState<Banner[]>([]);
+  const [toastMsg, setToastMsg] = useState<{ lead: string; id: number } | null>(null);
+  const toast = (lead: string) => setToastMsg({ lead, id: Date.now() });
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = setTimeout(() => setToastMsg(null), 4200);
+    return () => clearTimeout(timer);
+  }, [toastMsg]);
   const prevProgress = useRef<Progress | null>(null);
   useEffect(() => {
     // 需求还没读到时的空进度不算「上一刻」：否则数据一到就误报升级。
@@ -375,32 +370,14 @@ function FactoryPage() {
       if (fresh.length > 0) writeJson(SEEN_KEY, [...seen, ...fresh.map((entry) => entry.id)]);
       return;
     }
-    const events: FxEvent[] = [];
-    const next: Banner[] = [];
-    let id = Date.now();
-    if (progress.level > prev.level) {
-      events.push({ kind: 'levelup', level: progress.level, title: progress.title });
-      next.push({ id: id++, kind: 'levelup', text: `升级！Lv.${progress.level} · ${progress.title}` });
-    }
-    for (const entry of fresh) {
-      events.push({ kind: 'trophy', name: entry.name, icon: entry.icon });
-      next.push({ id: id++, kind: 'trophy', text: `解锁成就 · ${entry.name}` });
-    }
+    const words: string[] = [];
+    if (progress.level > prev.level) words.push(`升级！Lv.${progress.level} · ${progress.title}`);
+    for (const entry of fresh) words.push(`解锁成就 · ${entry.name}`);
     if (fresh.length > 0) writeJson(SEEN_KEY, [...seen, ...fresh.map((entry) => entry.id)]);
-    if (events.length > 0) {
-      worldRef.current?.fx(events);
-      setBanners((cur) => [...cur, ...next]);
-    }
+    if (words.length > 0) setToastMsg({ lead: words.join(' · '), id: Date.now() });
   }, [progress, requirements]);
-  useEffect(() => {
-    if (banners.length === 0) return;
-    const timer = setTimeout(() => setBanners((cur) => cur.slice(1)), 4500);
-    return () => clearTimeout(timer);
-  }, [banners]);
 
-  /* ── 选中 / 行动区 / 面板 ── */
-  const [selectedReq, setSelectedReq] = useState<string | null>(null);
-  const selected = view?.crates.find((crate) => crate.req === selectedReq) ?? null;
+  /* ── 行动区 / 面板 ── */
   const actions = useMemo(() => {
     const map = new Map<string, ActionBucket>();
     const ensure = (req: string): ActionBucket => {
@@ -415,7 +392,6 @@ function FactoryPage() {
     for (const group of data.groups) ensure(group.req).groups.push(group);
     return map;
   }, [data.queue, data.groups, view]);
-  const selectedAction = selectedReq ? actions.get(selectedReq) ?? null : null;
   const [actionModal, setActionModal] = useState<ActionBucket | null>(null);
 
   const [panel, setPanel] = useState<PanelKey | null>(null);
@@ -427,16 +403,8 @@ function FactoryPage() {
   const [sessionThread, setSessionThread] = useState<string | null>(null);
   const [engine, setEngine] = useState<'claude-code' | 'opencode' | null>(null);
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<{ lead: string; id: number } | null>(null);
-  const toast = (lead: string) => setToastMsg({ lead, id: Date.now() });
-  useEffect(() => {
-    if (!toastMsg) return;
-    const timer = setTimeout(() => setToastMsg(null), 4200);
-    return () => clearTimeout(timer);
-  }, [toastMsg]);
 
-  // 交付物面板的「只看一张单」过滤：带 req（点桌角小箱子 / 选中卡的交付物钮）只看那张单，
-  // 不带（HUD 的 📦）看全厂。
+  // 交付物面板的「只看一张单」过滤：带 req 只看那张单，不带看全厂。
   const [dlvReq, setDlvReq] = useState<string | null>(null);
   const [traceFocus, setTraceFocus] = useState<string | null>(null);
   const openPanel = useCallback((key: PanelKey, req?: string) => {
@@ -446,36 +414,16 @@ function FactoryPage() {
     setPanelReq(req ?? null);
     setPanel(key);
   }, []);
-  /** 场景里点到的去处（buildings 的 OpenKey / 'thread'）。 */
-  const openFromScene = useCallback((key: string, id?: string) => {
-    if (key === 'thread') {
-      if (id) setSessionThread(id);
-      return;
-    }
-    if (key === 'archive') {
-      // 桌旁的「入仓」按钮（owner 2026-12-11:已完成的单,桌旁直达）。
-      if (id) {
-        void archiveRequirement(id).finally(() => {
-          reloadCore();
-          toast('已入仓（归档）');
-        });
-      }
-      return;
-    }
-    openPanel(key as PanelKey, id);
-  }, [openPanel]);
-
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       if (sessionThread) setSessionThread(null);
       else if (actionModal) setActionModal(null);
       else if (panel) setPanel(null);
-      else if (selectedReq) setSelectedReq(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sessionThread, actionModal, panel, selectedReq]);
+  }, [sessionThread, actionModal, panel]);
 
   /* ── 签字（批阅台原件的完整签法：此后一律 / 项目 / 工人 / 备注）── */
   const decideApproval = async (id: string, decision: 'approve' | 'deny' | 'ignore', always: boolean, projectId?: string | null, agent?: string | null, note?: string) => {
@@ -542,58 +490,36 @@ function FactoryPage() {
   }, []);
   const clockText = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`;
 
-  const [muted, setMuted] = useState(() => readJson<boolean>(MUTE_KEY, false));
-  const toggleMute = () =>
-    setMuted((cur) => {
-      const next = !cur;
-      writeJson(MUTE_KEY, next);
-      return next;
+  const openActionsFor = (req: string) => {
+    const bucket = actions.get(req);
+    if (bucket) setActionModal(bucket);
+  };
+  const codeReviewReq = (req: string) => {
+    toast('正在起代码评审页…');
+    void startCodeReview(req).then((outcome) => {
+      if (!outcome.ok) { toast(`代码评审没能打开：${outcome.error}`); return; }
+      if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
     });
+  };
+  const archiveReq = (req: string) => {
+    if (!window.confirm('把这张工单归档入库？未完成的也可以归档。')) return;
+    void archiveRequirement(req).finally(() => {
+      reloadCore();
+      toast('已归档入库');
+    });
+  };
 
   return (
     <div className="fct-root">
-      <FactoryScene
-        view={view}
-        selected={selectedReq}
-        muted={muted}
-        paused={panel !== null || sessionThread !== null || actionModal !== null}
-        onSelect={setSelectedReq}
-        onOpen={openFromScene}
-        onReady={(world) => {
-          worldRef.current = world;
-        }}
-      />
-
-      <FactoryHud
+      <FactoryCards
         view={view}
         progress={progress}
-        selected={selected}
-        action={selectedAction}
         clock={clockText}
-        muted={muted}
-        banners={banners}
         onOpen={openPanel}
-        onSelect={setSelectedReq}
-        onCodeReview={(req) => {
-          toast('正在起代码评审页…');
-          void startCodeReview(req).then((outcome) => {
-            if (!outcome.ok) { toast(`代码评审没能打开：${outcome.error}`); return; }
-            if (outcome.answer.url) window.open(outcome.answer.url, '_blank', 'noreferrer');
-          });
-        }}
-        onArchive={(req) => {
-          if (!window.confirm('把这张工单归档入库？未完成的也可以归档。')) return;
-          void archiveRequirement(req).finally(() => {
-            reloadCore();
-            toast('已归档入库');
-            setSelectedReq(null);
-          });
-        }}
-        onOpenActions={() => {
-          if (selectedAction) setActionModal(selectedAction);
-        }}
-        onToggleMute={toggleMute}
-        onResetCamera={() => worldRef.current?.resetCamera()}
+        onOpenThread={setSessionThread}
+        onActions={openActionsFor}
+        onCodeReview={codeReviewReq}
+        onArchive={archiveReq}
       />
 
       {/* 功能面板弹层 */}
@@ -728,9 +654,7 @@ function FactoryPage() {
                 <OrdersPanel
                   view={view}
                   onPick={(req) => {
-                    setSelectedReq(req);
-                    worldRef.current?.focus(req);
-                    setPanel(null);
+                    openPanel('dossier', req);
                   }}
                 />
               )}

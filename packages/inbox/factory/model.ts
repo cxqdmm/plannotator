@@ -259,7 +259,12 @@ export function buildView(input: FactoryInput): FactoryView | null {
     foremanBusy: input.foremanBusy,
     foremanSleeping: input.foremanSleeping === true,
     telegram,
-    watchdog: telegram.filter((entry) => entry.hot).length,
+    // 看门狗角标与 WatchdogPanel 同口径（owner 2026-12-27「为啥看门狗上一直有一个 1」）：
+    // 只数最近 24 小时内「派话 5 分钟没开工」的吠——旧口径数的是最近 40 条电报里的历史
+    // 狂吠，一条上个月的超时会一直在窗口里顶着角标不掉。历史账在电报里翻，狗只管现在。
+    watchdog: input.trace.filter(
+      (entry) => Date.now() - Date.parse(entry.at) < 24 * 60 * 60_000 && (entry.summary.includes('未开工') || entry.subtype === 'delivery.unstarted'),
+    ).length,
     tokens: {
       input: input.tokens.sum.input,
       output: input.tokens.sum.output,
