@@ -44,9 +44,9 @@ function plainText(text: string, max = 120): string {
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 
-/** 花圃卡片的强调色底（把需求颜色调成很淡的一层）。 */
+/** 花圃横幅的底（暖纸色 + 极淡一丝需求色，避免糖果色块）。 */
 function tintBg(color: number): string {
-  return `linear-gradient(180deg, color-mix(in srgb, ${hexOf(color)} 11%, #f7f9fc), color-mix(in srgb, #79c268 10%, #f3f8f4))`;
+  return `linear-gradient(180deg, color-mix(in srgb, ${hexOf(color)} 5%, #f8f6f0) 0%, #efebe0 100%)`;
 }
 
 function workersByReq(view: FactoryView): Map<string, WorkerView[]> {
@@ -111,45 +111,44 @@ function Icon({ name, size = 16 }: { name: keyof typeof GLYPH | string; size?: n
 function OwlMark({ size = 36 }: { size?: number }) {
   return (
     <svg className="fc-owl" viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
-      <path d="M11 15 7.5 7.5 16 10.5Z" fill="#e0b27a" stroke="#3b4a5a" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M37 15l3.5-7.5L32 10.5Z" fill="#e0b27a" stroke="#3b4a5a" strokeWidth="1.5" strokeLinejoin="round" />
-      <circle cx="24" cy="26" r="16" fill="#f7ecda" stroke="#3b4a5a" strokeWidth="1.6" />
-      <circle cx="17.5" cy="24" r="5.6" fill="#fff" stroke="#3b4a5a" strokeWidth="1.4" />
-      <circle cx="30.5" cy="24" r="5.6" fill="#fff" stroke="#3b4a5a" strokeWidth="1.4" />
-      <circle cx="18.2" cy="24.4" r="2.3" fill="#2b3440" />
-      <circle cx="29.8" cy="24.4" r="2.3" fill="#2b3440" />
-      <circle cx="19" cy="23.5" r="0.8" fill="#fff" />
-      <circle cx="30.6" cy="23.5" r="0.8" fill="#fff" />
-      <path d="M24 28.5 21.6 31h4.8Z" fill="#f0a04b" stroke="#3b4a5a" strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M15 40c1.5-3 4.5-4 9-4s7.5 1 9 4" fill="#f7ecda" stroke="#3b4a5a" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M11 15 7.5 7.5 16 10.5Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M37 15l3.5-7.5L32 10.5Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
+      <circle cx="24" cy="26" r="16" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.7" />
+      <circle cx="17.5" cy="24" r="5.6" fill="#fdfcf8" stroke="#2e2c26" strokeWidth="1.4" />
+      <circle cx="30.5" cy="24" r="5.6" fill="#fdfcf8" stroke="#2e2c26" strokeWidth="1.4" />
+      <circle cx="18.2" cy="24.4" r="2.3" fill="#1e1d19" />
+      <circle cx="29.8" cy="24.4" r="2.3" fill="#1e1d19" />
+      <circle cx="19" cy="23.5" r="0.8" fill="#fdfcf8" />
+      <circle cx="30.6" cy="23.5" r="0.8" fill="#fdfcf8" />
+      <path d="M24 28.5 21.6 31h4.8Z" fill="#c68a4a" stroke="#2e2c26" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M15 40c1.5-3 4.5-4 9-4s7.5 1 9 4" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
 
-/** 小机器人（花圃卡片上的工人）。round 头 + 小手臂，working 时点头摆臂冒星点。 */
+/** 小机器人（花圃卡片上的工人）：一体胶囊机身 + 深色面罩暖金眼 + 头顶小芽（园丁机器人）。
+ *  干活时弹跳、摆臂、小芽摇、冒星点，头顶气泡三点跳动。 */
 function RobotMini({ working, size = 34 }: { working: boolean; size?: number }) {
   return (
     <svg className={`fc-robot-svg${working ? ' is-working' : ''}`} viewBox="0 0 48 54" width={size} height={(size * 54) / 48} aria-hidden="true">
-      <ellipse cx="24" cy="50.2" rx="12" ry="2.5" fill="#3b4a5a" opacity="0.12" />
-      <line x1="24" y1="5.5" x2="24" y2="10" stroke="#3b4a5a" strokeWidth="1.6" strokeLinecap="round" />
-      <circle className="fc-r-antenna" cx="24" cy="4.2" r="2.5" fill="#ffd67a" stroke="#3b4a5a" strokeWidth="1.2" />
-      <rect x="10" y="10" width="28" height="19" rx="9.5" fill="#ffffff" stroke="#3b4a5a" strokeWidth="1.7" />
-      <circle className="fc-r-eye" cx="18" cy="19.5" r="2.6" fill="#2b3440" />
-      <circle cx="18.8" cy="18.7" r="0.9" fill="#fff" />
-      <circle className="fc-r-eye" cx="30" cy="19.5" r="2.6" fill="#2b3440" />
-      <circle cx="30.8" cy="18.7" r="0.9" fill="#fff" />
-      <ellipse cx="13.6" cy="23.2" rx="2.1" ry="1.2" fill="#ffc9c9" opacity="0.85" />
-      <ellipse cx="34.4" cy="23.2" rx="2.1" ry="1.2" fill="#ffc9c9" opacity="0.85" />
-      <rect x="13" y="31" width="22" height="14.5" rx="6.5" fill="#eef4ff" stroke="#3b4a5a" strokeWidth="1.7" />
-      <circle cx="24" cy="38" r="3.3" fill="#7cc267" stroke="#3b4a5a" strokeWidth="1.1" />
-      <path d="M22.5 38.1l1 1.1 2-2.2" stroke="#fff" strokeWidth="1.15" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      <g className="fc-r-arm fc-r-arm-l"><rect x="6.2" y="32.5" width="6.2" height="10.5" rx="3.1" fill="#dbeafe" stroke="#3b4a5a" strokeWidth="1.5" /></g>
-      <g className="fc-r-arm fc-r-arm-r"><rect x="35.6" y="32.5" width="6.2" height="10.5" rx="3.1" fill="#dbeafe" stroke="#3b4a5a" strokeWidth="1.5" /></g>
-      <rect x="15.5" y="45" width="7" height="5" rx="2.5" fill="#93c5fd" stroke="#3b4a5a" strokeWidth="1.4" />
-      <rect x="25.5" y="45" width="7" height="5" rx="2.5" fill="#93c5fd" stroke="#3b4a5a" strokeWidth="1.4" />
+      <ellipse cx="24" cy="50.6" rx="11" ry="2.4" fill="#2e2c26" opacity="0.12" />
+      <g className="fc-r-sprout">
+        <path d="M24 12V5" stroke="#4e7a5f" strokeWidth="1.7" strokeLinecap="round" />
+        <path d="M24 6.2C20.8 4.6 18.4 5.4 18 7.6c2.6.5 4.8 0 6-1.4Z" fill="#6f9b7e" stroke="#3c6a52" strokeWidth="1" strokeLinejoin="round" />
+        <path d="M24 5.4c3-1.6 5.4-.8 5.8 1.4-2.6.5-4.6 0-5.8-1.4Z" fill="#8bb39a" stroke="#3c6a52" strokeWidth="1" strokeLinejoin="round" />
+      </g>
+      <rect x="11" y="11" width="26" height="33" rx="13" fill="#fbf8f1" stroke="#2e2c26" strokeWidth="1.7" />
+      <rect x="15" y="16.6" width="18" height="10.6" rx="5.3" fill="#23241f" />
+      <rect className="fc-r-eye" x="18.2" y="19.2" width="3.6" height="5.4" rx="1.8" fill="#efb65b" />
+      <rect className="fc-r-eye" x="26.2" y="19.2" width="3.6" height="5.4" rx="1.8" fill="#efb65b" />
+      <path d="M20.5 35h7" stroke="#d4cbbb" strokeWidth="1.4" strokeLinecap="round" />
+      <g className="fc-r-arm fc-r-arm-l"><rect x="6.2" y="25.6" width="5.8" height="10" rx="2.9" fill="#f1ecdf" stroke="#2e2c26" strokeWidth="1.5" /></g>
+      <g className="fc-r-arm fc-r-arm-r"><rect x="36" y="25.6" width="5.8" height="10" rx="2.9" fill="#f1ecdf" stroke="#2e2c26" strokeWidth="1.5" /></g>
+      <rect x="15.8" y="43.4" width="6.6" height="4.8" rx="2.4" fill="#e6dfd0" stroke="#2e2c26" strokeWidth="1.4" />
+      <rect x="25.6" y="43.4" width="6.6" height="4.8" rx="2.4" fill="#e6dfd0" stroke="#2e2c26" strokeWidth="1.4" />
       <g className="fc-r-spark">
-        <path d="M41 9l1.1 2.6 2.6 1.1-2.6 1.1L41 16.4l-1.1-2.6-2.6-1.1 2.6-1.1Z" fill="#ffd67a" stroke="#c99a2e" strokeWidth="0.7" strokeLinejoin="round" />
-        <circle cx="36" cy="5.5" r="1.1" fill="#ffd67a" />
+        <path d="M41 9l1.1 2.6 2.6 1.1-2.6 1.1L41 16.4l-1.1-2.6-2.6-1.1 2.6-1.1Z" fill="#d8a657" stroke="#a8823c" strokeWidth="0.7" strokeLinejoin="round" />
+        <circle cx="36" cy="5.5" r="1.1" fill="#d8a657" />
       </g>
     </svg>
   );
@@ -185,38 +184,38 @@ function TreeMini({ step, done, size = 62 }: { step: number; done: boolean; size
   const grown = done || step >= 5;
   return (
     <svg className={`fc-tree${grown ? ' is-grown' : ''}`} viewBox="0 0 64 64" width={size} height={size} aria-hidden="true">
-      <ellipse cx="32" cy="58" rx="23" ry="5" fill="#b0764a" />
-      <ellipse cx="32" cy="56.5" rx="19" ry="3.6" fill="#8f5d3a" />
+      <ellipse cx="32" cy="58" rx="23" ry="5" fill="#b99b7a" />
+      <ellipse cx="32" cy="56.5" rx="19" ry="3.6" fill="#9c7f61" />
       {step <= 2 && !done ? (
         <>
-          <path d="M32 56c0-8 0-10 0-12" stroke="#4d7c3f" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M32 47c-6-1-9-4-9-7 4 0 8 2 9 5Z" fill="#6db45a" stroke="#3b6b33" strokeWidth="1.2" />
-          <path d="M32 45c5-1 8-4 8-7-4 0-7 2-8 5Z" fill="#8ccf74" stroke="#3b6b33" strokeWidth="1.2" />
+          <path d="M32 56c0-8 0-10 0-12" stroke="#4e7a5f" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M32 47c-6-1-9-4-9-7 4 0 8 2 9 5Z" fill="#6f9b7e" stroke="#3c6a52" strokeWidth="1.2" />
+          <path d="M32 45c5-1 8-4 8-7-4 0-7 2-8 5Z" fill="#8bb39a" stroke="#3c6a52" strokeWidth="1.2" />
         </>
       ) : (
         <>
-          <rect x="29" y="38" width="6" height="19" rx="3" fill="#9a6a42" stroke="#3b4a5a" strokeWidth="1.3" />
-          <circle cx="32" cy="30" r="14" fill="#6db45a" stroke="#3b6b33" strokeWidth="1.5" />
-          <circle cx="23" cy="28" r="9" fill="#7cc267" stroke="#3b6b33" strokeWidth="1.4" />
-          <circle cx="41" cy="28" r="9" fill="#7cc267" stroke="#3b6b33" strokeWidth="1.4" />
-          <circle cx="28" cy="23" r="6" fill="#98d684" />
+          <rect x="29" y="38" width="6" height="19" rx="3" fill="#a5876a" stroke="#2e2c26" strokeWidth="1.3" />
+          <circle cx="32" cy="30" r="14" fill="#5e8f72" stroke="#3c6a52" strokeWidth="1.5" />
+          <circle cx="23" cy="28" r="9" fill="#77a488" stroke="#3c6a52" strokeWidth="1.4" />
+          <circle cx="41" cy="28" r="9" fill="#77a488" stroke="#3c6a52" strokeWidth="1.4" />
+          <circle cx="28" cy="23" r="6" fill="#96bca0" />
           {step >= 4 && (
             <>
-              <circle cx="24" cy="36" r="2.6" fill="#ffd67a" stroke="#c99a2e" strokeWidth="0.9" />
-              <circle cx="38" cy="24" r="2.6" fill="#ffd67a" stroke="#c99a2e" strokeWidth="0.9" />
+              <circle cx="24" cy="36" r="2.6" fill="#d8a657" stroke="#9e7a35" strokeWidth="0.9" />
+              <circle cx="38" cy="24" r="2.6" fill="#d8a657" stroke="#9e7a35" strokeWidth="0.9" />
             </>
           )}
           {grown && (
             <>
-              <circle cx="37" cy="35" r="2.9" fill="#ffd67a" stroke="#c99a2e" strokeWidth="0.9" />
-              <circle cx="30" cy="29" r="2.4" fill="#ffd67a" stroke="#c99a2e" strokeWidth="0.9" />
-              <circle cx="41" cy="30" r="2.2" fill="#ffd67a" stroke="#c99a2e" strokeWidth="0.9" />
+              <circle cx="37" cy="35" r="2.9" fill="#d8a657" stroke="#9e7a35" strokeWidth="0.9" />
+              <circle cx="30" cy="29" r="2.4" fill="#d8a657" stroke="#9e7a35" strokeWidth="0.9" />
+              <circle cx="41" cy="30" r="2.2" fill="#d8a657" stroke="#9e7a35" strokeWidth="0.9" />
             </>
           )}
           {done && (
             <>
-              <line x1="44" y1="20" x2="44" y2="38" stroke="#3b4a5a" strokeWidth="1.8" strokeLinecap="round" />
-              <path d="M44 21l10 3-10 3Z" fill="#3a9b63" stroke="#2b6e48" strokeWidth="1" strokeLinejoin="round" />
+              <line x1="44" y1="20" x2="44" y2="38" stroke="#2e2c26" strokeWidth="1.8" strokeLinecap="round" />
+              <path d="M44 21l10 3-10 3Z" fill="#3c7a5e" stroke="#245c45" strokeWidth="1" strokeLinejoin="round" />
             </>
           )}
         </>
@@ -382,9 +381,8 @@ export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onAc
               aria-label={`电报，共 ${view.telegram.length} 条`}
             >
               <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
-                <path d="M12 3a6 6 0 0 0-6 6v3.2c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-2.1a3 3 0 0 1-.6-1.7V9a6 6 0 0 0-6-6Z" fill="currentColor" opacity="0.16"/>
-                <path d="M12 3a6 6 0 0 0-6 6v3.2c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-2.1a3 3 0 0 1-.6-1.7V9a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
-                <path d="M9.8 19a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/>
+                <path d="M12 3a6 6 0 0 0-6 6v3.2c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-2.1a3 3 0 0 1-.6-1.7V9a6 6 0 0 0-6-6Z" fill="currentColor" fillOpacity="0.06" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/>
+                <path d="M9.8 19a2.3 2.3 0 0 0 4.4 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
               </svg>
               {view.telegram.length > 0 && <i className="fc-qbadge">{view.telegram.length}</i>}
             </button>
@@ -397,12 +395,12 @@ export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onAc
               aria-label={view.watchdog > 0 ? `看门狗狂吠 ${view.watchdog}` : '看门狗安静'}
             >
               <svg viewBox="0 0 30 28" width="26" height="24" aria-hidden="true">
-                <path d="M7.6 6.2C5 7 4.2 10.4 5.2 13.6c.8 2.4 2.4 4 4 4.2l1.6-5.4Z" fill="#dbe4f0" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
-                <path d="M22.4 6.2c2.6.8 3.4 4.2 2.4 7.4-.8 2.4-2.4 4-4 4.2l-1.6-5.4Z" fill="#dbe4f0" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
-                <circle cx="15" cy="14.5" r="9.2" fill="#fff" stroke="currentColor" strokeWidth="1.6"/>
+                <path d="M7.6 6.2C5 7 4.2 10.4 5.2 13.6c.8 2.4 2.4 4 4 4.2l1.6-5.4Z" fill="#efe9dc" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
+                <path d="M22.4 6.2c2.6.8 3.4 4.2 2.4 7.4-.8 2.4-2.4 4-4 4.2l-1.6-5.4Z" fill="#efe9dc" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
+                <circle cx="15" cy="14.5" r="9.2" fill="#fdfbf6" stroke="currentColor" strokeWidth="1.6"/>
                 <circle cx="11.6" cy="13" r="1.35" fill="currentColor"/>
                 <circle cx="18.4" cy="13" r="1.35" fill="currentColor"/>
-                <ellipse cx="15" cy="17.6" rx="2.6" ry="1.9" fill="#f3f6fa" stroke="currentColor" strokeWidth="1.3"/>
+                <ellipse cx="15" cy="17.6" rx="2.6" ry="1.9" fill="#f6f2e8" stroke="currentColor" strokeWidth="1.3"/>
                 <circle cx="15" cy="16.7" r="1.05" fill="currentColor"/>
               </svg>
               {view.watchdog > 0 && <i className="fc-qbadge is-red">{view.watchdog}</i>}
@@ -437,7 +435,7 @@ export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onAc
                 return (
                   <article key={crate.req} className={`fc-card${crate.working ? ' is-working' : ''}${crate.done ? ' is-done' : ''}`} data-fc-crate={crate.req}>
                     <header className="fc-cardhead">
-                      <i className="fc-dot" style={{ background: crateHex(crate) }} />
+                      <i className="fc-dot" style={{ background: `color-mix(in srgb, ${crateHex(crate)} 68%, #8a8476)` }} />
                       <button type="button" className="fc-title" title={`${crate.title}（点击开档案）`} onClick={() => onOpen('dossier', crate.req)}>
                         {crate.title}
                       </button>
