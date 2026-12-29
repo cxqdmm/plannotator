@@ -111,8 +111,7 @@ claude plugin list
 
 - 它会启动本机 Inbox 服务并打开浏览器（默认 `http://localhost:65455/`，端口被占用会自动换，
   **以终端打印的 URL 为准**）。
-- 打开后：浏览器左侧栏点「数字化工厂」进入低多边形 3D 牧场（地址以 `#factory` 结尾）。
-  想看旧版 2D 画面就在地址后加 `&fct2d`（`#factory&fct2d`）。
+- 打开后：浏览器左侧栏点「数字化工厂」进入青青草原工厂（地址以 `#factory` 结尾）。
 - 不需要 bun/node。服务在后台常驻，`plannotator inbox status` 看状态，
   `plannotator inbox stop` 停掉。
 
