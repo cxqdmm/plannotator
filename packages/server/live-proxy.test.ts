@@ -634,6 +634,12 @@ describe("live proxy: unit helpers", () => {
     expect(rewriteLoopbackLocation("http://evil.example:5173/", target, proxyOrigin)).toBeNull();
     expect(rewriteLoopbackLocation("https://localhost:5173/", target, proxyOrigin)).toBeNull();
     expect(rewriteLoopbackLocation("/relative", target, proxyOrigin)).toBeNull();
+    // This computer's own IP literal (owner 2026-12-29): the target's own
+    // absolute redirect is rewritten; another host on the same port is not.
+    const lanTarget = new URL("http://192.168.43.106:5176");
+    expect(rewriteLoopbackLocation("http://192.168.43.106:5176/x?a=1", lanTarget, proxyOrigin))
+      .toBe("http://127.0.0.1:9000/x?a=1");
+    expect(rewriteLoopbackLocation("http://192.168.43.107:5176/x", lanTarget, proxyOrigin)).toBeNull();
   });
 
   test("createHtmlInjector ignores head markers inside comments and declarations", () => {

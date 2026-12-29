@@ -155,6 +155,9 @@ describe("checkInboxLiveUrl", () => {
     expect(checkInboxLiveUrl("http://localhost:5173/checkout?step=2#total", []).href).toBe("http://localhost:5173/checkout?step=2");
     expect(checkInboxLiveUrl("http://127.0.0.2:8080/", []).host).toBe("127.0.0.2:8080");
     expect(checkInboxLiveUrl("http://[::1]:3000/", []).hostname).toBe("[::1]");
+    // This computer's own IP literal is allowed when passed in; another machine's is not.
+    expect(checkInboxLiveUrl("http://192.168.1.20:5173/", [], ["192.168.1.20"]).host).toBe("192.168.1.20:5173");
+    expect(() => checkInboxLiveUrl("http://192.168.1.21:5173/", [], ["192.168.1.20"])).toThrow();
   });
 
   test("refuses another computer, other schemes, credentials and Plannotator's ports, naming the field", () => {
@@ -271,7 +274,7 @@ describe("an option's prototype is a running app", () => {
     const dead = `http://localhost:${closedPort()}/`;
 
     const cases: [string[], string][] = [
-      [["http://example.com/"], "give its https:// address"],
+      [["http://example.com/"], "is not this computer"],
       [[`http://localhost:${server.port}/`], "Plannotator's own"],
       [[registered.url], "Plannotator"],
       [[marked.url], "Plannotator"],

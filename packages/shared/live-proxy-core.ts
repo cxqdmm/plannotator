@@ -239,7 +239,9 @@ export function rewriteLoopbackLocation(
   } catch {
     return null;
   }
-  if (!isLoopbackHostname(locUrl.hostname)) return null;
+  const sameHost = locUrl.hostname.toLowerCase() === target.hostname.toLowerCase()
+    || (isLoopbackHostname(locUrl.hostname) && isLoopbackHostname(target.hostname));
+  if (!sameHost) return null;
   if ((locUrl.port || "80") !== (target.port || "80")) return null;
   return proxyOrigin + locUrl.pathname + locUrl.search + locUrl.hash;
 }

@@ -5,7 +5,7 @@
  * that service a request. Real servers on loopback, real fetch.
  */
 import { afterEach, expect, test } from "bun:test";
-import { LIVE_PROBE_MAX_REDIRECTS, probeLiveAppTarget } from "./live-probe";
+import { LIVE_PROBE_MAX_REDIRECTS, classifyLiveAppCandidate, probeLiveAppTarget } from "./live-probe";
 
 const servers: { stop: (force?: boolean) => unknown }[] = [];
 afterEach(() => {
@@ -51,4 +51,32 @@ test("a redirect loop on the origin stops after the limit, not eligible", async 
   expect(result.liveEligible).toBe(false);
   expect(result.probeError).toContain("redirects");
   expect(hits).toBe(LIVE_PROBE_MAX_REDIRECTS + 1);
+});
+
+test("this computer's own IP literal is live-eligible; other IPs are not (owner 2026-12-29)", () => {
+  const local = ["192.168.43.106", "fe80::1"];
+  expect(classifyLiveAppCandidate("http://192.168.43.106:5176/x", local)).toMatchObject({ loopback: false, localMachine: true, live: true });
+  expect(classifyLiveAppCandidate("http://192.168.43.106:5176/x")).toMatchObject({ loopback: false, localMachine: false, live: false });
+  expect(classifyLiveAppCandidate("http://192.168.43.107:5176/x", local)).toMatchObject({ loopback: false, localMachine: false, live: false });
+  expect(classifyLiveAppCandidate("http://example.com:5176/x", local)).toMatchObject({ live: false });
+  // IPv6 URL spelling brackets/zone; the literal list has none.
+  expect(classifyLiveAppCandidate("http://[fe80::1]:5176/x", local)).toMatchObject({ localMachine: true, live: true });
+});
+
+test("a local-IP target follows redirects on its own host and refuses another host", async () => {
+  const target = "http://192.168.43.106:5176/";
+  const seen: string[] = [];
+  const sameHost = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    seen.push(url);
+    return url.endsWith("/login") ? html("<form>Sign in</form>") : Response.redirect("http://192.168.43.106:5176/login", 302);
+  }) as typeof fetch;
+  const ok = await probeLiveAppTarget(target, new URL(target), sameHost);
+  expect(ok.liveEligible).toBe(true);
+  expect(seen).toEqual(["http://192.168.43.106:5176/", "http://192.168.43.106:5176/login"]);
+
+  const otherHost = (async () => Response.redirect("http://192.168.43.107:5176/login", 302)) as typeof fetch;
+  const away = await probeLiveAppTarget(target, new URL(target), otherHost);
+  expect(away.liveEligible).toBe(false);
+  expect(away.probeRedirectedTo).toBe("http://192.168.43.107:5176/login");
 });

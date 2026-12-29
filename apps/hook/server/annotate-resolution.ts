@@ -34,6 +34,7 @@ import {
 } from "@plannotator/shared/resolve-file";
 import { isConvertedSource, urlToMarkdown } from "@plannotator/shared/url-to-markdown";
 import { isLoopbackHostname } from "@plannotator/server/live-proxy";
+import { localMachineAddresses } from "@plannotator/server/local-machine-addresses";
 import type { AnnotateBundleFile } from "@plannotator/shared/annotate-bundle";
 import {
   LIVE_APP_REQUIRES_HTTP_MESSAGE,
@@ -97,9 +98,12 @@ export async function resolveAnnotateTarget(options: {
   forceApp?: boolean;
   /** --static: force the classic conversion pipeline on loopback URLs. */
   forceStatic?: boolean;
+  /** This computer's own interface IPs; injectable for tests. */
+  localAddresses?: readonly string[];
   log?: (line: string) => void;
 }): Promise<AnnotateResolutionResult> {
   const { rawFilePath, projectRoot, noJina, renderMarkdown, forceApp = false, forceStatic = false } = options;
+  const localIps = options.localAddresses ?? localMachineAddresses();
   const extraMarkdownExtensions =
     options.extraMarkdownExtensions ?? getExtraMarkdownExtensions();
   const log = options.log ?? ((line: string) => console.error(line));
@@ -129,15 +133,16 @@ export async function resolveAnnotateTarget(options: {
 
   if (isUrl) {
     // --- Live app detection (shared with the Pi extension) ---
-    // Loopback http URLs default to LIVE mode when a quick probe returns an
-    // HTML page; --static forces the classic conversion pipeline; --app
-    // forces live mode and fails loudly when it cannot apply. Non-loopback
-    // URLs keep the conversion pipeline untouched. Probe semantics and
-    // messages live in @plannotator/shared/live-probe so every host judges
-    // the same URL identically.
-    const { parsed: parsedUrl, loopback } = classifyLiveAppCandidate(filePath);
+    // Loopback http URLs (and literal IPs owned by this computer) default to
+    // LIVE mode when a quick probe returns an HTML page; --static forces the
+    // classic conversion pipeline; --app forces live mode and fails loudly
+    // when it cannot apply. Other hosts keep the conversion pipeline
+    // untouched. Probe semantics and messages live in
+    // @plannotator/shared/live-probe so every host judges the same URL
+    // identically.
+    const { parsed: parsedUrl, live: liveCandidate } = classifyLiveAppCandidate(filePath, localIps);
 
-    if (forceApp && !loopback) {
+    if (forceApp && !liveCandidate) {
       return {
         ok: false,
         notFound: false,
@@ -153,7 +158,7 @@ export async function resolveAnnotateTarget(options: {
       };
     }
 
-    if (loopback && parsedUrl?.protocol === "http:" && !forceStatic) {
+    if (liveCandidate && parsedUrl?.protocol === "http:" && !forceStatic) {
       // Never a Plannotator server: the live proxy would give the proxied
       // page same-origin writes on it (see live-proxy-core).
       const probe = await probeLiveAppTarget(filePath, parsedUrl, fetch, {

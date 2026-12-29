@@ -8,6 +8,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { localMachineAddresses } from "@plannotator/server/local-machine-addresses";
 import { isLoopbackHostname, resolveAnnotateTarget } from "./annotate-resolution";
 
 let fakeApp: ReturnType<typeof Bun.serve>;
@@ -149,6 +150,36 @@ describe("annotate URL resolution: live app probe", () => {
     if (!result.ok) {
       expect(result.notFound).toBe(false);
       expect(result.message).toContain("--app requires a localhost/loopback URL");
+    }
+  });
+
+  test("this computer's own non-loopback IP resolves as a live app (owner 2026-12-29)", async () => {
+    const address = localMachineAddresses().find((candidate) => !candidate.includes(":"));
+    if (!address) return; // CI / sandbox without a non-loopback IPv4 interface.
+    let server: ReturnType<typeof Bun.serve>;
+    try {
+      server = Bun.serve({
+        hostname: address,
+        port: 0,
+        fetch() {
+          return new Response("<html><head><title>local ip app</title></head><body><h1>App</h1></body></html>", {
+            headers: { "Content-Type": "text/html" },
+          });
+        },
+      });
+    } catch {
+      return;
+    }
+    try {
+      const url = `http://${address}:${server.port}/`;
+      const result = await resolve(url);
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.liveApp).toBe(true);
+        expect(result.markdown).toBe("");
+      }
+    } finally {
+      server.stop(true);
     }
   });
 

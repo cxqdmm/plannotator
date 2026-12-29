@@ -13,7 +13,8 @@
  * node:http APIs.
  */
 
-import { isLoopbackHostname, isPlannotatorLiveTarget, isPlannotatorUpstreamResponse } from "./live-proxy-core";
+import { isLocalMachineHostname, isLoopbackHostname } from "./loopback-host";
+import { isPlannotatorLiveTarget, isPlannotatorUpstreamResponse } from "./live-proxy-core";
 
 export const LIVE_PROBE_TIMEOUT_MS = 3000;
 /** Redirects the probe follows, each on the target's own loopback origin. */
@@ -23,17 +24,25 @@ export interface LiveAppCandidate {
   parsed: URL | null;
   /** The URL parsed and its hostname is loopback (localhost / ::1 / 127/8). */
   loopback: boolean;
+  /** The URL's hostname is a literal IP assigned to this computer (non-loopback). */
+  localMachine: boolean;
+  /** Eligible for live mode: loopback or this computer's own IP address. */
+  live: boolean;
 }
 
-/** Parse an annotate URL target and classify its live-mode candidacy. */
-export function classifyLiveAppCandidate(url: string): LiveAppCandidate {
+/** Parse an annotate URL target and classify its live-mode candidacy.
+ *  `localAddresses` are this computer's own interface IPs (os.networkInterfaces);
+ *  absent, only loopback qualifies (keeps the pure shared default). */
+export function classifyLiveAppCandidate(url: string, localAddresses: Iterable<string> = []): LiveAppCandidate {
   let parsed: URL | null = null;
   try {
     parsed = new URL(url);
   } catch {
     parsed = null;
   }
-  return { parsed, loopback: parsed !== null && isLoopbackHostname(parsed.hostname) };
+  const loopback = parsed !== null && isLoopbackHostname(parsed.hostname);
+  const localMachine = parsed !== null && !loopback && isLocalMachineHostname(parsed.hostname, localAddresses);
+  return { parsed, loopback, localMachine, live: loopback || localMachine };
 }
 
 export interface LiveAppProbeResult {
@@ -79,8 +88,11 @@ export async function probeLiveAppTarget(
   let liveEligible = false;
   let probeError: string | null = null;
   let probeRedirectedTo: string | null = null;
+  const sameTargetHost = (url: URL) =>
+    url.hostname.toLowerCase() === parsedUrl.hostname.toLowerCase()
+    || (isLoopbackHostname(url.hostname) && isLoopbackHostname(parsedUrl.hostname));
   const onOrigin = (url: URL) =>
-    url.protocol === "http:" && isLoopbackHostname(url.hostname) && (url.port || "80") === (parsedUrl.port || "80");
+    url.protocol === "http:" && sameTargetHost(url) && (url.port || "80") === (parsedUrl.port || "80");
   try {
     // Redirects are followed by hand, each judged BEFORE it is fetched: only
     // one that stays on the target's loopback origin is followed, so the probe
@@ -129,8 +141,8 @@ export async function probeLiveAppTarget(
 export const LIVE_APP_REQUIRES_URL_MESSAGE =
   "--app requires a URL target (a running local app, e.g. http://localhost:5173)";
 
-/** --app given with a non-loopback URL. */
-export const LIVE_APP_REQUIRES_LOOPBACK_MESSAGE = "--app requires a localhost/loopback URL";
+/** --app given with a host that is neither loopback nor this computer's own IP. */
+export const LIVE_APP_REQUIRES_LOOPBACK_MESSAGE = "--app requires a localhost/loopback URL or this computer's own IP address";
 
 /** --app given with an https URL (the live proxy is http-only). */
 export const LIVE_APP_REQUIRES_HTTP_MESSAGE =

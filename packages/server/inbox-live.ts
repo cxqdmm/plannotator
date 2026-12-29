@@ -59,6 +59,8 @@ import {
   liveTargetPort,
 } from "@plannotator/shared/live-proxy-core";
 import { LiveProxyPortError } from "@plannotator/shared/live-proxy-port";
+import { isLocalMachineHostname } from "@plannotator/shared/loopback-host";
+import { localMachineAddresses } from "./local-machine-addresses";
 import { probeLiveAppTarget } from "@plannotator/shared/live-probe";
 import { listPlannotatorServerPorts } from "@plannotator/shared/plannotator-ports";
 import { isSameOriginOrNoOrigin } from "@plannotator/shared/request-origin";
@@ -162,7 +164,7 @@ function refuse(message: string): never {
  * http URL on a loopback host, no credentials, not one of `reservedPorts`
  * (Plannotator's own). Returns the URL without its fragment.
  */
-export function checkInboxLiveUrl(raw: unknown, reservedPorts: Iterable<number>): URL {
+export function checkInboxLiveUrl(raw: unknown, reservedPorts: Iterable<number>, localAddresses: Iterable<string> = []): URL {
   if (typeof raw !== "string" || raw.trim() === "") refuse("a running local site's address, e.g. http://localhost:5173/.");
   if (raw.length > INBOX_LIVE_URL_MAX) refuse(`at most ${INBOX_LIVE_URL_MAX} characters.`);
   let url: URL;
@@ -172,7 +174,9 @@ export function checkInboxLiveUrl(raw: unknown, reservedPorts: Iterable<number>)
     refuse(`${raw.trim()} is not an address; give one like http://localhost:5173/.`);
   }
   if (url.protocol !== "http:") refuse("only an http:// address on this computer opens live.");
-  if (!isLoopbackHostname(url.hostname)) refuse(`${url.host} is not this computer: give its https:// address, or a localhost one.`);
+  if (!isLoopbackHostname(url.hostname) && !isLocalMachineHostname(url.hostname, localAddresses)) {
+    refuse(`${url.host} is not this computer: use localhost or this computer's own IP address.`);
+  }
   if (url.username || url.password) refuse("no user name or password in the address.");
   const port = liveTargetPort(url);
   for (const reserved of reservedPorts) {
@@ -301,7 +305,7 @@ export function createInboxLiveSites(options: InboxLiveSitesOptions): InboxLiveS
   /** `relayOrigin`: through the tailnet, the window frames the relay's entry for this proxy instead of the loopback proxy. */
   const wire = (threadId: string, site: InboxLiveSiteRef, relayOrigin: string | null = null): InboxLiveSiteWire => {
     // Checked again at every open: a port may have become Plannotator's since the site was recorded.
-    const url = checkInboxLiveUrl(site.url, reservedPorts().filter((port) => port !== proxies.get(new URL(site.url).origin)?.proxy.port));
+    const url = checkInboxLiveUrl(site.url, reservedPorts().filter((port) => port !== proxies.get(new URL(site.url).origin)?.proxy.port), localMachineAddresses());
     const entry = proxyFor(url);
     return {
       id: site.id,
@@ -381,7 +385,7 @@ export function createInboxLiveSites(options: InboxLiveSitesOptions): InboxLiveS
           }
           continue;
         }
-        const url = checkInboxLiveUrl(app.target, probing ? reservedPorts() : []);
+        const url = checkInboxLiveUrl(app.target, probing ? reservedPorts() : [], localMachineAddresses());
         const id = inboxLiveSiteId(url.href);
         if (out.some((site) => site.id === id)) continue;
         if (probing) await probe(url);
@@ -426,7 +430,7 @@ export function createInboxLiveSites(options: InboxLiveSitesOptions): InboxLiveS
         const site = siteOf(threadId, siteId);
         // `?probe=1` (the prototype window): the app is asked first, so a stopped one answers
         // `422 live_not_answering` and the window says so in one line, instead of framing the proxy's error.
-        if (new URL(req.url).searchParams.get("probe") === "1") await probe(checkInboxLiveUrl(site.url, []));
+        if (new URL(req.url).searchParams.get("probe") === "1") await probe(checkInboxLiveUrl(site.url, [], localMachineAddresses()));
         return json({ site: wire(threadId, site, await relayOrigin(via)) });
       }
       if (action === "frame") {

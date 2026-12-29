@@ -27,6 +27,39 @@ export function isLocalhostHostname(hostname: string): boolean {
 	return hostname.toLowerCase() === "localhost" || isLocalhostSubdomain(hostname);
 }
 
+/**
+ * Canonical form of an IP literal / hostname for equality checks: lowercase,
+ * no URL brackets, no IPv6 zone suffix. IPv4/IPv6 literals go through URL
+ * parsing so `::1` vs `0:0:...:1`, trailing dots, etc. compare equal without
+ * ever resolving DNS.
+ */
+function canonicalHostname(hostname: string): string {
+	let host = hostname.trim().toLowerCase();
+	if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+	const zone = host.indexOf("%");
+	if (zone >= 0) host = host.slice(0, zone);
+	try {
+		return host.includes(":") ? new URL(`http://[${host}]/`).hostname.slice(1, -1) : new URL(`http://${host}/`).hostname;
+	} catch {
+		return host;
+	}
+}
+
+/**
+ * True when `hostname` is one of this computer's own non-loopback IP
+ * addresses (literals supplied by the caller from os.networkInterfaces()).
+ * Used to let a live-app review target `http://<this machine's LAN IP>:port`
+ * on the same computer without opening the proxy to other hosts.
+ */
+export function isLocalMachineHostname(hostname: string, addresses: Iterable<string>): boolean {
+	const host = canonicalHostname(hostname);
+	if (!host) return false;
+	for (const address of addresses) {
+		if (address && canonicalHostname(address) === host) return true;
+	}
+	return false;
+}
+
 /** True for hostnames that name the local loopback: localhost, the IPv6
  * loopback, or a LITERAL IPv4 address in 127.0.0.0/8. A string-prefix test
  * would also match DNS names like 127.0.0.1.evil.example that resolve
