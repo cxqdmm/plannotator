@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { CrateView, FactoryView, WorkerView } from './model';
 import type { Progress } from './progress';
 import type { PanelKey } from './panels';
-import { Robot, Tree, type RobotMood } from './FactoryCardsArt';
+import { Robot, type RobotMood } from './FactoryCardsArt';
 import './FactoryCards.css';
 
 export interface FactoryCardsProps {
@@ -132,21 +132,33 @@ function Icon({ name, size = 16 }: { name: keyof typeof GLYPH | string; size?: n
   );
 }
 
-/** 猫头鹰（看台）头像：暖纸墨线，48 框。 */
-function OwlMark({ size = 36 }: { size?: number }) {
+/** 猫头鹰机器人（看台入口，owner 2026-12-30「参考花圃机器人风格 + 不要圆圈、大一点」）：
+ *  与「小芽」同族：暖纸机身、深色面罩、暖金眼、小短脚——但长着猫头鹰的大眼盘、
+ *  两撮耳羽和小喙，面部占大头（猫头鹰头即身），无任何底圈背景。 */
+function OwlBotMark({ size = 46 }: { size?: number }) {
   return (
-    <svg className="fc-owl" viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
-      <path d="M11 15 7.5 7.5 16 10.5Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M37 15l3.5-7.5L32 10.5Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
-      <circle cx="24" cy="26" r="16" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.7" />
-      <circle cx="17.5" cy="24" r="5.6" fill="#fdfcf8" stroke="#2e2c26" strokeWidth="1.4" />
-      <circle cx="30.5" cy="24" r="5.6" fill="#fdfcf8" stroke="#2e2c26" strokeWidth="1.4" />
-      <circle cx="18.2" cy="24.4" r="2.3" fill="#1e1d19" />
-      <circle cx="29.8" cy="24.4" r="2.3" fill="#1e1d19" />
-      <circle cx="19" cy="23.5" r="0.8" fill="#fdfcf8" />
-      <circle cx="30.6" cy="23.5" r="0.8" fill="#fdfcf8" />
-      <path d="M24 28.5 21.6 31h4.8Z" fill="#c68a4a" stroke="#2e2c26" strokeWidth="1.2" strokeLinejoin="round" />
-      <path d="M15 40c1.5-3 4.5-4 9-4s7.5 1 9 4" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" strokeLinecap="round" />
+    <svg className="fc-owl" viewBox="0 0 64 60" width={size} height={(size * 60) / 64} aria-hidden="true">
+      {/* 耳羽：两撮角 */}
+      <path d="M17 15C12.5 11 11.5 6.5 13.5 3.5c3.4 1.4 5.6 4.2 6.3 8Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M39 15c4.5-4 5.5-8.5 3.5-11.5-3.4 1.4-5.6 4.2-6.3 8Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.6" strokeLinejoin="round" />
+      {/* 大头即身：圆润胶囊 */}
+      <rect x="8" y="12" width="40" height="44" rx="19" fill="#fbf8f1" stroke="#2e2c26" strokeWidth="1.8" />
+      {/* 猫头鹰大眼盘：两枚浅色圆盘 */}
+      <circle cx="21" cy="29" r="8.2" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" />
+      <circle cx="35" cy="29" r="8.2" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" />
+      {/* 深色瞳 + 暖金高光（小芽眼同色） */}
+      <circle className="fc-owl-pupil" cx="21.6" cy="29.6" r="3.6" fill="#23241f" />
+      <circle className="fc-owl-pupil" cx="34.4" cy="29.6" r="3.6" fill="#23241f" />
+      <circle cx="23" cy="28" r="1.3" fill="#efb65b" />
+      <circle cx="35.8" cy="28" r="1.3" fill="#efb65b" />
+      {/* 小喙 */}
+      <path d="M26 38h4l-2 3.4Z" fill="#c68a4a" stroke="#2e2c26" strokeWidth="1.2" strokeLinejoin="round" />
+      {/* 一对小翅膀（贴在身侧，暖纸色圆角翼） */}
+      <path className="fc-owl-wing fc-owl-wing-l" d="M9 32c-4.5 1-6.5 4-6.5 8.5 4.5-.5 7.5-2.5 9-6Z" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
+      <path className="fc-owl-wing fc-owl-wing-r" d="M47 32c4.5 1 6.5 4 6.5 8.5-4.5-.5-7.5-2.5-9-6Z" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
+      {/* 小短脚 */}
+      <rect x="17.5" y="54" width="7" height="5" rx="2.5" fill="#e6dfd0" stroke="#2e2c26" strokeWidth="1.5" />
+      <rect x="31.5" y="54" width="7" height="5" rx="2.5" fill="#e6dfd0" stroke="#2e2c26" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -164,7 +176,6 @@ function TileRobot({ worker, mood, size, onOpenThread }: { worker: WorkerView; m
     >
       <Robot mood={mood} size={size} />
       {worker.waiting > 0 && <i className="fc-bot-badge">{worker.waiting}</i>}
-      <span className="fc-bot-name">{worker.label}</span>
     </button>
   );
 }
@@ -189,20 +200,19 @@ function Tile({
   // 摆位（owner 2026-12-29「考虑 3 个以内」）：1–2 个树在旁并排；3 个树退到身后当
   // 背景、工人站一排；超过 3 个只画前 3 个，其余折成右上角「+N」。多人时缩小留隙：
   // 干活那只右手提壶会探出机身一点，贴着会压到邻居。
+  // 船坞精简（owner 2026-12-30「去掉机器人名字、光环圆圈和树」）：只剩机器人一排，
+  // 挨紧站；名字挪进悬停提示，等你数字徽章保留。
   const shown = crew.slice(0, 3);
   const more = crew.length - shown.length;
   const count = shown.length;
-  const robotSize = count >= 3 ? 88 : count === 2 ? 104 : 136;
-  const treeSize = count >= 3 ? 132 : count === 2 ? 76 : 100;
+  const robotSize = count >= 3 ? 96 : count === 2 ? 118 : 136;
   const lead = shown[0] ? moodOf(shown[0], crate) : 'dozing';
   return (
     <article className={`fc-tile${crate.working ? ' is-working' : ''}${crate.done ? ' is-done' : ''}`} data-fc-crate={crate.req}>
       <div className="fc-bay" style={{ '--fc-tint': hexOf(crate.color) } as CSSProperties}>
-        <span className="fc-halo" aria-hidden="true" />
         <span className={`fc-state is-${lead}`}>{crate.working ? '运转中' : crate.done ? '已完工' : crew.length === 0 ? '待派工' : '待命'}</span>
         {more > 0 && <span className="fc-more" title={`另有 ${more} 位工人`}>+{more}</span>}
         <div className={`fc-cast n-${count}`}>
-          <Tree step={crate.step} done={crate.done} size={treeSize} className="fc-tree" />
           {count === 0 ? (
             <span className="fc-crew-empty">还没有工人</span>
           ) : (
@@ -265,7 +275,7 @@ function Tile({
 
 /* ═══ 主组件 ═══ */
 
-export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onActions, onCodeReview, onArchive }: FactoryCardsProps) {
+export function FactoryCards({ view, clock, onOpen, onOpenThread, onActions, onCodeReview, onArchive }: FactoryCardsProps) {
   const [filter, setFilter] = useState<FilterKey>('all');
   const crates = useMemo(() => (view ? gardenCrates(view) : []), [view]);
   const workers = useMemo(() => (view ? workersByReq(view) : new Map<string, WorkerView[]>()), [view]);
@@ -296,41 +306,21 @@ export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onAc
 
   const todo = (crate: CrateView) => needsAttention(crate) && !crate.done;
   const shown = crates.filter((crate) => (filter === 'all' ? true : filter === 'done' ? crate.done : todo(crate)));
-  const pct = progress.need > 0 ? Math.min(100, Math.round((progress.into / progress.need) * 100)) : 100;
   const archived = archivedCountOf(view);
 
   return (
     <div className={`fc-root is-${theme}`} data-factory-cards="" data-theme={theme}>
       <header className="fc-head">
-        <div className="fc-brand">
-          <span className="fc-brand-owl"><OwlMark size={28} /></span>
-          <span className="fc-brand-txt">
-            <b>猫头鹰重工</b>
-            <small>数字化工厂 · 指挥舱</small>
-          </span>
-        </div>
-        <div className="fc-nums" aria-label="全厂看板">
-          <span><small>在跑</small><b>{view.running}</b></span>
-          <span><small>待签</small><b className={view.pending > 0 ? 'is-amber' : ''}>{view.pending}</b></span>
-          <span><small>归档</small><b>{archived}</b></span>
-          <span><small>运转率</small><b>{view.load}<em>%</em></b></span>
-        </div>
-        <button type="button" className="fc-level" onClick={() => onOpen('progress')} title="成长与成就">
-          <b>Lv.{progress.level}</b>
-          <span className="fc-level-txt">
-            <span>{progress.title}</span>
-            <span className="fc-levelbar"><i style={{ width: `${pct}%` }} /></span>
-          </span>
-          <span className="fc-dim">{progress.into}/{progress.need}</span>
-        </button>
-        {/* 主题：自动（按时间）/ 白天 / 夜间（owner 2026-12-29） */}
-        <div className="fc-theme" role="group" aria-label="主题">
-          {(['auto', 'day', 'night'] as ThemeMode[]).map((entry) => (
-            <button key={entry} type="button" className={mode === entry ? 'on' : ''} aria-pressed={mode === entry} onClick={() => chooseTheme(entry)}>
-              {THEME_WORD[entry]}
-              {entry === 'auto' && <i>{theme === 'day' ? '昼' : '夜'}</i>}
-            </button>
-          ))}
+        <div className="fc-quick">
+          <button type="button" onClick={() => onOpen('trace')} title={view.telegram[0] ? `最新电报：${plainText(view.telegram[0].text, 90)}` : '电报 · 事件轨迹'} aria-label={`电报，共 ${view.telegram.length} 条`}>
+            <Icon name="bell" size={16} /><span>电报</span>{view.telegram.length > 0 && <i>{view.telegram.length}</i>}
+          </button>
+          <button type="button" className={view.watchdog > 0 ? 'is-hot' : ''} onClick={() => onOpen('watchdog')} title={view.watchdog > 0 ? `看门狗狂吠：${view.watchdog} 个会话 5 分钟没接话` : '看门狗 · 投递超时（安静）'} aria-label={view.watchdog > 0 ? `看门狗狂吠 ${view.watchdog}` : '看门狗安静'}>
+            <Icon name="shield" size={16} /><span>看门狗</span>{view.watchdog > 0 && <i className="is-red">{view.watchdog}</i>}
+          </button>
+          <button type="button" onClick={() => onOpen('ship')} title="仓库 · 已归档的工单" aria-label={`仓库，已归档 ${archived}`}>
+            <Icon name="archive" size={16} /><span>仓库</span>{archived > 0 && <i>{archived}</i>}
+          </button>
         </div>
         <span className="fc-clock">{clock}</span>
         <div className="fc-menu">
@@ -339,34 +329,18 @@ export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onAc
           <button type="button" title="成就" aria-label="成就" onClick={() => onOpen('progress')}><Icon name="trophy" size={17} /></button>
           <button type="button" title="配电箱" aria-label="配电箱" onClick={() => onOpen('config')}><Icon name="gear" size={17} /></button>
         </div>
+        {/* 主题：自动（按时间）/ 白天 / 夜间（owner 2026-12-30 挪到最右） */}
+        <div className="fc-theme" role="group" aria-label="主题">
+          {(['auto', 'day', 'night'] as ThemeMode[]).map((entry) => (
+            <button key={entry} type="button" className={mode === entry ? 'on' : ''} aria-pressed={mode === entry} onClick={() => chooseTheme(entry)}>
+              {THEME_WORD[entry]}
+              {entry === 'auto' && <i>{theme === 'day' ? '昼' : '夜'}</i>}
+            </button>
+          ))}
+        </div>
       </header>
 
       <main className="fc-body">
-        {/* 看台条：猫头鹰 + 厂长最近一句话 + 去审批 + 电报/看门狗/仓库 */}
-        <section className="fc-ticker" aria-label="看台">
-          <button type="button" className="fc-ticker-owl" onClick={() => onOpen('foreman')} title="厂长热线"><OwlMark size={50} /></button>
-          <div className="fc-ticker-body">
-            <span className="fc-tlabel">看台 · 厂长热线</span>
-            <p>{plainText(view.foremanText, 120) || (view.foremanSleeping ? '猫头鹰在打盹…' : '厂长待命中')}</p>
-          </div>
-          {view.pending > 0 && (
-            <button type="button" className="fc-ticker-cta" onClick={() => onOpen('review')}>
-              <b>{view.pending}</b> 件待审批 <Icon name="chevR" size={14} />
-            </button>
-          )}
-          <div className="fc-quick">
-            <button type="button" onClick={() => onOpen('trace')} title={view.telegram[0] ? `最新电报：${plainText(view.telegram[0].text, 90)}` : '电报 · 事件轨迹'} aria-label={`电报，共 ${view.telegram.length} 条`}>
-              <Icon name="bell" size={18} /><span>电报</span>{view.telegram.length > 0 && <i>{view.telegram.length}</i>}
-            </button>
-            <button type="button" className={view.watchdog > 0 ? 'is-hot' : ''} onClick={() => onOpen('watchdog')} title={view.watchdog > 0 ? `看门狗狂吠：${view.watchdog} 个会话 5 分钟没接话` : '看门狗 · 投递超时（安静）'} aria-label={view.watchdog > 0 ? `看门狗狂吠 ${view.watchdog}` : '看门狗安静'}>
-              <Icon name="shield" size={18} /><span>看门狗</span>{view.watchdog > 0 && <i className="is-red">{view.watchdog}</i>}
-            </button>
-            <button type="button" onClick={() => onOpen('ship')} title="仓库 · 已归档的工单" aria-label={`仓库，已归档 ${archived}`}>
-              <Icon name="archive" size={18} /><span>仓库</span>{archived > 0 && <i>{archived}</i>}
-            </button>
-          </div>
-        </section>
-
         <section className="fc-section">
           <div className="fc-sectionhead">
             <h2>花圃 <span className="fc-count">{crates.length}</span></h2>
@@ -380,11 +354,36 @@ export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onAc
             </div>
           </div>
 
-          {shown.length === 0 ? (
-            <div className="fc-empty">{filter === 'all' ? '线上还没有花圃——去投放口立一张工单吧。' : '这个筛选下没有花圃。'}</div>
-          ) : (
-            <div className="fc-wall">
-              {shown.map((crate) => (
+          {/* 山门（owner 2026-12-30「猫头鹰放页面正上方，一览众山小」）：
+              header 之下、花圃墙之上，大猫头鹰居高临下居中而立，审批直达在手边；
+              花圃从它脚下开始，天然不重叠。 */}
+          <section className="fc-gate" aria-label="看台">
+            <button
+              type="button"
+              className={`fc-owlbot${view.foremanBusy ? ' is-busy' : ''}`}
+              onClick={() => onOpen('foreman')}
+              title={`厂长热线 · ${plainText(view.foremanText, 80) || (view.foremanSleeping ? '猫头鹰在打盹…' : '厂长待命中')}`}
+              aria-label="看台 · 厂长热线"
+              data-fc-top="foreman"
+            >
+              <OwlBotMark size={136} />
+              {view.foremanBusy && <i className="fc-owlbot-dot" />}
+            </button>
+            {view.pending > 0 ? (
+              <button type="button" className="fc-ticker-cta" onClick={() => onOpen('review')}>
+                <b>{view.pending}</b> 件待审批 <Icon name="chevR" size={14} />
+              </button>
+            ) : (
+              <span className="fc-owlcell-calm">无待审批</span>
+            )}
+          </section>
+
+          {/* 花圃墙 */}
+          <div className="fc-wall">
+            {shown.length === 0 ? (
+              <div className="fc-empty">{filter === 'all' ? '线上还没有花圃——去投放口立一张工单吧。' : '这个筛选下没有花圃。'}</div>
+            ) : (
+              shown.map((crate) => (
                 <Tile
                   key={crate.req}
                   crate={crate}
@@ -395,9 +394,9 @@ export function FactoryCards({ view, progress, clock, onOpen, onOpenThread, onAc
                   onCodeReview={onCodeReview}
                   onArchive={onArchive}
                 />
-              ))}
-            </div>
-          )}
+              ))
+            )}
+          </div>
         </section>
       </main>
     </div>

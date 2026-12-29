@@ -136,23 +136,45 @@
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--fc-line);
 }
-.fc-brand { display: flex; align-items: center; gap: 11px; margin-right: 6px; }
-.fc-brand-owl { width: 38px; height: 38px; border-radius: 50%; background: #f4eedf; border: 1px solid var(--fc-line-2); display: grid; place-items: center; flex: none; box-shadow: 0 0 18px var(--fc-owl-glow); }
-.fc-brand-txt { display: flex; flex-direction: column; line-height: 1.25; }
-.fc-brand-txt b { font-size: 14.5px; font-weight: 700; letter-spacing: 0.1em; }
-.fc-brand-txt small { color: var(--fc-mut); font-size: 9.5px; letter-spacing: 0.22em; margin-top: 1px; }
-.fc-nums { display: flex; align-items: flex-end; gap: 30px; }
-.fc-nums span { display: flex; flex-direction: column; gap: 1px; }
-.fc-nums small { color: var(--fc-mut); font-size: 10.5px; letter-spacing: 0.14em; }
-.fc-nums b { font-family: Georgia, "Times New Roman", "Songti SC", serif; font-size: 27px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 0 20px var(--fc-num-glow); }
-.fc-nums b.is-amber { color: var(--fc-amber); text-shadow: 0 0 20px var(--fc-amber-glow); }
-.fc-nums b em { font-style: normal; font-size: 13px; color: var(--fc-mut); margin-left: 2px; }
-.fc-level { display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px; border: 1px solid var(--fc-line); border-radius: 999px; background: var(--fc-panel); cursor: pointer; font-size: 12px; }
-.fc-level:hover { border-color: var(--fc-line-2); }
-.fc-level b { font-weight: 700; color: var(--fc-mint); font-variant-numeric: tabular-nums; }
-.fc-level-txt { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--fc-sub); }
-.fc-levelbar { width: 72px; height: 3px; border-radius: 2px; background: var(--fc-track); overflow: hidden; }
-.fc-levelbar i { display: block; height: 100%; background: var(--fc-mint); }
+.fc-owlbot {
+  /* 看台住在花圃墙第一格（owner 2026-12-30「第一个卡片位置给猫头鹰，不与花圃重叠」）。 */
+  position: relative;
+  width: 148px; height: 140px;
+  display: grid; place-items: center;
+  background: transparent; border: 0; padding: 0;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.fc-owlbot:hover { transform: translateY(-3px) scale(1.03); }
+.fc-owlbot:active { transform: scale(0.98); }
+/* 厂长在干活（说话中）= 跳舞（owner 2026-12-30「猫头鹰干活时没动效，可以跳舞」）：
+   整体上下弹跳带左右摆（跳舞律动），两翅上下拍，瞳孔兴奋地放大缩小一闪一闪。 */
+.fc-owlbot.is-busy .fc-owl { animation: fcOwlDance 1.1s cubic-bezier(0.45, 0, 0.55, 1) infinite; transform-origin: 50% 96%; }
+.fc-owlbot.is-busy .fc-owl-wing-l { animation: fcWingFlapL 0.55s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 80% 10%; }
+.fc-owlbot.is-busy .fc-owl-wing-r { animation: fcWingFlapR 0.55s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 20% 10%; }
+.fc-owlbot.is-busy .fc-owl-pupil { animation: fcPupilGlee 1.1s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes fcOwlDance {
+  0%, 100% { transform: translateY(0) rotate(0deg) scaleY(1); }
+  15% { transform: translateY(-9px) rotate(-5deg) scaleY(1.04); }
+  30% { transform: translateY(0) rotate(0deg) scaleY(0.95); }
+  45% { transform: translateY(-6px) rotate(5deg) scaleY(1.04); }
+  60% { transform: translateY(0) rotate(0deg) scaleY(1); }
+  80% { transform: translateY(-3px) rotate(-2deg) scaleY(1.02); }
+}
+@keyframes fcWingFlapL { from { transform: rotate(0deg); } to { transform: rotate(-38deg); } }
+@keyframes fcWingFlapR { from { transform: rotate(0deg); } to { transform: rotate(38deg); } }
+@keyframes fcPupilGlee {
+  0%, 100% { transform: scale(1); }
+  30% { transform: scale(1.25); }
+  60% { transform: scale(0.9); }
+}
+.fc-owlbot-dot {
+  position: absolute; right: 4px; top: 6px; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--fc-mint);
+  box-shadow: 0 0 0 2px var(--fc-head-bg), 0 0 10px var(--fc-mint);
+  animation: fcOwlBusy 1.6s ease-in-out infinite;
+}
+@keyframes fcOwlBusy { 50% { opacity: 0.35; } }
 
 /* 主题切换：自动（按时间）/ 白天 / 夜间 */
 .fc-theme { display: inline-flex; align-items: center; padding: 2px; border: 1px solid var(--fc-line); border-radius: 999px; background: var(--fc-panel); }
@@ -162,6 +184,7 @@
 .fc-theme button i { font-style: normal; font-size: 9.5px; padding: 0 4px; border-radius: 999px; background: var(--fc-track); color: var(--fc-sub); }
 
 .fc-clock { margin-left: auto; font-family: Georgia, serif; font-size: 15px; color: var(--fc-sub); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.fc-head .fc-theme { margin-left: 0; }
 .fc-menu { display: flex; align-items: center; gap: 2px; padding-left: 14px; border-left: 1px solid var(--fc-line); }
 .fc-menu button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--fc-sub); cursor: pointer; }
 .fc-menu button:hover { background: var(--fc-hover); color: var(--fc-text); }
@@ -170,16 +193,11 @@
    内容宽上限，砖墙 auto-fill 会随窗口宽自然多排几列；只留 24px 呼吸边距。 */
 .fc-body { padding: 20px 24px 44px; display: flex; flex-direction: column; gap: 22px; }
 
-/* ── 看台跑马条 ── */
-.fc-ticker { display: flex; align-items: center; gap: 16px; padding: 14px 20px; background: linear-gradient(90deg, var(--fc-panel-2) 0%, var(--fc-panel) 60%); border: 1px solid var(--fc-line); border-radius: 18px; }
-.fc-ticker-owl { flex: none; width: 68px; height: 68px; border-radius: 50%; background: #f4eedf; border: 1px solid var(--fc-line-2); display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 26px var(--fc-owl-glow); }
-.fc-ticker-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.fc-ticker-body p { font-size: 13px; color: var(--fc-sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.fc-root .fc-ticker-cta { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--fc-amber); color: var(--fc-on-accent); font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; box-shadow: 0 0 26px var(--fc-amber-glow); }
-.fc-root .fc-ticker-cta b { font-family: Georgia, serif; font-size: 20px; font-weight: 600; }
+.fc-root .fc-ticker-cta { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fc-amber); color: var(--fc-on-accent); font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; box-shadow: 0 0 22px var(--fc-amber-glow); }
+.fc-root .fc-ticker-cta b { font-family: Georgia, serif; font-size: 16px; font-weight: 600; }
 .fc-root .fc-ticker-cta:hover { filter: brightness(1.06); }
-.fc-quick { display: flex; align-items: center; gap: 4px; }
-.fc-root .fc-quick button { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--fc-sub); font-size: 12px; cursor: pointer; }
+.fc-quick { display: flex; align-items: center; gap: 2px; }
+.fc-root .fc-quick button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--fc-sub); font-size: 12px; cursor: pointer; }
 .fc-root .fc-quick button:hover { background: var(--fc-hover); border-color: var(--fc-line); color: var(--fc-text); }
 .fc-root .fc-quick button.is-hot { color: var(--fc-red); }
 .fc-quick i { min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--fc-chip); color: var(--fc-chip-text); font-size: 10px; font-weight: 700; line-height: 17px; text-align: center; font-style: normal; }
@@ -197,6 +215,9 @@
 .fc-tabs button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 2px; border-radius: 2px; background: var(--fc-mint); }
 
 .fc-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(262px, 1fr)); gap: 16px; }
+/* 山门：页面正上方居中的大猫头鹰（owner「一览众山小」）+ 审批直达；花圃在脚下展开。 */
+.fc-gate { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 10px; }
+.fc-owlcell-calm { font-size: 12px; color: var(--fc-mut); }
 .fc-tile {
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--fc-panel); border: 1px solid var(--fc-line); border-radius: 20px;
@@ -213,39 +234,22 @@
     linear-gradient(180deg, var(--fc-bay-1) 0%, var(--fc-bay-2) 100%);
   border-bottom: 1px solid var(--fc-line);
 }
-.fc-halo { position: absolute; left: 50%; top: 54%; width: 210px; height: 210px; margin: -105px 0 0 -105px; border-radius: 50%; background: radial-gradient(closest-side, var(--fc-halo), transparent); pointer-events: none; }
-.fc-tile.is-working .fc-halo::after { content: ""; position: absolute; inset: 16px; border-radius: 50%; border: 1.5px solid var(--fc-ring); animation: fcRing 2.6s ease-in-out infinite; }
-@keyframes fcRing { 0%, 100% { transform: scale(0.94); opacity: 0.35; } 50% { transform: scale(1.04); opacity: 0.9; } }
 .fc-state { position: absolute; left: 14px; top: 12px; z-index: 2; font-size: 10.5px; font-weight: 650; letter-spacing: 0.12em; color: var(--fc-mut); }
 .fc-state.is-working { color: var(--fc-mint); }
 .fc-state.is-idle { color: var(--fc-sub); }
 
-/* 摆位：1–2 个树在旁并排；3 个树退到身后当背景、工人站一排 */
+/* 摆位（owner 2026-12-30「去树、去名字，机器人挨近」）：只剩工人一排；窄砖按砖宽缩放。 */
 .fc-cast { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: center; }
-.fc-tree { margin-bottom: 1px; }
-.fc-cast.n-1 .fc-tree { margin-right: -6px; }
-.fc-cast.n-2 .fc-tree { margin-right: 0; }
-.fc-cast.n-3 .fc-tree { position: absolute; left: 50%; bottom: 16px; margin-left: -66px; opacity: 0.5; filter: saturate(0.7); z-index: 0; }
-.fc-crew { display: flex; align-items: flex-end; justify-content: center; }
-.fc-cast.n-2 .fc-crew { gap: 12px; }
-.fc-cast.n-3 .fc-crew { position: relative; z-index: 1; gap: 12px; }
-/* 窄砖自适应：机器人/树按砖内容宽等比缩小，保证一排不溢出（3 个：3×(w+4)+2×12 ≤ 100cqw）。 */
-.fc-cast .fc-robot, .fc-cast .fc-tree { height: auto; }
-.fc-cast.n-1 .fc-robot { width: min(136px, 52cqw); }
-.fc-cast.n-1 .fc-tree { width: min(100px, 38cqw); }
-.fc-cast.n-2 .fc-robot { width: min(104px, calc((74cqw - 20px) / 2)); }
-.fc-cast.n-2 .fc-tree { width: min(76px, 26cqw); }
-.fc-cast.n-3 .fc-robot { width: min(88px, calc((100cqw - 36px) / 3)); }
-.fc-cast.n-3 .fc-tree { width: min(132px, 50cqw); margin-left: calc(min(132px, 50cqw) / -2); }
+.fc-crew { display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+.fc-cast .fc-robot { height: auto; }
+.fc-cast.n-1 .fc-robot { width: min(136px, 56cqw); }
+.fc-cast.n-2 .fc-robot { width: min(118px, calc((88cqw - 4px) / 2)); }
+.fc-cast.n-3 .fc-robot { width: min(96px, calc((100cqw - 12px) / 3)); }
 .fc-crew-empty { font-size: 11.5px; color: var(--fc-mut); border: 1px dashed var(--fc-line-2); border-radius: 999px; padding: 6px 13px; margin-bottom: 44px; white-space: nowrap; }
-.fc-root .fc-bot { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: transparent; padding: 0 2px; cursor: pointer; line-height: 1.25; transition: transform 0.18s; }
+.fc-root .fc-bot { position: relative; display: flex; flex-direction: column; align-items: center; border: 0; background: transparent; padding: 0; cursor: pointer; line-height: 1.25; transition: transform 0.18s; }
 .fc-root .fc-bot:hover { transform: translateY(-4px); }
 .fc-root .fc-bot:focus-visible { outline: 2px solid var(--fc-mint); outline-offset: 3px; border-radius: 12px; }
-.fc-bot-name { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--fc-sub); }
-.fc-cast.n-2 .fc-bot-name { max-width: 100px; }
-.fc-cast.n-3 .fc-bot-name { max-width: 84px; font-size: 10.5px; }
-.fc-bot.is-working .fc-bot-name { color: var(--fc-text); }
-.fc-bot-badge { position: absolute; top: 8px; right: 10px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--fc-red); color: var(--fc-on-accent); font-size: 10.5px; font-weight: 800; line-height: 19px; text-align: center; font-style: normal; box-shadow: 0 0 12px var(--fc-badge-glow); }
+.fc-bot-badge { position: absolute; top: 4px; right: 6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--fc-red); color: var(--fc-on-accent); font-size: 10.5px; font-weight: 800; line-height: 19px; text-align: center; font-style: normal; box-shadow: 0 0 12px var(--fc-badge-glow); }
 .fc-more { position: absolute; right: 12px; top: 10px; z-index: 2; min-width: 30px; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px dashed var(--fc-line-2); background: var(--fc-panel); color: var(--fc-sub); font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
 
 .fc-info { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; flex: 1; }
@@ -315,8 +319,7 @@
 .fc-robot.is-working { animation: fcBotHop 1s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
 .fc-robot.is-working .fc-r-arm-l { animation: fcBotArmL 0.5s ease-in-out infinite alternate; }
 .fc-robot.is-working .fc-r-arm-r { animation: fcBotArmR 1s ease-in-out infinite alternate; }
-.fc-robot.is-working .fc-r-tool { opacity: 1; }
-.fc-robot.is-working .fc-r-drop { animation: fcBotDrop 1s ease-in infinite; }
+/* 浇水壶不随干活出现（owner 2026-12-30「跳舞不要拿水壶」）：跳舞就是跳舞。 */
 .fc-robot.is-working .fc-r-sparks { opacity: 1; }
 .fc-robot.is-working .fc-r-spark-1 { animation: fcBotSpark 1.4s ease-in-out infinite; }
 .fc-robot.is-working .fc-r-spark-2 { animation: fcBotSpark 1.4s ease-in-out 0.5s infinite; }
