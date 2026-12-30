@@ -985,6 +985,9 @@ export interface ButlerEvents {
   reviewBoard(): ReviewPacket[];
   /** 落一次回顾决定（record-review 动词的执行体）：台账 review 字段 + 进展一行。 */
   recordReview(req: string, input: { decision: ReviewDecisionKey; why?: string; checkpoint?: string }): boolean;
+  /** 删需求/清台账时同步遗忘内存台账（inbox-butler-data.ts 的结构子集）。 */
+  forgetRequirement(requirement: string): void;
+  forgetAllLedgers(): void;
   /** The routes the butler's window reads (same origin only): brief and ledgers. */
   route(req: Request, url: URL): Promise<Response | null>;
 }

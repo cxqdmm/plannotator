@@ -375,6 +375,7 @@ import { handleInboxTourRequest } from "./inbox-tour";
 import { framedWindowHeaders, NO_FRAME_ANCESTORS, resolveInboxFrameAncestors } from "./inbox-framing";
 import { createBunShapeRoutes } from "./shape-routes";
 import { createBunRequirementRoutes, requirementEventFrame, requirementsSwitchOn } from "./requirements";
+import { createRequirementPanels } from "./requirement-panels";
 import { shapeCodeRoot } from "@plannotator/shared/shape/store";
 import { shapeEventFrame } from "@plannotator/shared/shape/routes";
 import { shapeAgentName, unlocked as unlockedShape } from "@plannotator/shared/shape/routes";
@@ -5339,10 +5340,21 @@ data: {}\n\n`)) : () => {};
     deliveryWatches.set(thread, timer);
   };
 
+  // 需求个性化面板（pluginize/factory-2026-12，纯 HTML——A2UI 协议表现力不足已退役）：
+  // 管家按技能生成的自包含 HTML——文件在 <dataDir>/requirements/panels/，路由挂在
+  // /api/requirements/* 下（requirements.route 未答时再问它），管家动作
+  // register-panel/remove-panel 经 butlerActions 调它的方法。
+  const requirementPanels = createRequirementPanels({
+    dir: join(dataDir, "requirements"),
+    exists: (id) => requirements.store.get(id) !== null,
+    say: (id, note, by) => { try { requirements.store.say(id, note, by ?? "管家"); } catch { /* 需求不在等边缘态：面板登记仍算成功 */ } },
+  });
+
   const butlerActions = createButlerActions({
     dir: butlerDir(),
     requirementsOn: requirementsSwitchOn(),
     requirements: requirements.store,
+    panels: { register: requirementPanels.register, remove: requirementPanels.remove },
     phonebook: butlerPhonebook,
     // 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局配置现读现用，配置页切完立即生效。
     defaultEngine: () => butlerEngine(butlerDir()),
@@ -7246,6 +7258,11 @@ data: {}\n\n`)) : () => {};
           const body = await req.clone().json().catch(() => null);
           if (checkServerSession(body, serverSession) === "mismatch") return json(serverSessionMismatchBody(INBOX_SERVER_SESSION_MISMATCH_ERROR), 409);
         }
+        // 面板路由（requirement-panels.ts）先答：它只应答三个精确的 GET 路径
+        // （/panels 清单、…/panel 页、…/panel/data），但 requirements.route 会把
+        // /panels 当「id 为 panels 的需求」答 404（查无此记录不回 null），抢在前面才轮得到。
+        const panelAnswered = await requirementPanels.route(req, url);
+        if (panelAnswered) return panelAnswered;
         const answered = await requirements.route(req, url);
         if (answered) return answered;
         return json({ error: "Not found", code: "not_found" }, 404);

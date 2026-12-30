@@ -79,6 +79,13 @@ if (hasDom) {
       root.render(
         <QueryClientProvider client={client}>
           <ButlerDesk
+            noticeTurns={[]}
+            noticeRead={[]}
+            onMarkNoticeRead={() => {}}
+            onNoticeQuickSend={() => {}}
+            noticeDismissed={[]}
+            onDismissNoticeRead={() => {}}
+            noticeUnread={0}
             rows={rows}
             queue={[]}
             groups={[]}

@@ -277,6 +277,12 @@
 /* 根面板不自由生长（实测自由高 2319px 撑爆卡片被裁）：钉回 100%,内滚才成立。 */
 .fct-threadcard .ib-pane { height: 100%; }
 
+/* 需求个性化面板（pluginize M0）：HTML 面板页在弹框里铺满（宽板同 dlv）。 */
+.fct-popcard.dlv .fct-popbody:has(.fct-panelhost),
+.fct-popcard:has(.fct-panelhost) { width: min(1180px, 92vw); }
+.fct-panelhost { flex: 1; min-height: 66vh; display: flex; }
+.fct-panelhost iframe { flex: 1; min-width: 0; border: 0; border-radius: 10px; background: #fcfbf8; }
+
 .fct-toast {
   position: fixed; left: 50%; bottom: 150px; z-index: 130; transform: translateX(-50%);
   padding: 8px 16px; border-radius: 10px; background: rgba(31, 41, 51, 0.92); color: #fff;

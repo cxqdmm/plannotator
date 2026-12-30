@@ -15,7 +15,8 @@ export type PanelKey =
   | 'board'
   | 'config'
   | 'orders'
-  | 'progress';
+  | 'progress'
+  | 'panel';
 
 export const PANEL_META: Record<PanelKey, { t: string; s: string }> = {
   foreman: { t: '厂长热线', s: '和工头猫头鹰对话' },
@@ -31,4 +32,5 @@ export const PANEL_META: Record<PanelKey, { t: string; s: string }> = {
   config: { t: '配电箱', s: '配置 + 引擎 + 检修' },
   orders: { t: '线上工单', s: '点一条，镜头找过去' },
   progress: { t: '成长与成就', s: '经验全部来自真实交付' },
+  panel: { t: '个性化面板', s: '管家按技能为这张卡生成的 HTML 工作台' },
 };

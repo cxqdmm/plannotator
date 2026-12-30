@@ -43,6 +43,20 @@ export interface RequirementsPage {
 }
 
 /** The board's page (the module's only list read); null when the routes are off or unreachable. */
+/** 需求个性化面板引用（pluginize M0）：req → { version, summary, generatedAt }。 */
+export interface RequirementPanelRef {
+  requirement: string;
+  version: number;
+  summary: string;
+  generatedAt: string;
+}
+
+/** 全部面板清单（GET /api/requirements/panels）：工厂一次取全。 */
+export async function readRequirementPanels(signal?: AbortSignal): Promise<Record<string, RequirementPanelRef>> {
+  const page = await get<{ panels: Record<string, RequirementPanelRef> }>('/api/requirements/panels', signal);
+  return page?.panels ?? {};
+}
+
 export async function readRequirements(signal?: AbortSignal, archived = false): Promise<RequirementsPage | null> {
   return get<RequirementsPage>(archived ? '/api/requirements?archived=1' : '/api/requirements', signal);
 }

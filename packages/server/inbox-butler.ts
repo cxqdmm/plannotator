@@ -161,8 +161,9 @@ interface ButlerTurn {
   /** 消息卡片分流（doc/管家消息卡片-spec.md）：asked=主人主动问（内联）；event=事件驱动
    *  开口（出卡片）。旧历史无此字段 → 窗口按 asked 兜底（零迁移）。 */
   origin?: "asked" | "event";
-  /** event 开口的来源面：唤醒 / 组处理 / 回顾转达。卡片上的来源签。 */
-  channel?: "wake" | "group" | "review";
+  /** event 开口的来源面：唤醒 / 组处理 / 回顾转达；chat=对话【等你】自动转留言卡
+   *  （relayCardIfWaiting，窗口来源签兜底显示「消息」）。 */
+  channel?: "wake" | "group" | "review" | "chat";
   /** 触发这条开口的事件 id / 需求 id（卡片追踪因果用）。 */
   cause?: string;
   /** 需求归属（消息卡片 spec 的需求签）：这条开口为哪个需求而发。 */

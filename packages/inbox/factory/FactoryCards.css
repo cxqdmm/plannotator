@@ -265,6 +265,7 @@
 .fc-root .fc-pill.is-amber, .fc-root .fc-pill.is-wait { color: var(--fc-amber); border-color: color-mix(in srgb, var(--fc-amber) 34%, transparent); background: var(--fc-amber-soft); }
 .fc-root .fc-pill.is-red { color: var(--fc-red); border-color: color-mix(in srgb, var(--fc-red) 34%, transparent); background: var(--fc-red-soft); }
 .fc-pill.is-gray { color: var(--fc-mut); cursor: default; }
+.fc-root .fc-pill.is-panel { color: var(--fc-mint); border-color: color-mix(in srgb, var(--fc-mint) 34%, transparent); background: var(--fc-mint-soft); }
 .fc-actions { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--fc-line); }
 .fc-actions button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--fc-mut); cursor: pointer; }
 .fc-actions button:hover { background: var(--fc-hover); color: var(--fc-text); }

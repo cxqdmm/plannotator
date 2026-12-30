@@ -11,5 +11,5 @@
     "moduleDetection": "force",
     "types": ["bun-types"]
   },
-  "exclude": ["**/*.test.ts"]
+  "exclude": ["**/*.test.ts", "a2ui-host"]
 }

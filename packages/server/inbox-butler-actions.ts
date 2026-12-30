@@ -37,6 +37,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { ulid } from "@plannotator/core/inbox-types";
 import { DELIVERABLE_KIND_LABELS, isRequirementPriority, isRequirementStage, requirementStageLabel, type DeliverableKind, type Requirement, type RequirementContext, type RequirementPriority, type RequirementProject, type RequirementStage } from "@plannotator/core/requirements-types";
+import { RequirementPanelError } from "./requirement-panels";
 import { missingRequirementCardSections, renderRequirementCard } from "@plannotator/core/requirement-card";
 import { INBOX_CROSS_SITE_BODY, isCrossSiteRequest } from "./inbox-cross-site";
 import type { ButlerEvent } from "./inbox-butler-events";
@@ -48,7 +49,7 @@ import { isReviewDecision, REVIEW_DECISION, type ReviewDecisionKey } from "./inb
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
-export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
+export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
 
 export interface ButlerActionLaunchInput {
   agent: string;
@@ -116,7 +117,7 @@ export interface ButlerApprovalGate {
     }[];
   };
   request(input: {
-    action: "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change";
+    action: "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
     title: string;
     summary: string;
     detail: Record<string, unknown>;
@@ -162,6 +163,12 @@ export interface ButlerActionDeps {
   projectOfThread?: ((thread: string) => RequirementProject | null) | null;
   /** The Inbox's projects, offered by name when a launch needs one and the card has none. */
   listProjects?: (() => RequirementProject[]) | null;
+  /** 需求个性化面板（pluginize M0）：register-panel / remove-panel 的执行体
+   *  （requirement-panels.ts 的方法；缺了 = 面板动作不可用，明确报错）。 */
+  panels?: {
+    register(input: { requirement: string; html: unknown; summary?: unknown; generatedBy?: string }): { version: number; summary: string };
+    remove(requirement: string): void;
+  } | null;
   now?: () => number;
 }
 
@@ -178,7 +185,7 @@ export interface ButlerActions {
   execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string; note?: string | null }): Promise<ButlerActionOutcome>;
 }
 
-const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change"];
+const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change", "register-panel", "remove-panel"];
 const ACTION_RESULTS_KEEP = 200;
 
 interface ActionResultsFile {
@@ -335,6 +342,10 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         return `落回顾：${clip(body.decision, 30)}（《${titleOf(body.requirement)}》）`;
       case "record-change":
         return `记变更：${clip(body.what, 40)}（《${titleOf(body.requirement)}》）`;
+      case "register-panel":
+        return `生成个性化面板（《${titleOf(body.requirement)}》）`;
+      case "remove-panel":
+        return `移除个性化面板（《${titleOf(body.requirement)}》）`;
       default:
         return action;
     }
@@ -869,6 +880,49 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
    *  R 号自增、重开一轮（阶段回 dev+解锁）、卡片文件带变更记录段、requirement.changed
    *  事件进组（管家转达会话本轮 delta）。主人发起不走审批（他的话就是授权）。
    */
+  /** register-panel / remove-panel（纯 HTML 面板）：机械簿记直落——面板文件 + 进展一行。
+   *  校验失败按 validation_error 报回（管家能看到原因改了再发）。 */
+  const executeRegisterPanel = async (payload: { requirement: string; html: unknown; summary?: unknown; idempotency_key?: string }, meta: { eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    if (!deps.panels) return failure("panels_unavailable", "面板能力未接线（Inbox 启动缺 panels 依赖）。", 500);
+    try {
+      const document = deps.panels.register({ requirement: payload.requirement, html: payload.html, summary: payload.summary, generatedBy: "管家" });
+      const result = { ok: true as const, requirement_id: payload.requirement, panel: { version: document.version, summary: document.summary } };
+      remember(meta.idempotencyKey ?? payload.idempotency_key ?? "register-panel", "register-panel", result as unknown as ButlerActionOutcome);
+      return result as unknown as ButlerActionOutcome;
+    } catch (error) {
+      if (error instanceof RequirementPanelError) return failure(error.code, error.message, 422);
+      return failure("failed", error instanceof Error ? error.message : String(error), 500);
+    }
+  };
+
+  const executeRemovePanel = async (payload: { requirement: string; idempotency_key?: string }, meta: { eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    if (!deps.panels) return failure("panels_unavailable", "面板能力未接线（Inbox 启动缺 panels 依赖）。", 500);
+    try {
+      deps.panels.remove(payload.requirement);
+      const result = { ok: true as const, requirement_id: payload.requirement };
+      remember(meta.idempotencyKey ?? payload.idempotency_key ?? "remove-panel", "remove-panel", result as unknown as ButlerActionOutcome);
+      return result as unknown as ButlerActionOutcome;
+    } catch (error) {
+      if (error instanceof RequirementPanelError) return failure(error.code, error.message, 422);
+      return failure("failed", error instanceof Error ? error.message : String(error), 500);
+    }
+  };
+
+  /** 面板动作的审批预备卡（只在开关被主人调成「每次审批」时才会走到）：机械动作，详情透传。 */
+  const preparePanel = (body: Record<string, unknown>, key: string, eventId: string | null, action: "register-panel" | "remove-panel"): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    const requirement = text(body.requirement, "requirement", 64);
+    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
+    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
+    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
+    const payload = { ...body, requirement: requirement.value, idempotency_key: key };
+    return {
+      title: `${action === "register-panel" ? "生成" : "移除"}个性化面板《${record.title}》`,
+      summary: action === "register-panel" ? `管家为这张卡生成 HTML 面板${typeof body.summary === "string" ? `：${String(body.summary).slice(0, 60)}` : ""}` : "摘掉这张卡的个性化面板（历史保留）",
+      detail: { ...payload, html: typeof body.html === "string" ? `HTML 片段 ×${body.html.length} 字符` : undefined },
+      payload,
+    };
+  };
+
   const prepareRecordChange = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
     const requirement = text(body.requirement, "requirement", 100, true);
     if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
@@ -1266,6 +1320,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (action === "register-project") return await traceAction(action, payload, meta.eventId ?? null, () => executeRegisterProject(payload as unknown as { name: string; path: string; idempotency_key: string }, meta));
     if (action === "record-review") return await traceAction(action, payload, meta.eventId ?? null, () => executeRecordReview(payload as unknown as { requirement: string; decision: string; why?: string; checkpoint?: string; idempotency_key: string }, meta));
     if (action === "record-change") return await traceAction(action, payload, meta.eventId ?? null, () => executeRecordChange(payload as unknown as { requirement: string; source: string; what: string; sections?: string; basis?: string; idempotency_key: string }, meta));
+    if (action === "register-panel") return await traceAction(action, payload, meta.eventId ?? null, () => executeRegisterPanel(payload as unknown as { requirement: string; html: unknown; summary?: string; idempotency_key?: string }, meta));
+    if (action === "remove-panel") return await traceAction(action, payload, meta.eventId ?? null, () => executeRemovePanel(payload as unknown as { requirement: string; idempotency_key?: string }, meta));
     return failure("unsupported", `审批执行暂不支持 ${action}。`, 400);
   };
 
@@ -1311,8 +1367,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       }
 
       const name = action as ButlerActionName;
-      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change") {
-        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : prepareStop(body, key, event);
+      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change" || name === "register-panel" || name === "remove-panel") {
+        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : name === "register-panel" ? preparePanel(body, key, event, "register-panel") : name === "remove-panel" ? preparePanel(body, key, event, "remove-panel") : prepareStop(body, key, event);
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
         // 同材料已登记（dev 2026-12-15）：annotate-deliverable 复用既有交付物，不建第二张卡/第二张送审单。
         if (name === "annotate-deliverable") {

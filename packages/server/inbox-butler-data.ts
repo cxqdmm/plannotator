@@ -20,7 +20,7 @@ import { butlerTraceOf } from "./inbox-butler-trace";
 
 /** 需求面窄接口：只要列表与删除（requirements.ts 的 store 结构子集）。 */
 interface RequirementSlice {
-  list(archived: boolean): { requirements: { id: string; title: string; stage: string; archived_at: string | null }[]; archived: number };
+  list(archived: boolean): { requirements: { id: string; title: string; stage: string; archived_at?: string | null }[]; archived: number };
   remove(id: string): void;
 }
 
@@ -71,7 +71,7 @@ export function createButlerDataRoutes(options: {
    *  「全部清空」连未消费的事件一起清。 */
   groups?: { forget(requirement: string): void; forgetAll(): void };
   cardsDir: string;
-}): (req: Request, url: URL) => Promise<Response | null> {
+}): { route(req: Request, url: URL): Promise<Response | null> } {
   const requirementIds = (): Set<string> => {
     const ids = new Set<string>();
     for (const archived of [false, true]) {

@@ -20,7 +20,8 @@ import { cardIdOf, relayCount, relayTierOf, type NoticeTurn } from '../component
 import { archiveRequirement, startCodeReview } from '../requirements/api';
 import { FactoryCards } from './FactoryCards';
 import { ActionModal, OrdersPanel, ProgressPanel, type ActionBucket } from './FactoryExtras';
-import { buildView } from './model';
+import { buildView, type FactoryView } from './model';
+import { readRequirementPanels, type RequirementPanelRef } from '../requirements/api';
 import { PANEL_META, type PanelKey } from './panels';
 import { computeProgress, type Progress } from './progress';
 import { useFactoryData } from './useFactoryData';
@@ -117,6 +118,15 @@ function FactoryPage() {
   }, [rowsByThread, requirements]);
 
   const { data, reloadCore } = useFactoryData();
+  /* 需求个性化面板（pluginize M0）：清单随核心轮询一起刷新——砖上「面板」胶囊的亮灭跟着走。 */
+  const [panels, setPanels] = useState<Record<string, RequirementPanelRef>>({});
+  useEffect(() => {
+    let alive = true;
+    const read = () => void readRequirementPanels().then((answer) => { if (alive) setPanels(answer); }).catch(() => {});
+    read();
+    const timer = setInterval(read, 5000);
+    return () => { alive = false; clearInterval(timer); };
+  }, []);
   /** 功能面板弹层的滚动容器：换面板/换需求时滚回顶部（从档案底部跳电报时不至于落到半截）。 */
   const popcardRef = useRef<HTMLDivElement | null>(null);
 
@@ -251,6 +261,28 @@ function FactoryPage() {
     void inboxApi.butlerStop();
   };
 
+  /* ── 面板按钮 → 管家（pluginize 基础版的唯一动作回路）：HTML 面板里带 data-action 的
+      元素点击经动作桥 postMessage 冒到工厂（iframe 沙箱允许 postMessage），转成一条热线
+      消息让管家重做面板。只信 requirement id + 事件名（都校验过形状），不转发页面里的
+      自由文本——面板是 agent 生成的数据，不能让它往热线里注任意话。 ── */
+  useEffect(() => {
+    const onPanelAction = (event: MessageEvent): void => {
+      const data = event.data as { type?: unknown; requirement?: unknown; action?: { event?: unknown } } | null;
+      if (!data || data.type !== 'panel-action') return;
+      const req = typeof data.requirement === 'string' && /^req_[A-Za-z0-9]+$/.test(data.requirement) ? data.requirement : null;
+      const name = typeof data.action?.event === 'object' && data.action.event !== null && typeof (data.action.event as { name?: unknown }).name === 'string'
+        ? (data.action.event as { name: string }).name
+        : null;
+      if (!req || !name) return;
+      const title = viewRef.current?.crates.find((crate) => crate.req === req)?.title ?? '这张卡';
+      toast(`面板按钮「${name}」：正在让管家重做《${title.slice(0, 18)}》的面板…`);
+      chatSend(`（来自面板按钮 ${name}）请重做这张需求卡的面板（${req}），按卡片当前状态重取数据。`, []);
+    };
+    window.addEventListener('message', onPanelAction);
+    return () => window.removeEventListener('message', onPanelAction);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatSend]);
+
   /* ── 留言签：已读 / 清除与管家工作台同一对键（ib-butler-cards-*），两个页面读一本已读账 ── */
   const [noticeRead, setNoticeRead] = useState<string[]>(() => readJson('ib-butler-cards-read', []));
   const [noticeDismissed, setNoticeDismissed] = useState<string[]>(() => readJson('ib-butler-cards-dismissed', []));
@@ -339,6 +371,11 @@ function FactoryPage() {
       }),
     [data, requirements, rowsByThread, activeThreadIds, foremanText, noticeTurns, noticeRead, noticeDismissed, foremanBusyLive, foremanSleeping, presenceTick, waitingByReq],
   );
+  // 面板按钮监听（chatStop 附近注册）读「当前 view」用 ref——声明顺序在 view 之前。
+  const viewRef = useRef<FactoryView | null>(null);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
   /* ── 成长：经验 / 等级 / 成就全部现算；升级与新成就弹横幅、放礼花 ── */
   const today = new Date().toDateString();
   const progress = useMemo(
@@ -518,6 +555,7 @@ function FactoryPage() {
         view={view}
         progress={progress}
         clock={clockText}
+        panels={panels}
         onOpen={openPanel}
         onOpenThread={setSessionThread}
         onActions={openActionsFor}
@@ -581,6 +619,15 @@ function FactoryPage() {
                   }}
                   dismissedIds={noticeDismissed}
                 />
+              )}
+              {panel === 'panel' && panelReq && (
+                <div className="fct-panelhost">
+                  <iframe
+                    src={`/api/requirements/${encodeURIComponent(panelReq)}/panel`}
+                    title={`个性化面板 · ${view?.crates.find((crate) => crate.req === panelReq)?.title ?? panelReq}`}
+                    sandbox="allow-scripts allow-forms allow-popups"
+                  />
+                </div>
               )}
               {panel === 'dossier' && panelReq && (
                 <DossierPanel req={panelReq} entries={data.trace} onOpenTrace={(req) => openPanel('trace', req)} />

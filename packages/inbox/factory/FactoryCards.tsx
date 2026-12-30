@@ -26,6 +26,8 @@ export interface FactoryCardsProps {
   view: FactoryView | null;
   progress: Progress;
   clock: string;
+  /** 需求个性化面板引用（pluginize M0）：有面板的砖亮「面板」胶囊。 */
+  panels?: Record<string, { version: number; summary: string }>;
   onOpen: (key: PanelKey, req?: string) => void;
   onOpenThread: (threadId: string) => void;
   onActions: (req: string) => void;
@@ -120,6 +122,7 @@ const GLYPH: Record<string, string> = {
   flag: 'M3 3v1.5M3 21v-6m0 0 2.77-.693a9 9 0 0 1 6.208.682l.108.054a9 9 0 0 0 6.086.71l3.114-.732a48.524 48.524 0 0 1-.005-10.499l-3.11.732a9 9 0 0 0-6.085-.711l-.108-.054a9 9 0 0 0-6.208-.682L3 15V4.5',
   search: 'm21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 1 0 10.607 10.607Z',
   archive: 'm20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z',
+  spark: 'M12 3.5 13.8 9l5.5 1.8-5.5 1.8L12 18.1l-1.8-5.5-5.5-1.8L10.2 9 12 3.5Z',
 };
 
 function Icon({ name, size = 16 }: { name: keyof typeof GLYPH | string; size?: number }) {
@@ -212,6 +215,7 @@ function TileRobot({ worker, mood, size, onOpenThread }: { worker: WorkerView; m
 function Tile({
   crate,
   crew,
+  hasPanel,
   onOpen,
   onOpenThread,
   onActions,
@@ -220,6 +224,8 @@ function Tile({
 }: {
   crate: CrateView;
   crew: WorkerView[];
+  /** 这张卡有没有个性化面板（亮「面板」胶囊）。 */
+  hasPanel: boolean;
   onOpen: FactoryCardsProps['onOpen'];
   onOpenThread: FactoryCardsProps['onOpenThread'];
   onActions: FactoryCardsProps['onActions'];
@@ -285,6 +291,9 @@ function Tile({
           {crate.dlvs.length > 0 && (
             <button type="button" className="fc-pill" onClick={() => onOpen('dlv', crate.req)} title="交付物"><Icon name="box" size={11} /> 交付 {crate.dlvs.length}</button>
           )}
+          {hasPanel && (
+            <button type="button" className="fc-pill is-panel" onClick={() => onOpen('panel', crate.req)} title="管家为这张卡生成的个性化面板（HTML）"><Icon name="spark" size={11} /> 面板</button>
+          )}
           {crate.station === 'intake' && <span className="fc-pill is-gray">待派工</span>}
         </div>
 
@@ -304,7 +313,7 @@ function Tile({
 
 /* ═══ 主组件 ═══ */
 
-export function FactoryCards({ view, clock, onOpen, onOpenThread, onActions, onCodeReview, onArchive }: FactoryCardsProps) {
+export function FactoryCards({ view, clock, panels = {}, onOpen, onOpenThread, onActions, onCodeReview, onArchive }: FactoryCardsProps) {
   const [filter, setFilter] = useState<FilterKey>('all');
   const crates = useMemo(() => (view ? gardenCrates(view) : []), [view]);
   const workers = useMemo(() => (view ? workersByReq(view) : new Map<string, WorkerView[]>()), [view]);
@@ -417,6 +426,7 @@ export function FactoryCards({ view, clock, onOpen, onOpenThread, onActions, onC
                   key={crate.req}
                   crate={crate}
                   crew={workers.get(crate.req) ?? []}
+                  hasPanel={Boolean(panels[crate.req])}
                   onOpen={onOpen}
                   onOpenThread={onOpenThread}
                   onActions={onActions}
