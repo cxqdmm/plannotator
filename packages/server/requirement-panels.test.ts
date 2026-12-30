@@ -116,7 +116,11 @@ describe("路由", () => {
     expect(html).toContain("客户看板");
     expect(html).toContain('data-action="mark_done"');
     expect(html).toContain("panel-action");
-    expect(html).toContain(JSON.stringify("req_a"));
+    // 回归（owner 2026-12-31「面板按钮点了没反应」）：需求 id 必须是裸 JS 字面量
+    // `requirement: "req_a"`——曾被单引号包着 JSON.stringify 注入成 '"req_a"'，
+    // 父窗按 ^req_[A-Za-z0-9]+$ 校验不过，消息静默丢弃。
+    expect(html).toContain('requirement: "req_a"');
+    expect(html).not.toContain("requirement: '\"req_a\"'");
 
     const list = await get("/api/requirements/panels");
     const body = (await list?.json()) as { panels: Record<string, { version: number }> };

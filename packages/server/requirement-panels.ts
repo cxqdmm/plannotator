@@ -99,7 +99,7 @@ const ACTION_BRIDGE = `<script>
     var name = el.getAttribute('data-action');
     if (!name) return;
     try {
-      window.parent.postMessage({ type: 'panel-action', requirement: '__REQ__', action: { event: { name: name, userMessage: el.getAttribute('data-message') || name } } }, '*');
+      window.parent.postMessage({ type: 'panel-action', requirement: __REQ__, action: { event: { name: name, userMessage: el.getAttribute('data-message') || name } } }, '*');
     } catch (e) { /* 独立打开（无父窗）时点击只在页内，无动作回路。 */ }
   }, true);
 })();
