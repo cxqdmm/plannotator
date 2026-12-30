@@ -4,7 +4,8 @@
    昼 = 暖白底 + 深绿/赭石（浅底上保证对比）。机器人始终是砖里最亮/最清楚的东西。
    作用域全部在 .fc-root 下，不碰主窗与弹层样式。 */
 
-.fc-root {
+.fc-root,
+.fct-popcard.is-fc {
   /* ── 夜间（默认）── */
   --fc-bg: #0b100f;
   --fc-grid: rgba(255, 255, 255, 0.022);
@@ -37,6 +38,9 @@
   --fc-shadow: rgba(0, 0, 0, 0.9);
   --fc-owl-glow: rgba(255, 194, 77, 0.2);
   --fc-badge-glow: rgba(255, 123, 107, 0.5);
+}
+
+.fc-root {
   position: absolute; inset: 0; overflow-y: auto;
   background:
     linear-gradient(var(--fc-grid) 1px, transparent 1px) 0 0 / 44px 44px,
@@ -51,7 +55,8 @@
 }
 
 /* ── 白天：同一套结构，浅底；强调色加深以保证对比 ── */
-.fc-root.is-day {
+.fc-root.is-day,
+.fct-popcard.is-fc.is-day {
   --fc-bg: #f3f2ee;
   --fc-grid: rgba(30, 29, 25, 0.03);
   --fc-glow-top: #ffffff;
@@ -84,6 +89,19 @@
   --fc-owl-glow: rgba(226, 164, 69, 0.35);
   --fc-badge-glow: transparent;
   color-scheme: light;
+}
+
+/* 弹框挂件（.fct-popcard.is-fc）拿同一套变量；把宿主主题变量映射到工厂色，
+   让既有弹框内件（聊天气泡/输入条等用 var(--card)/--foreground/--border 的）自动换肤。 */
+.fct-popcard.is-fc {
+  --card: var(--fc-panel);
+  --foreground: var(--fc-text);
+  --border: var(--fc-line);
+  --muted: var(--fc-panel-2);
+  --muted-foreground: var(--fc-sub);
+  --primary: var(--fc-mint);
+  --warning: var(--fc-amber);
+  color: var(--fc-text);
 }
 
 .fc-root *, .fc-root *::before, .fc-root *::after { box-sizing: border-box; }
@@ -165,13 +183,6 @@
 }
 @keyframes fcWingFlapL { from { transform: rotate(0deg); } to { transform: rotate(-38deg); } }
 @keyframes fcWingFlapR { from { transform: rotate(0deg); } to { transform: rotate(38deg); } }
-.fc-owlbot-dot {
-  position: absolute; right: 4px; top: 6px; width: 14px; height: 14px;
-  border-radius: 50%; background: var(--fc-mint);
-  box-shadow: 0 0 0 2px var(--fc-head-bg), 0 0 10px var(--fc-mint);
-  animation: fcOwlBusy 1.6s ease-in-out infinite;
-}
-@keyframes fcOwlBusy { 50% { opacity: 0.35; } }
 
 /* 主题切换：自动（按时间）/ 白天 / 夜间 */
 .fc-theme { display: inline-flex; align-items: center; padding: 2px; border: 1px solid var(--fc-line); border-radius: 999px; background: var(--fc-panel); }

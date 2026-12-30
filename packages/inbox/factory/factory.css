@@ -284,7 +284,7 @@
 .fct-panelhost iframe { flex: 1; min-width: 0; border: 0; border-radius: 10px; background: #fcfbf8; }
 
 .fct-toast {
-  position: fixed; left: 50%; bottom: 150px; z-index: 130; transform: translateX(-50%);
+  position: fixed; left: 50%; bottom: 150px; z-index: 300; transform: translateX(-50%);
   padding: 8px 16px; border-radius: 10px; background: rgba(31, 41, 51, 0.92); color: #fff;
   font-size: 12.5px; font-weight: 600; white-space: nowrap; box-shadow: 0 8px 24px rgba(31, 41, 51, 0.25);
 }
@@ -2794,3 +2794,202 @@ body.fct-bench-open .ib-workbench-reading iframe.ib-dlvmat-frame { flex: 1; widt
 }
 .fct-popcard.grass .fct-meter span { color: #6f8468; }
 .fct-popcard.grass .fct-meter b { color: #2f4a2b; }
+
+
+/* ═══ 厂长热线 · 工厂主题化（owner 2026-12-30「弹框风格按当前页面风格改造」）═══
+   .is-fc 拿到 FactoryCards.css 的昼夜变量（并映射 --card/--foreground/--border…），
+   下面只做指挥舱气质的「材质与排印」：面板底、发丝边、小标签头、胶囊输入、薄荷/琥珀语义。 */
+
+/* 遮罩随主题：夜=墨绿黑、昼=暖白雾 */
+.fct-pop.fcpop-night { background: rgba(4, 8, 7, 0.6); }
+.fct-pop.fcpop-day { background: rgba(64, 60, 52, 0.32); }
+
+/* 所有挂 is-fc 的弹框共用工厂弹框皮（owner 2026-12-31「面板弹框也要工厂风格」）：
+   顶部环境光 + 底色（不要网格）、发丝边、舱室圆角与深投影；昼夜跟着页面走。 */
+.fct-popcard.is-fc {
+  background:
+    radial-gradient(1100px 520px at 50% -160px, var(--fc-glow-top) 0%, transparent 70%),
+    var(--fc-bg);
+  border: 1px solid var(--fc-line-2);
+  border-radius: 20px;
+  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.02);
+  color: var(--fc-text);
+}
+.fct-popcard.is-fc.chat { width: 80vw; height: 80vh; max-width: none; }
+
+/* 个性化面板弹框（owner 2026-12-31「面板弹框宽高 100%、样式也要改」）：铺满全屏，
+   头栏小字距标签，内容区是嵌入的 HTML 面板（iframe 自带工厂奶油纸排版）像一个全屏工作台。 */
+.fct-popcard.is-fc.panel {
+  width: 100vw; height: 100vh; max-width: none; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none;
+  display: flex; flex-direction: column;
+}
+.fct-popcard.is-fc.panel .fct-popbody {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  padding: 12px 16px 16px;
+}
+/* 面板标注（owner 2026-12-31）：工具栏（标注/浏览切换 + 批注数 + 反馈给管家）+ HtmlViewer + 右侧评论栏。 */
+.fct-panelwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* 面板弹框标题：比其它弹框大一号、正文字色 + 字重，撑住全屏工作台的气场（owner 2026-12-31「太小气」）。 */
+.fct-popcard.is-fc.panel .fct-pophead { padding: 16px 56px 14px 22px; }
+.fct-popcard.is-fc.panel .fct-pophead h2 {
+  font-size: 21px; font-weight: 700; letter-spacing: 0.04em; color: var(--fc-text); line-height: 1.2;
+}
+/* header 右侧工具槽：标注切换 + 批注数 + 反馈给管家（owner 2026-12-31「放进 header 后侧省空间」） */
+.fct-panelhead-slot { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+.fct-panelmode {
+  display: inline-flex; align-items: center; height: 30px; padding: 0 14px;
+  border: 1px solid var(--fc-line-2); border-radius: 999px; background: transparent;
+  color: var(--fc-sub); font-size: 12px; font-weight: 650; letter-spacing: 0.04em; cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.fct-panelmode:hover { background: var(--fc-hover); color: var(--fc-text); }
+.fct-panelmode.on { background: var(--fc-mint-soft); border-color: color-mix(in srgb, var(--fc-mint) 45%, transparent); color: var(--fc-mint); }
+.fct-panelcount { font-size: 11.5px; color: var(--fc-sub); font-variant-numeric: tabular-nums; }
+.fct-panelsend {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 16px;
+  border: 0; border-radius: 999px; background: var(--fc-amber); color: var(--fc-on-accent);
+  font-size: 12px; font-weight: 700; letter-spacing: 0.03em; cursor: pointer; white-space: nowrap;
+  box-shadow: 0 8px 20px -12px color-mix(in srgb, var(--fc-amber) 65%, transparent);
+  transition: filter 0.15s, transform 0.15s;
+}
+.fct-panelsend:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+.fct-panelsend:disabled { background: var(--fc-track); color: var(--fc-mut); box-shadow: none; cursor: default; }
+.fct-panellayout { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.fct-panelhost {
+  flex: 1; min-width: 0; min-height: 0; display: flex;
+  border: 1px solid var(--fc-line); border-radius: 14px; overflow: hidden; background: var(--fc-bg);
+}
+.fct-panelhost > div { flex: 1; min-width: 0; min-height: 0; }
+.fct-panelerr { margin: auto; color: var(--fc-sub); font-size: 12.5px; }
+.fct-panelside {
+  width: 340px; flex: none; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  border: 1px solid var(--fc-line); border-radius: 14px; padding: 12px 10px 12px 14px;
+  background: color-mix(in srgb, var(--fc-panel) 82%, transparent);
+}
+@media (max-width: 900px) { .fct-panelside { display: none; } }
+.fct-popcard.is-fc .fct-chatlog { padding: 4px 6px 4px 2px; }
+.fct-popcard.is-fc .fct-pophead {
+  background: transparent;
+  border-bottom: 1px solid var(--fc-line);
+  padding: 13px 52px 11px 20px;
+}
+.fct-popcard.is-fc .fct-pophead h2 {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.22em; color: var(--fc-sub);
+}
+.fct-popcard.is-fc .fct-popclose { color: var(--fc-sub); border-radius: 9px; }
+.fct-popcard.is-fc .fct-popclose:hover { background: var(--fc-hover); color: var(--fc-text); }
+
+/* 聊天气泡：厂长 = 面板底发丝边；主人 = 薄荷浅底 */
+.fct-popcard.is-fc .fct-bubble { border-radius: 14px; font-size: 12.5px; line-height: 1.75; }
+.fct-popcard.is-fc .fct-bubble.butler {
+  background: color-mix(in srgb, var(--fc-panel) 88%, transparent);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  border: 1px solid var(--fc-line);
+  border-bottom-left-radius: 5px;
+}
+.fct-popcard.is-fc .fct-bubble.butler .ib-butler-md { color: var(--fc-text); }
+.fct-popcard.is-fc .fct-bubble.owner {
+  background: var(--fc-mint-soft);
+  color: var(--fc-text);
+  border: 1px solid color-mix(in srgb, var(--fc-mint) 26%, transparent);
+  border-bottom-right-radius: 5px;
+}
+.fct-popcard.is-fc .fct-typing { color: var(--fc-sub); }
+
+/* 排队/状态/更早 */
+.fct-popcard.is-fc .fct-chatqueue {
+  border: 1.5px dashed color-mix(in srgb, var(--fc-amber) 45%, transparent);
+  background: var(--fc-amber-soft);
+}
+.fct-popcard.is-fc .fct-chatqueue-head span { color: var(--fc-text); }
+.fct-popcard.is-fc .fct-chatqueue-n { background: var(--fc-amber); color: var(--fc-on-accent); }
+.fct-popcard.is-fc .fct-chatqueue-text { color: var(--fc-text); }
+.fct-popcard.is-fc .fct-chatqueue-quote,
+.fct-popcard.is-fc .fct-chatqueue-files { background: var(--fc-track); color: var(--fc-sub); }
+.fct-popcard.is-fc .fct-chatstatus { color: var(--fc-sub); }
+.fct-popcard.is-fc .fct-earlier { border: 1.5px dashed var(--fc-line-2); color: var(--fc-sub); }
+.fct-popcard.is-fc .fct-earlier:hover { background: var(--fc-hover); color: var(--fc-text); }
+
+/* 输入条：胶囊 + 薄荷聚焦 */
+.fct-popcard.is-fc .fct-chatinput {
+  border: 1px solid var(--fc-line);
+  border-radius: 12px;
+  background: var(--fc-panel);
+}
+.fct-popcard.is-fc .fct-chatinput:focus-within { border-color: color-mix(in srgb, var(--fc-mint) 55%, var(--fc-line)); }
+.fct-popcard.is-fc .fct-chatinput textarea { color: var(--fc-text); }
+.fct-popcard.is-fc .fct-chatinput textarea::placeholder { color: var(--fc-mut); }
+.fct-popcard.is-fc .fct-filebtn { border: 1.5px solid var(--fc-line); color: var(--fc-sub); }
+.fct-popcard.is-fc .fct-filebtn:hover { background: var(--fc-hover); }
+.fct-popcard.is-fc .fct-filechip { border: 1.5px solid var(--fc-line); color: var(--fc-sub); }
+
+/* 面板内 markdown 的工厂语义色（覆盖青青草原时代的黄绿配色） */
+.fct-popcard.is-fc .fct-chatlog .ib-butler-md strong { color: var(--fc-text); background: var(--fc-amber-soft); }
+.fct-popcard.is-fc .fct-chatlog .ib-butler-md code { background: var(--fc-track); color: var(--fc-text); }
+.fct-popcard.is-fc .fct-chatlog .ib-butler-md a { color: var(--fc-mint); }
+.fct-popcard.is-fc .fct-chatlog .ib-butler-md li::marker { color: var(--fc-amber); }
+
+/* ── 厂长热线 · 干活状态与发送条（owner 2026-12-30「干活中展示和底部按钮太丑，贴合主题」）── */
+
+/* 「厂长正在干活」：薄荷呼吸点 + 小字距状态条 */
+.fct-popcard.is-fc .fct-chatstatus {
+  margin: 0 0 8px; padding: 5px 12px; align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--fc-mint) 30%, transparent);
+  border-radius: 999px; background: var(--fc-mint-soft);
+  font-size: 11px; font-weight: 650; letter-spacing: 0.06em; color: var(--fc-mint);
+}
+.fct-popcard.is-fc .fct-chatstatus > span:first-child {
+  font-size: 0; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--fc-mint); box-shadow: 0 0 0 0 color-mix(in srgb, var(--fc-mint) 45%, transparent);
+  animation: fcStatusPing 1.6s ease-out infinite;
+}
+@keyframes fcStatusPing {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fc-mint) 45%, transparent); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.fct-popcard.is-fc .fct-typing { color: var(--fc-sub); }
+
+/* 发送条：发送 = 薄荷实心胶囊（页面的主操作色）；停止 = 陶土描边；回形针 = 幽灵圆钮 */
+.fct-popcard.is-fc .fct-mbtn {
+  height: 34px; padding: 0 20px; border: 0; border-radius: 999px;
+  background: var(--fc-mint); color: var(--fc-on-accent);
+  font-size: 12px; font-weight: 700; letter-spacing: 0.05em;
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--fc-mint) 65%, transparent);
+  transition: filter 0.15s, transform 0.15s;
+}
+.fct-popcard.is-fc .fct-mbtn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.fct-popcard.is-fc .fct-mbtn:disabled { background: var(--fc-track); color: var(--fc-mut); box-shadow: none; cursor: default; }
+.fct-popcard.is-fc .fct-mbtn.a {
+  background: transparent; border: 1px solid color-mix(in srgb, var(--fc-red) 45%, transparent);
+  color: var(--fc-red); box-shadow: none;
+}
+.fct-popcard.is-fc .fct-mbtn.a:hover { background: var(--fc-red-soft); }
+.fct-popcard.is-fc .fct-filebtn {
+  width: 34px; height: 34px; border-radius: 999px;
+  border: 1px solid var(--fc-line-2); background: transparent; color: var(--fc-sub);
+}
+.fct-popcard.is-fc .fct-filebtn:hover { background: var(--fc-hover); color: var(--fc-text); }
+
+/* 思考/工具过程卡：发丝边 + 薄荷左标线（去掉旧虚线感），运行中状态染薄荷 */
+.fct-popcard.is-fc .fct-think,
+.fct-popcard.is-fc .fct-tool {
+  border: 1px solid var(--fc-line);
+  border-left: 2px solid color-mix(in srgb, var(--fc-mint) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fc-panel) 78%, transparent);
+}
+.fct-popcard.is-fc .fct-think .k,
+.fct-popcard.is-fc .fct-tool .k { color: var(--fc-text); }
+.fct-popcard.is-fc .fct-tool[data-done="false"] .s { color: var(--fc-mint); font-weight: 650; }
+.fct-popcard.is-fc .fct-think .b,
+.fct-popcard.is-fc .fct-tool .o { color: var(--fc-sub); }
+
+/* 面板标注浮层（AnnotationToolbar / CommentPopover 走 portal 到 body，自带 z-[100]，
+   会被 .fct-pop(120) 压住——panel 弹框里把它们抬到弹框之上）。 */
+body:has(.fct-panelwrap) .annotation-toolbar,
+body:has(.fct-panelwrap) .pn-cbox:not([data-in-canvas]),
+body:has(.fct-panelwrap) [class~="z-[100]"],
+body:has(.fct-panelwrap) [class~="z-[101]"] { z-index: 260 !important; }

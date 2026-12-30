@@ -18,7 +18,8 @@ import { subscribeRequirementFrames } from '../requirements/frames';
 import { EmbeddedThread } from '../requirements/EmbeddedThread';
 import { cardIdOf, relayCount, relayTierOf, type NoticeTurn } from '../components/ButlerNoticeRail';
 import { archiveRequirement, startCodeReview } from '../requirements/api';
-import { FactoryCards } from './FactoryCards';
+import { FactoryCards, initialFactoryTheme, type FactoryTheme } from './FactoryCards';
+import { PanelDialog } from './PanelDialog';
 import { ActionModal, OrdersPanel, ProgressPanel, type ActionBucket } from './FactoryExtras';
 import { buildView, type FactoryView } from './model';
 import { readRequirementPanels, type RequirementPanelRef } from '../requirements/api';
@@ -118,6 +119,9 @@ function FactoryPage() {
   }, [rowsByThread, requirements]);
 
   const { data, reloadCore } = useFactoryData();
+  /* 工厂主题（昼夜）：页面在 FactoryCards 里算，弹框跟着换肤（owner 2026-12-30
+     「弹框风格按当前页面风格改造，先改厂长对话框」）。 */
+  const [fcTheme, setFcTheme] = useState<FactoryTheme>(initialFactoryTheme);
   /* 需求个性化面板（pluginize M0）：清单随核心轮询一起刷新——砖上「面板」胶囊的亮灭跟着走。 */
   const [panels, setPanels] = useState<Record<string, RequirementPanelRef>>({});
   useEffect(() => {
@@ -555,6 +559,7 @@ function FactoryPage() {
         view={view}
         progress={progress}
         clock={clockText}
+        onTheme={setFcTheme}
         panels={panels}
         onOpen={openPanel}
         onOpenThread={setSessionThread}
@@ -565,13 +570,18 @@ function FactoryPage() {
 
       {/* 功能面板弹层 */}
       {panel && createPortal(
-        <div className="fct-pop" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
-          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dlv' ? ' dlv' : ''}${panel !== 'review' && panel !== 'dlv' ? ' grass' : ''}${panel === 'dossier' || panel === 'trace' ? ' fresh' : ''}${panel === 'foreman' ? ' chat fct-skin' : ''}`}>
+        <div
+          className={`fct-pop${panel === 'foreman' || panel === 'panel' ? ` fcpop-${fcTheme}` : ''}`}
+          onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}
+        >
+          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dlv' ? ' dlv' : ''}${panel !== 'review' && panel !== 'dlv' && panel !== 'foreman' && panel !== 'panel' ? ' grass' : ''}${panel === 'dossier' || panel === 'trace' ? ' fresh' : ''}${panel === 'foreman' ? ` chat is-fc is-${fcTheme}` : ''}${panel === 'panel' ? ` panel is-fc is-${fcTheme}` : ''}`}>
             <div className="fct-pophead">
               <span className="pop-plaque">
                 <i className="pop-ico" aria-hidden="true">{POP_ICON[panel] ?? '📋'}</i>
                 <h2>{PANEL_META[panel].t}</h2>
               </span>
+              {/* 个性化面板的标注工具槽（owner 2026-12-31）：标注切换/批注数/反馈给管家住 header 右侧。 */}
+              {panel === 'panel' && <span className="fct-panelhead-slot" data-fct-panelhead="" />}
               <button type="button" className="fct-popclose" onClick={() => setPanel(null)} title="关闭（Esc）" aria-label="关闭">✕</button>
             </div>
             <div className="fct-popbody">
@@ -621,13 +631,14 @@ function FactoryPage() {
                 />
               )}
               {panel === 'panel' && panelReq && (
-                <div className="fct-panelhost">
-                  <iframe
-                    src={`/api/requirements/${encodeURIComponent(panelReq)}/panel`}
-                    title={`个性化面板 · ${view?.crates.find((crate) => crate.req === panelReq)?.title ?? panelReq}`}
-                    sandbox="allow-scripts allow-forms allow-popups"
-                  />
-                </div>
+                <PanelDialog
+                  requirement={panelReq}
+                  title={view?.crates.find((crate) => crate.req === panelReq)?.title ?? panelReq}
+                  onFeedback={(text) => {
+                    chatSend(text, []);
+                  }}
+                  onToast={toast}
+                />
               )}
               {panel === 'dossier' && panelReq && (
                 <DossierPanel req={panelReq} entries={data.trace} onOpenTrace={(req) => openPanel('trace', req)} />
@@ -751,7 +762,9 @@ function FactoryPage() {
         document.body,
       )}
 
-      {toastMsg && <div className="fct-toast">{toastMsg.lead}</div>}
+      {/* toast 走 portal 挂到 body：.fct-root 是 z-index 60 的层叠上下文，留在里面会被
+          .fct-pop（120）的面板弹框盖住（owner 2026-12-31「toast 被遮住了，层级不够」）。 */}
+      {toastMsg && createPortal(<div className="fct-toast">{toastMsg.lead}</div>, document.body)}
     </div>
   );
 }

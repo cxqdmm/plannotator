@@ -26,6 +26,8 @@ export interface FactoryCardsProps {
   view: FactoryView | null;
   progress: Progress;
   clock: string;
+  /** 当前生效主题上报（弹框跟着昼夜换肤，owner 2026-12-30「弹框风格要符合页面」）。 */
+  onTheme?: (theme: FactoryTheme) => void;
   /** 需求个性化面板引用（pluginize M0）：有面板的砖亮「面板」胶囊。 */
   panels?: Record<string, { version: number; summary: string }>;
   onOpen: (key: PanelKey, req?: string) => void;
@@ -36,6 +38,7 @@ export interface FactoryCardsProps {
 }
 
 type FilterKey = 'all' | 'todo' | 'done';
+export type FactoryTheme = 'day' | 'night';
 type ThemeMode = 'auto' | 'day' | 'night';
 
 /* ═══ 小工具 ═══ */
@@ -84,6 +87,11 @@ const DAY_START = 6;
 const DAY_END = 18;
 /** 手动钉住的主题记在这里（auto 跟随时间）。 */
 const THEME_KEY = 'plannotator-factory-theme';
+
+/** 弹框等工厂外部挂件取「当前生效主题」（与页面同一本账：localStorage + 按时间自动）。 */
+export function initialFactoryTheme(): FactoryTheme {
+  return resolveTheme(readStoredTheme(), new Date());
+}
 
 function readStoredTheme(): ThemeMode {
   try {
@@ -313,7 +321,7 @@ function Tile({
 
 /* ═══ 主组件 ═══ */
 
-export function FactoryCards({ view, clock, panels = {}, onOpen, onOpenThread, onActions, onCodeReview, onArchive }: FactoryCardsProps) {
+export function FactoryCards({ view, clock, panels = {}, onTheme, onOpen, onOpenThread, onActions, onCodeReview, onArchive }: FactoryCardsProps) {
   const [filter, setFilter] = useState<FilterKey>('all');
   const crates = useMemo(() => (view ? gardenCrates(view) : []), [view]);
   const workers = useMemo(() => (view ? workersByReq(view) : new Map<string, WorkerView[]>()), [view]);
@@ -333,6 +341,9 @@ export function FactoryCards({ view, clock, panels = {}, onOpen, onOpenThread, o
     }
   };
   const theme = resolveTheme(mode, now);
+  useEffect(() => {
+    onTheme?.(theme);
+  }, [theme, onTheme]);
 
   if (!view) {
     return (
@@ -405,7 +416,6 @@ export function FactoryCards({ view, clock, panels = {}, onOpen, onOpenThread, o
               data-fc-top="foreman"
             >
               <OwlBotMark size={136} />
-              {view.foremanBusy && <i className="fc-owlbot-dot" />}
             </button>
             {view.pending > 0 ? (
               <button type="button" className="fc-ticker-cta" onClick={() => onOpen('review')}>
