@@ -15,7 +15,8 @@
  * (主人发来的附件按字节落盘，会话用工具可再读)。Nothing here writes anywhere
  * else; the folder is the butler's own.
  */
-import { mkdirSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync, cpSync, rmSync } from "node:fs";
+import { mkdirSync, existsSync, readdirSync, readFileSync, writeFileSync, appendFileSync, rmSync } from "node:fs";
+import { BUTLER_SKILLS } from "./butler-skills";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -111,28 +112,21 @@ export function ensureButlerDir(cardsDir?: string, model?: string | null): strin
   }
   try {
     writeFileSync(join(dir, "opencode.json"), butlerProjectConfig(model), { mode: 0o600 });
-    // 技能部署（owner 2026-11-27「skill 就该写一个真正的 skill」）：仓库里的
-    // butler-skills/<id>/SKILL.md 原样拷贝到管家文件夹——技能是可独立编辑的
-    // markdown 文件，不是代码拼装（此前正文硬编码在 TS 数组里，改一次踩一次转义坑）。
-    const skillsSrc = join(import.meta.dir, "butler-skills");
-    for (const id of readdirSync(skillsSrc)) {
-      const skillDir = join(skillsSrc, id);
-      if (!existsSync(join(skillDir, "SKILL.md"))) continue;
-      const dest = join(dir, ".opencode", "skills", id);
-      cpSync(skillDir, dest, { recursive: true, force: true });
-      // Windows 编辑器常把 SKILL.md 写成 CRLF：opencode 的 YAML 前言解析认 LF，
-      // CRLF 会让整份技能加载失败（现场 2026-11-30 butler-requirement-card）。
-      // 部署时行尾归一，仓库源不再背这个锅。
-      const md = join(dest, "SKILL.md");
-      writeFileSync(md, readFileSync(md, "utf8").replace(/\r\n/g, "\n"));
-    }
-    // 源里已退役的技能（如交互卡片）：管家文件夹里的残留部署一并清掉，
-    // 不然旧 SKILL.md 还在，管家仍会被引着生成退役的东西（owner 2026-12-01）。
+    // 技能部署（owner 2026-11-27「skill 就该写一个真正的 skill」；2026-12-31 修二进制）：
+    // 正文来自 butler-skills.ts 的**静态文本导入**（bun --compile 会随代码嵌入）——
+    // 此前运行时 readdir 源码目录，单文件二进制里没有那个目录，全新机器上技能
+    // 静默部署失败。技能仍是可独立编辑的 markdown（改 butler-skills/<id>/SKILL.md
+    // 即可），部署时行尾归一成 LF（opencode 的 YAML 前言解析认 LF，现场 2026-11-30）。
     const deployedRoot = join(dir, ".opencode", "skills");
-    if (existsSync(deployedRoot)) {
-      for (const id of readdirSync(deployedRoot)) {
-        if (!existsSync(join(skillsSrc, id, "SKILL.md"))) rmSync(join(deployedRoot, id), { recursive: true, force: true });
-      }
+    mkdirSync(deployedRoot, { recursive: true });
+    for (const [id, body] of Object.entries(BUTLER_SKILLS)) {
+      mkdirSync(join(deployedRoot, id), { recursive: true });
+      writeFileSync(join(deployedRoot, id, "SKILL.md"), body.replace(/\r\n/g, "\n"));
+    }
+    // 清单里已退役的技能（如交互卡片）：管家文件夹里的残留部署一并清掉，
+    // 不然旧 SKILL.md 还在，管家仍会被引着生成退役的东西（owner 2026-12-01）。
+    for (const id of readdirSync(deployedRoot)) {
+      if (!(id in BUTLER_SKILLS)) rmSync(join(deployedRoot, id), { recursive: true, force: true });
     }
   } catch {
     // 白名单写失败不阻断：会话照常能开，只是技能面退回环境默认（下轮启动再试）。
