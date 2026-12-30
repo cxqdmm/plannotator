@@ -132,28 +132,57 @@ function Icon({ name, size = 16 }: { name: keyof typeof GLYPH | string; size?: n
   );
 }
 
-/** 猫头鹰机器人（看台入口，owner 2026-12-30「参考花圃机器人风格 + 不要圆圈、大一点」）：
- *  与「小芽」同族：暖纸机身、深色面罩、暖金眼、小短脚——但长着猫头鹰的大眼盘、
- *  两撮耳羽和小喙，面部占大头（猫头鹰头即身），无任何底圈背景。 */
+/** 猫头鹰机器人（看台入口，owner 2026-12-30「参考花圃机器人风格」+ 12-31 光影同族化：
+ *  「工人机器人好看在立体感——眼睛左上角那条弯弯的白色亮条」）。与小芽同一套光影语言：
+ *  暖纸胶囊机身 + 同心圆高光弧 + 深色面罩 + 大号暖金眼 + 每只眼左上角的白色月牙亮条
+ *  + 肚兜指示灯——保留猫头鹰身份：两撮耳羽、面罩下的小喙、侧翼、小短脚。
+ *  几何全部按「与所在圆角同心」计算（面罩在脸内、月牙与眼边等距），不再手拍坐标；
+ *  idle 眨眼（与小芽共用 fcBotBlink），干活时跳舞拍翅、眼睛兴奋缩放（月牙随眼一起动）。 */
 function OwlBotMark({ size = 46 }: { size?: number }) {
   return (
     <svg className="fc-owl" viewBox="0 0 64 60" width={size} height={(size * 60) / 64} aria-hidden="true">
-      {/* 耳羽：两撮角 */}
+      {/* 耳羽：两撮角（猫头鹰身份，替掉小芽头顶的小芽） */}
       <path d="M17 15C12.5 11 11.5 6.5 13.5 3.5c3.4 1.4 5.6 4.2 6.3 8Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.6" strokeLinejoin="round" />
       <path d="M39 15c4.5-4 5.5-8.5 3.5-11.5-3.4 1.4-5.6 4.2-6.3 8Z" fill="#d9bd92" stroke="#2e2c26" strokeWidth="1.6" strokeLinejoin="round" />
-      {/* 大头即身：圆润胶囊 */}
+      {/* 大头即身：圆润胶囊 x=8..48，圆角 19（左上圆心 27,31）。面罩/高光都按它收进。 */}
       <rect x="8" y="12" width="40" height="44" rx="19" fill="#fbf8f1" stroke="#2e2c26" strokeWidth="1.8" />
-      {/* 猫头鹰大眼盘：两枚浅色圆盘 */}
-      <circle cx="21" cy="29" r="8.2" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" />
-      <circle cx="35" cy="29" r="8.2" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" />
-      {/* 深色瞳 + 暖金高光（小芽眼同色） */}
-      <circle className="fc-owl-pupil" cx="21.6" cy="29.6" r="3.6" fill="#23241f" />
-      <circle className="fc-owl-pupil" cx="34.4" cy="29.6" r="3.6" fill="#23241f" />
-      <circle cx="23" cy="28" r="1.3" fill="#efb65b" />
-      <circle cx="35.8" cy="28" r="1.3" fill="#efb65b" />
-      {/* 小喙 */}
-      <path d="M26 38h4l-2 3.4Z" fill="#c68a4a" stroke="#2e2c26" strokeWidth="1.2" strokeLinejoin="round" />
-      {/* 一对小翅膀（贴在身侧，暖纸色圆角翼） */}
+      {/* 机身高光：与机身左上圆角同心的白弧（圆心 27,31，半径 15，离壁约 2.7） */}
+      <path d="M12.2 28.4A15 15 0 0 1 19.5 18" fill="none" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" opacity="0.9" />
+      {/* 深色面罩：x=14..42（脸内，两侧各留 6），y=21..36.5 */}
+      <rect x="14" y="21" width="28" height="15.5" rx="7" fill="#23241f" />
+      {/* 面罩左上的淡反光：与面罩圆角（圆心 21,28，半径 7）同心，半径 5.4（贴框，
+          不与金色眼球重叠：眼球左缘 18.5，弧最右点 21-… 半径 5.4 时最右点 x=26.4 仍在
+          眼球上方区域之外由 y 隔开——按几何：弧在 y≤28 段、眼球顶 y=23.5，取半径 5.4
+          时弧起点 (15.6,28)、终点 (21,22.6)，与眼球左上角最近距离 >1.5） */}
+      <path d="M15.6 28A5.4 5.4 0 0 1 21 22.6" fill="none" stroke="#ffffff" strokeWidth="1.4" strokeLinecap="round" opacity="0.28" />
+      {/* 大号暖金眼（owner 2026-12-31「有点空洞无神，要炯炯有神」）：纯色平涂的大眼球
+          会显空——给眼睛加「瞳」这个焦点：暖金眼底改成上亮下深的竖渐变（深度，不是
+          硬形状），中央一枚深色竖胶囊瞳孔（看向镜头的感觉），瞳孔左上一粒极小的暖白
+          亮点（眼里的光，炯炯有神的来源；不是贴在金眼球上的白点）。整组一起眨眼。 */}
+      <defs>
+        <linearGradient id="fcOwlEyeGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffd27a" />
+          <stop offset="1" stopColor="#e39c33" />
+        </linearGradient>
+      </defs>
+      <g className="fc-owl-eyes">
+        <g className="fc-owl-eye">
+          <rect x="18.5" y="23.5" width="8" height="10.5" rx="3.75" fill="url(#fcOwlEyeGrad)" />
+          <rect x="20.8" y="25.9" width="3.4" height="5.6" rx="1.7" fill="#23241f" />
+          <circle cx="21.95" cy="27.05" r="0.85" fill="#ffe9c2" />
+        </g>
+        <g className="fc-owl-eye">
+          <rect x="29.5" y="23.5" width="8" height="10.5" rx="3.75" fill="url(#fcOwlEyeGrad)" />
+          <rect x="31.8" y="25.9" width="3.4" height="5.6" rx="1.7" fill="#23241f" />
+          <circle cx="32.95" cy="27.05" r="0.85" fill="#ffe9c2" />
+        </g>
+      </g>
+      {/* 小喙（面罩下方，猫头鹰身份） */}
+      <path d="M26 39h4l-2 3.4Z" fill="#c68a4a" stroke="#2e2c26" strokeWidth="1.2" strokeLinejoin="round" />
+      {/* 肚兜 + 指示灯（小芽的 fc-r-belly / fc-r-led 同款） */}
+      <rect x="20" y="44" width="16" height="8" rx="4" fill="#efe9dc" stroke="#2e2c26" strokeWidth="1.3" />
+      <circle cx="28" cy="48" r="1.7" fill="#6f9b7e" />
+      {/* 一对小翅膀（贴在身侧） */}
       <path className="fc-owl-wing fc-owl-wing-l" d="M9 32c-4.5 1-6.5 4-6.5 8.5 4.5-.5 7.5-2.5 9-6Z" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
       <path className="fc-owl-wing fc-owl-wing-r" d="M47 32c4.5 1 6.5 4 6.5 8.5-4.5-.5-7.5-2.5-9-6Z" fill="#f4eedf" stroke="#2e2c26" strokeWidth="1.5" strokeLinejoin="round" />
       {/* 小短脚 */}

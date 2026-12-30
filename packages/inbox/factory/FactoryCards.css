@@ -148,11 +148,13 @@
 .fc-owlbot:hover { transform: translateY(-3px) scale(1.03); }
 .fc-owlbot:active { transform: scale(0.98); }
 /* 厂长在干活（说话中）= 跳舞（owner 2026-12-30「猫头鹰干活时没动效，可以跳舞」）：
-   整体上下弹跳带左右摆（跳舞律动），两翅上下拍，瞳孔兴奋地放大缩小一闪一闪。 */
+   整体上下弹跳带左右摆（跳舞律动），两翅上下拍（owner 2026-12-31：眼睛不放大）。 */
 .fc-owlbot.is-busy .fc-owl { animation: fcOwlDance 1.1s cubic-bezier(0.45, 0, 0.55, 1) infinite; transform-origin: 50% 96%; }
 .fc-owlbot.is-busy .fc-owl-wing-l { animation: fcWingFlapL 0.55s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 80% 10%; }
 .fc-owlbot.is-busy .fc-owl-wing-r { animation: fcWingFlapR 0.55s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 20% 10%; }
-.fc-owlbot.is-busy .fc-owl-pupil { animation: fcPupilGlee 1.1s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+/* 猫头鹰的暖金眼：idle 眨眼（与小芽共用 fcBotBlink）。 */
+.fc-owl-eyes .fc-owl-eye { transform-box: fill-box; transform-origin: 50% 50%; animation: fcBotBlink 5.2s ease-in-out infinite; }
+.fc-owl-eyes .fc-owl-eye:nth-child(2) { animation-delay: 0.06s; }
 @keyframes fcOwlDance {
   0%, 100% { transform: translateY(0) rotate(0deg) scaleY(1); }
   15% { transform: translateY(-9px) rotate(-5deg) scaleY(1.04); }
@@ -163,11 +165,6 @@
 }
 @keyframes fcWingFlapL { from { transform: rotate(0deg); } to { transform: rotate(-38deg); } }
 @keyframes fcWingFlapR { from { transform: rotate(0deg); } to { transform: rotate(38deg); } }
-@keyframes fcPupilGlee {
-  0%, 100% { transform: scale(1); }
-  30% { transform: scale(1.25); }
-  60% { transform: scale(0.9); }
-}
 .fc-owlbot-dot {
   position: absolute; right: 4px; top: 6px; width: 14px; height: 14px;
   border-radius: 50%; background: var(--fc-mint);
