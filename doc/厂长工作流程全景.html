@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>厂长工作流程全景 · 自动档闭环</title>
+<style>
+  :root {
+    --paper: #f5f0e6;
+    --paper-2: #efe8d9;
+    --card: #fffdf8;
+    --ink: #221e19;
+    --sub: #5a5347;
+    --muted: #8a8172;
+    --line: #ded5c3;
+    --line-soft: #ece5d6;
+    --owner: #b26a12;
+    --owner-bg: #fbf1df;
+    --butler: #1f7a5c;
+    --butler-bg: #e6f3ed;
+    --worker: #2f5fd0;
+    --worker-bg: #eaf1ff;
+    --system: #56606e;
+    --system-bg: #eef1f5;
+    --danger: #b5483a;
+    --danger-bg: #fbeeeb;
+    --serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+    --sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 420px at 50% -160px, #fbf8f1 0%, transparent 70%),
+      var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 36px 28px 56px; }
+  header .eyebrow { font-size: 11.5px; letter-spacing: 0.22em; color: var(--muted); font-weight: 600; }
+  header h1 { margin: 6px 0 8px; font-family: var(--serif); font-size: 34px; letter-spacing: 0.03em; font-weight: 700; }
+  header .lead { margin: 0; color: var(--sub); font-size: 14px; max-width: 860px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 18px; font-size: 12px; color: var(--sub); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .lg-owner { background: var(--owner); }
+  .lg-butler { background: var(--butler); }
+  .lg-worker { background: var(--worker); }
+  .lg-system { background: var(--system); }
+  .lg-danger { background: var(--danger); }
+
+  .diagram {
+    margin-top: 22px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 18px 16px 10px;
+    box-shadow: 0 18px 44px -30px rgba(60, 45, 20, 0.35);
+    overflow-x: auto;
+  }
+  .diagram svg { display: block; width: 100%; min-width: 1120px; height: auto; }
+  .caption { margin: 10px 4px 4px; font-size: 11.5px; color: var(--muted); }
+  .caption code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--sub); }
+
+  .guards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
+  @media (max-width: 1040px) { .guards { grid-template-columns: 1fr; } }
+  .guard {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 16px 18px 14px;
+    box-shadow: 0 12px 30px -26px rgba(60, 45, 20, 0.3);
+  }
+  .guard h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .guard h3 .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .guard.dog h3 .dot { background: var(--system); }
+  .guard.fuse h3 .dot { background: var(--danger); }
+  .guard.perm h3 .dot { background: var(--butler); }
+  .guard ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--sub); }
+  .guard li { margin: 5px 0; }
+  .guard b { color: var(--ink); }
+  .guard .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; padding: 1px 7px; border-radius: 999px; vertical-align: 1px; }
+  .tag-ok { color: var(--butler); background: var(--butler-bg); }
+  .tag-no { color: var(--danger); background: var(--danger-bg); }
+  .tag-sys { color: var(--system); background: var(--system-bg); }
+
+  .review-mode {
+    margin-top: 16px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 12px 16px;
+    background: linear-gradient(135deg, #fffdf8, #f8f2e6);
+    border: 1px solid #e9dcc4; border-radius: 14px;
+    font-size: 12.5px; color: var(--sub);
+  }
+  .review-mode b { color: var(--ink); }
+  .review-mode .pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--owner-bg); color: var(--owner); font-size: 11.5px; font-weight: 650; }
+  .review-mode .arrow { color: var(--muted); }
+
+  footer { margin-top: 22px; font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  footer code { font-family: ui-monospace, Consolas, monospace; }
+  footer .fix { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  footer .fix em { font-style: normal; padding: 2px 8px; border-radius: 999px; background: var(--paper-2); color: var(--sub); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">PLANNOTATOR 中文 FORK · 管家（厂长）· 2026-12-31 修复后版本</div>
+    <h1>厂长工作流程全景图</h1>
+    <p class="lead">从立卡到归档：<b>自动档</b>（mode: auto）怎么自己转起来、失败怎么兜底、哪里仍然必须主人点头。审核档（mode: review）除第 ③⑤ 步改由主人审批外，其余一致。</p>
+    <div class="legend" aria-label="图例">
+      <span><i class="lg-owner"></i>主人</span>
+      <span><i class="lg-butler"></i>厂长（管家）</span>
+      <span><i class="lg-worker"></i>工人会话（Claude Code / OpenCode）</span>
+      <span><i class="lg-system"></i>系统回路（auto-loop / 审阅页 / 看门狗）</span>
+      <span><i class="lg-danger"></i>打回 · 熔断</span>
+    </div>
+  </header>
+
+  <section class="diagram" aria-label="自动档主流程图">
+    <svg viewBox="0 0 1790 498" role="img" aria-label="厂长自动档工作流程：立卡、派工、计划审阅、开发、交付验收、完工归档">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10Z" fill="#56606e"/>
+        </marker>
+        <marker id="arrRed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10Z" fill="#b5483a"/>
+        </marker>
+      </defs>
+
+      <!-- 连接箭头（主链） -->
+      <g stroke="#56606e" stroke-width="2" fill="none" marker-end="url(#arr)">
+        <line x1="272" y1="198" x2="318" y2="198"/>
+        <line x1="576" y1="198" x2="622" y2="198"/>
+        <line x1="880" y1="198" x2="926" y2="198"/>
+        <line x1="1184" y1="198" x2="1230" y2="198"/>
+        <line x1="1488" y1="198" x2="1534" y2="198"/>
+      </g>
+      <g font-size="10.5" fill="#5a5347" text-anchor="middle" font-weight="600">
+        <text x="295" y="188">批准</text>
+        <text x="599" y="188">派工</text>
+        <text x="903" y="188">通过</text>
+        <text x="1207" y="188">交付</text>
+        <text x="1511" y="188">通过</text>
+      </g>
+
+      <!-- ① 立卡 -->
+      <g>
+        <rect x="16" y="64" width="256" height="268" rx="16" fill="#fffdf8" stroke="#e2d8c5" stroke-width="1.5"/>
+        <rect x="30" y="78" width="52" height="20" rx="10" fill="#fbf1df"/>
+        <text x="56" y="92" font-size="11" fill="#b26a12" font-weight="700" text-anchor="middle">主人</text>
+        <rect x="88" y="78" width="52" height="20" rx="10" fill="#e6f3ed"/>
+        <text x="114" y="92" font-size="11" fill="#1f7a5c" font-weight="700" text-anchor="middle">厂长</text>
+        <text x="30" y="124" font-size="15.5" font-weight="700" fill="#221e19">① 立卡 · 定档</text>
+        <line x1="30" y1="136" x2="258" y2="136" stroke="#ece5d6" stroke-width="1.2"/>
+        <g font-size="12" fill="#4a473f">
+          <text x="30" y="158">· 主人热线提需求</text>
+          <text x="30" y="178">· 厂长 create-requirement</text>
+          <text x="30" y="198">· 自动档必带 mode:"auto"</text>
+          <text x="38" y="218">+ ## 验收标准（逐条可检验）</text>
+          <text x="30" y="238">· 审批卡「建卡（自动档）」</text>
+          <text x="38" y="258">主人批准 = 建卡 + 拨档</text>
+          <text x="38" y="278" fill="#b26a12" font-weight="700">（拨档的唯一关口）</text>
+        </g>
+      </g>
+
+      <!-- ② 派工 -->
+      <g>
+        <rect x="320" y="64" width="256" height="268" rx="16" fill="#fffdf8" stroke="#e2d8c5" stroke-width="1.5"/>
+        <rect x="334" y="78" width="52" height="20" rx="10" fill="#e6f3ed"/>
+        <text x="360" y="92" font-size="11" fill="#1f7a5c" font-weight="700" text-anchor="middle">厂长</text>
+        <text x="334" y="124" font-size="15.5" font-weight="700" fill="#221e19">② 派工</text>
+        <line x1="334" y1="136" x2="562" y2="136" stroke="#ece5d6" stroke-width="1.2"/>
+        <g font-size="12" fill="#4a473f">
+          <text x="334" y="158">· 厂长 launch-session</text>
+          <text x="334" y="178">· 自动档：机械动作免审批</text>
+          <text x="342" y="198">直落（派工/停工/阶段/代登记）</text>
+          <text x="334" y="218">· 审核档：照旧走主人审批</text>
+          <text x="334" y="238">· 一需求只许一个活会话</text>
+          <text x="334" y="258">· 工人开工（Claude Code /</text>
+          <text x="342" y="278">OpenCode，任意引擎）</text>
+        </g>
+      </g>
+
+      <!-- ③ 计划审阅 -->
+      <g>
+        <rect x="624" y="64" width="256" height="268" rx="16" fill="#fffdf8" stroke="#e2d8c5" stroke-width="1.5"/>
+        <rect x="638" y="78" width="52" height="20" rx="10" fill="#eaf1ff"/>
+        <text x="664" y="92" font-size="11" fill="#2f5fd0" font-weight="700" text-anchor="middle">工人</text>
+        <rect x="696" y="78" width="52" height="20" rx="10" fill="#eef1f5"/>
+        <text x="722" y="92" font-size="11" fill="#56606e" font-weight="700" text-anchor="middle">系统</text>
+        <rect x="754" y="78" width="52" height="20" rx="10" fill="#e6f3ed"/>
+        <text x="780" y="92" font-size="11" fill="#1f7a5c" font-weight="700" text-anchor="middle">厂长</text>
+        <text x="638" y="124" font-size="15.5" font-weight="700" fill="#221e19">③ 计划审阅（自动档）</text>
+        <line x1="638" y1="136" x2="866" y2="136" stroke="#ece5d6" stroke-width="1.2"/>
+        <g font-size="12" fill="#4a473f">
+          <text x="638" y="158">· 工人 ExitPlanMode</text>
+          <text x="638" y="178">· mod-plan 审阅页（主人可围观）</text>
+          <text x="638" y="198">· 自动报名 review-plan → 建 pending</text>
+          <text x="638" y="218">· 加急任务：厂长读计划+验收标准</text>
+          <text x="638" y="238">· 厂长 act review-verdict 裁决</text>
+          <text x="638" y="258" fill="#1f7a5c" font-weight="700">✓ 通过 → /api/approve → 开工</text>
+          <text x="638" y="278" fill="#b5483a" font-weight="700">✗ 打回 → /api/deny + 反馈</text>
+          <text x="646" y="298" fill="#b5483a" font-weight="700">→ 工人返工重出计划</text>
+        </g>
+      </g>
+
+      <!-- ④ 开发 / 返工 -->
+      <g>
+        <rect x="928" y="64" width="256" height="268" rx="16" fill="#fffdf8" stroke="#e2d8c5" stroke-width="1.5"/>
+        <rect x="942" y="78" width="52" height="20" rx="10" fill="#eaf1ff"/>
+        <text x="968" y="92" font-size="11" fill="#2f5fd0" font-weight="700" text-anchor="middle">工人</text>
+        <text x="942" y="124" font-size="15.5" font-weight="700" fill="#221e19">④ 开发 / 返工</text>
+        <line x1="942" y1="136" x2="1170" y2="136" stroke="#ece5d6" stroke-width="1.2"/>
+        <g font-size="12" fill="#4a473f">
+          <text x="942" y="158">· 计划通过 → 按计划开工</text>
+          <text x="942" y="178">· 计划打回 → 收到 feedback</text>
+          <text x="950" y="198">改计划重新 ExitPlanMode</text>
+          <text x="942" y="218">· 交付打回 → 收到反馈返工</text>
+          <text x="942" y="238">· 同一会话续做，不换工人</text>
+          <text x="942" y="258">· 交付：annotate-deliverable /</text>
+          <text x="950" y="278">request-review</text>
+        </g>
+      </g>
+
+      <!-- ⑤ 交付验收 -->
+      <g>
+        <rect x="1232" y="64" width="256" height="268" rx="16" fill="#fffdf8" stroke="#e2d8c5" stroke-width="1.5"/>
+        <rect x="1246" y="78" width="52" height="20" rx="10" fill="#eaf1ff"/>
+        <text x="1272" y="92" font-size="11" fill="#2f5fd0" font-weight="700" text-anchor="middle">工人</text>
+        <rect x="1304" y="78" width="52" height="20" rx="10" fill="#eef1f5"/>
+        <text x="1330" y="92" font-size="11" fill="#56606e" font-weight="700" text-anchor="middle">系统</text>
+        <rect x="1362" y="78" width="52" height="20" rx="10" fill="#e6f3ed"/>
+        <text x="1388" y="92" font-size="11" fill="#1f7a5c" font-weight="700" text-anchor="middle">厂长</text>
+        <text x="1246" y="124" font-size="15.5" font-weight="700" fill="#221e19">⑤ 交付验收（自动档）</text>
+        <line x1="1246" y1="136" x2="1474" y2="136" stroke="#ece5d6" stroke-width="1.2"/>
+        <g font-size="12" fill="#4a473f">
+          <text x="1246" y="158">· 自动档改道：不挂主人审批</text>
+          <text x="1246" y="178">· 系统：pending 验收 + 加急任务</text>
+          <text x="1246" y="198">· 厂长对照「验收标准」裁决</text>
+          <text x="1246" y="218" fill="#1f7a5c" font-weight="700">✓ 通过 → verdict 批准 + notify</text>
+          <text x="1254" y="238" fill="#1f7a5c">→ 厂长 set-stage 推进</text>
+          <text x="1246" y="258" fill="#b5483a" font-weight="700">✗ 打回 → verdict 退回 + act</text>
+          <text x="1254" y="278" fill="#b5483a">→ 厂长 tell-session 传 feedback</text>
+        </g>
+      </g>
+
+      <!-- ⑥ 完工 · 归档 -->
+      <g>
+        <rect x="1536" y="64" width="240" height="268" rx="16" fill="#fffdf8" stroke="#e2d8c5" stroke-width="1.5"/>
+        <rect x="1550" y="78" width="52" height="20" rx="10" fill="#e6f3ed"/>
+        <text x="1576" y="92" font-size="11" fill="#1f7a5c" font-weight="700" text-anchor="middle">厂长</text>
+        <rect x="1608" y="78" width="52" height="20" rx="10" fill="#fbf1df"/>
+        <text x="1634" y="92" font-size="11" fill="#b26a12" font-weight="700" text-anchor="middle">主人</text>
+        <text x="1550" y="124" font-size="15.5" font-weight="700" fill="#221e19">⑥ 完工 · 归档</text>
+        <line x1="1550" y1="136" x2="1762" y2="136" stroke="#ece5d6" stroke-width="1.2"/>
+        <g font-size="12" fill="#4a473f">
+          <text x="1550" y="158">· 厂长 set-stage done</text>
+          <text x="1550" y="178">· 还有 pending 主人送审 →</text>
+          <text x="1558" y="198">不许直落 done（完成闸）</text>
+          <text x="1550" y="218">· 归档永远主人亲手做</text>
+          <text x="1550" y="238">· 归档后会话释放</text>
+          <text x="1550" y="258">· 仓库里可见已归档</text>
+        </g>
+      </g>
+
+      <!-- 打回回路：③ 计划打回 → 返工重出计划（自环） -->
+      <g stroke="#b5483a" stroke-width="2" fill="none" marker-end="url(#arrRed)">
+        <path d="M 700 334 L 700 372 L 804 372 L 804 336"/>
+      </g>
+      <text x="752" y="394" font-size="11.5" fill="#b5483a" font-weight="600" text-anchor="middle">打回：/api/deny + feedback → 返工重出计划</text>
+      <text x="752" y="410" font-size="11" fill="#b5483a" text-anchor="middle">连败 +1；≥3 次 → 熔断</text>
+
+      <!-- 打回回路：⑤ 交付打回 → 返工 -->
+      <g stroke="#b5483a" stroke-width="2" fill="none" marker-end="url(#arrRed)">
+        <path d="M 1360 334 L 1360 436 L 1056 436 L 1056 336"/>
+      </g>
+      <text x="1208" y="458" font-size="11.5" fill="#b5483a" font-weight="600" text-anchor="middle">打回：verdict 退回 + tell-session 反馈 → 返工</text>
+      <text x="1208" y="474" font-size="11" fill="#b5483a" text-anchor="middle">连败 +1；≥3 次 → 熔断</text>
+    </svg>
+    <p class="caption">主链：① 立卡定档 → ② 派工 → ③ 计划审阅 → ④ 开发 → ⑤ 交付验收 → ⑥ 完工归档。红灯回路是打回返工；三次连败触发熔断（下方「熔断与阻塞」）。</p>
+  </section>
+
+  <section class="guards" aria-label="系统守卫">
+    <article class="guard dog">
+      <h3><span class="dot"></span>看门狗 · 自动档停滞自愈</h3>
+      <ul>
+        <li><b>每 5 分钟扫一次</b> auto 卡：<code>stage≠done</code> 且未阻塞 且<b>没有挂起审阅</b>（工人等裁决 ≠ 停滞）。</li>
+        <li><b>停滞判定</b>：名下没有会话，或非干活且闲置超过 <b>15 分钟</b>。</li>
+        <li><b>自愈任务</b>（加急事件给厂长）：① <code>tell-session</code> 重推一次；② 还不动 → 重开会话续做；③ 不可恢复 → <code>escalate-blocker</code> 声明不可抗力。</li>
+        <li><b>预算</b>：每张卡 2 次；两次之间等一个停滞窗口；工人重新出活即清零。</li>
+        <li><b>审阅超时</b>：pending 超 <b>10 分钟</b> → 提醒厂长（同一审阅 <b>30 分钟限频</b>）；<b>绝不代裁</b>。</li>
+      </ul>
+    </article>
+
+    <article class="guard fuse">
+      <h3><span class="dot"></span>熔断与阻塞</h3>
+      <ul>
+        <li><b>触发</b>：连续 <b>3 次</b>审阅打回（计划+交付统一计数，任一次通过清零）或厂长 <code>escalate-blocker</code> 自认不可抗力。</li>
+        <li><b>动作</b>：停会话 + 收口挂起审阅 + 记 <b>blocked</b> + 发【等你】给主人。</li>
+        <li><b>阻塞期间</b>：看门狗闭嘴，不再催办/自愈。</li>
+        <li><b>解锁</b>：主人意志落地（回复厂长 / 拨档 / <code>record-change</code> 重开 / <code>set-stage</code> 推进）→ 解除阻塞，回路恢复。</li>
+        <li><b>归档</b>永远只归主人，不在任何自动动作里。</li>
+      </ul>
+    </article>
+
+    <article class="guard perm">
+      <h3><span class="dot"></span>档位与权限边界</h3>
+      <ul>
+        <li><span class="tag tag-ok">自动档免审批</span> 派工 / 停工 / 推进阶段 / 代登记交付 / 行动记录 等机械动作直落。</li>
+        <li><span class="tag tag-no">永不旁路</span> <code>set-automation</code>（拨档只归主人）、<code>update-requirement</code>（改卡/改验收标准仍需主人批）、归档。</li>
+        <li><span class="tag tag-sys">通道校验</span> 自动报名必须「会话归属 == 所报需求」；<code>plan_server_url</code> 只许本机回环；跨站请求拒绝；裁决代理带 <code>serverSession</code>。</li>
+        <li><b>去重</b>：同一交付物已有挂起验收 → 复用同一张审阅，不重复挂。</li>
+        <li><b>落盘</b>：验收裁决同步写交付物 verdict（approved / annotated），卡片/台账/收敛与自动档一致。</li>
+      </ul>
+    </article>
+  </section>
+
+  <div class="review-mode">
+    <b>审核档（mode: review，缺省）对照：</b>
+    <span class="pill">交付 request-review</span>
+    <span class="arrow">→</span>
+    <span class="pill">挂主人审批（审批面板 / 签字台）</span>
+    <span class="arrow">→</span>
+    <span class="pill">主人 通过 / 退回</span>
+    <span class="arrow">→</span>
+    <span>verdict 落账；归档仍归主人。计划审阅同样由主人裁决（审阅页）。</span>
+  </div>
+
+  <footer>
+    <span>对应实现：<code>packages/server/inbox-auto-loop.ts</code> · <code>inbox-butler-actions.ts</code> · <code>apps/hook/server/index.ts</code> · <code>packages/server/inbox.ts</code></span>
+    <span class="fix">
+      <em>2026-12-31 修复</em>
+      <em>事件契约</em><em>/api/deny</em><em>交付物 verdict 落盘</em><em>挂起去重</em><em>裁决串行</em><em>看门狗闸与限频</em><em>旁路收紧</em><em>接口校验</em>
+    </span>
+  </footer>
+</div>
+</body>
+</html>
