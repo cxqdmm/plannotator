@@ -15,11 +15,20 @@
  */
 import {
   DELIVERABLE_KIND_LABELS,
+  REQUIREMENT_CHECKPOINT_LABELS,
   REQUIREMENT_PRIORITIES,
   requirementStageLabel,
   type Requirement,
   type RequirementEvent,
 } from "@plannotator/core/requirements-types";
+import {
+  checkpointDueOf,
+  checkpointStatesOf,
+  missingCheckpoints,
+  type CheckpointDue,
+  type CheckpointState,
+  type PendingReviewShape,
+} from "@plannotator/core/requirement-checkpoints";
 
 export type ContextVerdict = "approved" | "annotated" | "ignored" | null;
 
@@ -156,6 +165,8 @@ export interface RequirementContextDeps {
   sessions: () => readonly ContextSession[];
   threadOfSession: (session: string) => string | null;
   ledger: (req: string) => ContextLedger | null;
+  /** 自动档挂起的审阅（自动档回路的 pending；缺省无——判断检查点到期用）。 */
+  pendingAutoReviews?: (req: string) => readonly PendingReviewShape[];
   now?: () => number;
 }
 
@@ -180,6 +191,14 @@ export interface RequirementContext {
   lastReview: ContextLedger["review"] | null;
   /** 同一 (kind, 归一化 ref) 的重复交付物（数据异常）；没有为空数组。 */
   duplicates: { key: string; ids: string[] }[];
+  /** 档位（自动档才有检查点要求；审核档不强制）。 */
+  mode: "auto" | "review";
+  /** 自动档检查点现状（三个 kind 固定顺序；审核档只在交了时展示）。 */
+  checkpoints: CheckpointState[];
+  /** 当前到期要求：none 不要求 / spec 只要 spec / all 三件齐全。 */
+  checkpointDue: CheckpointDue;
+  /** 到期但缺（或上一轮过期）的检查点。 */
+  checkpointMissing: string[];
 }
 
 /** 路径归一化（判重用的 key）：统一斜杠、去尾斜杠。 */
@@ -309,6 +328,17 @@ export function createRequirementContexts(deps: RequirementContextDeps) {
         derived.forButler.push(`阶段与实况可能有出入（阶段＝${requirementStageLabel(requirement.stage)}）：${mismatches.join("；")}——要不要 set-stage、推到哪，由您按这单的实际进程推理（没有固定映射；直接允许档，不算打扰）`);
       }
     }
+    // 自动档检查点（owner 2026-12-31「工人干活的标准」）：到期缺件 → 管家待办：tell-session 向工人要。
+    const mode: "auto" | "review" = requirement.mode === "auto" ? "auto" : "review";
+    const checkpointDue = checkpointDueOf(requirement, { pending: deps.pendingAutoReviews?.(req) ?? [] });
+    const checkpoints = checkpointStatesOf(requirement);
+    const checkpointMissing = missingCheckpoints(requirement, checkpointDue);
+    if (checkpointDue !== "none" && checkpointMissing.length > 0) {
+      const labels = checkpointMissing.map((kind) => `${REQUIREMENT_CHECKPOINT_LABELS[kind as keyof typeof REQUIREMENT_CHECKPOINT_LABELS] ?? kind}（${kind}）`).join("、");
+      derived.forButler.push(
+        `自动档检查点缺：${labels}（${checkpointDue === "all" ? "交付验收要三件齐全" : "计划通过前要 spec"}）→ tell-session 让工人补交：plannotator requirement checkpoint ${req} <kind> <md路径>；交齐前不能 act review-verdict 通过`,
+      );
+    }
     return {
       req,
       title: requirement.title,
@@ -318,6 +348,10 @@ export function createRequirementContexts(deps: RequirementContextDeps) {
       priorityLabel: REQUIREMENT_PRIORITIES.find((entry) => entry.id === requirement.priority)?.label ?? requirement.priority,
       archived: requirement.archived_at != null,
       cardLocked: requirement.cardLocked === true || requirement.archived_at != null,
+      mode,
+      checkpoints,
+      checkpointDue,
+      checkpointMissing,
       changes: {
         total: changes.length,
         open: changes.filter((change) => change.open).length,
@@ -344,8 +378,18 @@ export function createRequirementContexts(deps: RequirementContextDeps) {
     if (!ctx) return null;
     const lines: string[] = [
       `【需求上下文】《${ctx.title}》（${ctx.req}）`,
-      `阶段：${ctx.stageLabel} · 优先级：${ctx.priorityLabel}${ctx.cardLocked ? " · 卡已锁（改卡走 update-requirement）" : ""}${ctx.archived ? " · 已归档" : ""}`,
+      `阶段：${ctx.stageLabel} · 优先级：${ctx.priorityLabel}${ctx.mode === "auto" ? " · 自动档" : ""}${ctx.cardLocked ? " · 卡已锁（改卡走 update-requirement）" : ""}${ctx.archived ? " · 已归档" : ""}`,
     ];
+    // 自动档检查点一行（审核档只在交过时展示；自动档恒显示三个 kind 的现状与到期要求）。
+    if (ctx.mode === "auto" || ctx.checkpoints.some((entry) => entry.state !== "missing")) {
+      const parts = ctx.checkpoints.map((entry) => {
+        if (entry.state === "ok" && entry.checkpoint) return `${entry.label} ✓ ${hhmm(entry.checkpoint.at)}（第 ${entry.checkpoint.round} 轮）`;
+        if (entry.state === "stale" && entry.checkpoint) return `${entry.label} ~ 上一轮（需重交）`;
+        return `${entry.label} ✗ 缺`;
+      });
+      const need = ctx.checkpointDue === "all" ? "到期：三件齐全" : ctx.checkpointDue === "spec" ? "到期：spec" : "当前无到期检查点";
+      lines.push(`自动档检查点（${ctx.checkpointDue === "none" ? "不要求" : need}）：${parts.join("｜")}`);
+    }
     if (ctx.changes.total > 0) {
       lines.push(`变更：${ctx.changes.items.map((item) => `R${item.no}${item.open ? "未决" : "已消化"}（${item.what.length > 60 ? `${item.what.slice(0, 60)}…` : item.what}）`).join("；")}`);
     }

@@ -777,3 +777,48 @@ describe("recordExternalVerdict：独立 annotate 门控页裁决按文件路径
     expect(routes.recordExternalVerdict(join(dataDir, "docs", "nope.md"), "approved", null)).toBeNull();
   });
 });
+
+describe("自动档检查点段进卡片文件（owner 2026-12-31 复盘：工人按卡文件重读也能看到三检查点）", () => {
+  test("建自动档卡即写入卡文件；同步落 notes 时剥离；拨档时段进出；渲染卡同源", async () => {
+    const made = await call("POST", "/api/requirements", { title: "自动档卡", notes: "## 验收标准\n- 十万行不出错", mode: "auto" });
+    expect(made.status).toBe(201);
+    const id = (made.data.requirement as { id: string }).id;
+    const cardPath = join(dataDir, "requirements", "cards", `${id}.md`);
+    const file = readFileSync(cardPath, "utf8");
+    expect(file).toContain("## 自动档检查点（必须沉淀的 md）");
+    expect(file).toContain(`plannotator requirement checkpoint ${id} <kind> <md文件路径>`);
+    expect(file).toContain("`spec`（需求规格，写代码前（计划审阅通过前））：需求理解");
+    expect(file).toContain("## 验收标准");
+    // 卡文件被同步回 notes 时不把机器段吃进正文（否则编辑区/渲染卡会多出一段或重复）
+    routes().store.syncCards?.();
+    const notes = routes().store.get(id)!.requirement.notes;
+    expect(notes).not.toContain("## 自动档检查点");
+    expect(notes).toContain("十万行不出错");
+    // 拨回审核档：段随档位退场；再拨自动档：段回来
+    expect((await call("PATCH", `/api/requirements/${id}`, { mode: "review" })).status).toBe(200);
+    expect(readFileSync(cardPath, "utf8")).not.toContain("## 自动档检查点");
+    expect((await call("PATCH", `/api/requirements/${id}`, { mode: "auto" })).status).toBe(200);
+    expect(readFileSync(cardPath, "utf8")).toContain("## 自动档检查点");
+    // 渲染卡（store.card）与卡文件同一段、且只有一份
+    const card = routes().store.card?.(id) ?? "";
+    expect(card.match(/## 自动档检查点（必须沉淀的 md）/g)).toHaveLength(1);
+    expect(card).toContain("## 开始吧");
+    // 正文里没有重复的自动档段
+    expect((routes().store.get(id)!.requirement.notes.match(/## 自动档检查点/g) ?? [])).toHaveLength(0);
+  });
+
+  test("老卡文件（本改动前建的自动档卡没有检查点段）：新实例启动迁移补段、不覆盖正文", async () => {
+    const made = await call("POST", "/api/requirements", { title: "老自动档卡", notes: "## 目标\n旧卡正文", mode: "auto" });
+    const id = (made.data.requirement as { id: string }).id;
+    const cardPath = join(dataDir, "requirements", "cards", `${id}.md`);
+    // 模拟老文件：只剩正文（无检查点段）
+    writeFileSync(cardPath, "## 目标\n旧卡正文", "utf8");
+    // 新实例启动（同一 dataDir）
+    module = createBunRequirementRoutes({ dataDir });
+    const file = readFileSync(cardPath, "utf8");
+    expect(file).toContain("## 目标\n旧卡正文");
+    expect(file).toContain("## 自动档检查点（必须沉淀的 md）");
+    expect(routes().store.get(id)!.requirement.notes).toContain("旧卡正文");
+    expect(routes().store.get(id)!.requirement.notes).not.toContain("## 自动档检查点");
+  });
+});

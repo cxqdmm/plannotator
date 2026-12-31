@@ -84,6 +84,39 @@ export function isRequirementPriority(value: unknown): value is RequirementPrior
 /** A deliverable's kind: what it is a reference TO (the annotate/review machinery owns the thing itself). */
 export type DeliverableKind = (typeof DELIVERABLE_KINDS)[number];
 
+/** 自动档检查点（owner 2026-12-31「工人干活的标准」）：自动档需求健康开发的三个标志物，
+ *  全是沉淀进需求的 Markdown，不裁决、不送审、不参与收敛（与交付物分开）。 */
+export const REQUIREMENT_CHECKPOINT_KINDS = ['spec', 'self-test', 'standards'] as const;
+
+export type RequirementCheckpointKind = (typeof REQUIREMENT_CHECKPOINT_KINDS)[number];
+
+export function isRequirementCheckpointKind(value: unknown): value is RequirementCheckpointKind {
+  return typeof value === 'string' && (REQUIREMENT_CHECKPOINT_KINDS as readonly string[]).includes(value);
+}
+
+/** What each checkpoint is called in front of the person / the butler (browser UI: Chinese, this fork's rule). */
+export const REQUIREMENT_CHECKPOINT_LABELS: Readonly<Record<RequirementCheckpointKind, string>> = {
+  spec: '需求规格',
+  'self-test': '自测用例',
+  standards: '开发规范符合性',
+};
+
+/** 一份沉淀到需求里的检查点产物（md 快照；同 kind 再次交付替换条目，历史在需求事件里）。 */
+export interface RequirementCheckpoint {
+  kind: RequirementCheckpointKind;
+  title?: string;
+  /** 仓库侧源文件路径（相对项目根或绝对）；直接交 Markdown 文本时缺省。 */
+  source?: string;
+  /** 沉淀到需求里的 md 绝对路径（<dataDir>/requirements/checkpoints/<req>/<kind>.md）。 */
+  ref: string;
+  /** 交付时需求的轮次（变更 R 号；初始 0）。变更轮返工后 self-test / standards 要按本轮重交。 */
+  round: number;
+  at: string;
+  by?: string | null;
+  thread?: string | null;
+  bytes: number;
+}
+
 /**
  * A stage's product, ATTACHED to the requirement (a reference, never a copy):
  * a design doc is an annotate session, a review conclusion a Plannotator
@@ -175,6 +208,8 @@ export interface Requirement {
   mode?: RequirementMode;
   priority: RequirementPriority;
   deliverables: Deliverable[];
+  /** 自动档检查点产物（spec / self-test / standards 各至多一份——最新一份；历史在需求事件里）。 */
+  checkpoints?: RequirementCheckpoint[];
   /** The threads this requirement's work happens in (D3: many). 'msg_' ids. */
   threads: string[];
   /** Proposals waiting for the person (adopt moves the stage and drops it; dismiss just drops it). */
@@ -214,7 +249,7 @@ export interface RequirementEvent {
   id: string;
   req: string;
   at: string;
-  kind: 'created' | 'stage' | 'field' | 'deleted' | 'say' | 'deliverable' | 'suggestion' | 'context';
+  kind: 'created' | 'stage' | 'field' | 'deleted' | 'say' | 'deliverable' | 'checkpoint' | 'suggestion' | 'context';
   /** The changed field's name (`field`), or the stage it moved from/to (`stage`). */
   field?: string;
   from?: string;

@@ -41,6 +41,7 @@
 
 import { INBOX_LINKED_MARKS, INBOX_PROMPT_HOSTS, inboxMachineTags, inboxRowsBy, inboxTagColoursOf, isInboxCombineRun, type InboxRowsBy } from "@plannotator/core/inbox-types";
 import { convergedRequirement } from "@plannotator/core/requirements-types";
+import { composeLaunchMessage } from "@plannotator/core/requirement-card";
 import { inboxDiffOptionsOf, inboxDiffOptionsSaved, parseInboxDiffOptionsChange } from "./inbox-diff-options";
 import { listIntroAtStart, listIntroDue, listIntroLookPicked } from "./inbox-list-intro";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -4613,8 +4614,13 @@ data: {}\n\n`)) : () => {};
   const gatedReviews = new Map<string, { child: Bun.Subprocess; url: string | null }>();
   /** 审批通道（在需求模块之后构造；裁决销账回调闭包在调用时取它）。 */
   let approvalsRef: ReturnType<typeof createInboxApprovals> | null = null;
+  let autoLoopRef: ReturnType<typeof createAutoLoop> | null = null;
   const requirements = createBunRequirementRoutes({
     dataDir,
+    // 自动档检查点沉淀成功 → 通知自动档回路：挂起审阅的到期检查点若因此交齐，发「可以裁决」事件。
+    onCheckpoint: (requirement) => {
+      autoLoopRef?.onCheckpointDeposited({ requirement });
+    },
     // The card's project field: an Inbox project by id, resolved where the store lives.
     projectOf: (id) => {
       const project = store.project(id);
@@ -5112,6 +5118,8 @@ data: {}\n\n`)) : () => {};
   const butlerEvents = createButlerEvents({
     dir: butlerDir(),
     requirements: requirementsSwitchOn() ? { store: requirements.store, watch: requirements.watch } : null,
+    // 自动档挂起的审阅（整板回顾包的「自动档检查点」到期判断；autoLoop 在后面创建，闭包惰性读 ref）。
+    pendingAutoReviews: (req) => autoLoopRef?.pending(req).map((review) => ({ kind: review.kind, ...(review.deliverableRef ? { deliverableRef: review.deliverableRef } : {}) })) ?? [],
     inbox: {
       cursor: () => store.cursor(),
       changesSince: (cursor) => store.changesSince(cursor),
@@ -5185,7 +5193,11 @@ data: {}\n\n`)) : () => {};
         else if (projects.length > 1) return { ok: false, code: "project_required", error: `这张卡挂了 ${projects.length} 个项目（${projects.map((entry) => entry.path).join("、")}）——逐项目派人：每个项目一次 launch/tell（folder=项目路径）。`, status: 422 };
       }
       if (!projectId && !folder) return { ok: false, code: "project_required", error: "请告诉我在哪个项目（project_id）或文件夹（folder）里开工。", status: 422 };
-      const words = input.words?.trim() || (record ? requirements.store.card?.(record.id) ?? `# ${record.title}\n\n${record.notes}` : "");
+      const cardText = record ? (requirements.store.card?.(record.id) ?? `# ${record.title}\n\n${record.notes}`) : "";
+      const asked = input.words?.trim() ?? "";
+      // 需求卡始终随派活一起发（owner 2026-12-31 复盘：管家给了交办话术时整份卡被替换掉，
+      // 卡里的「自动档检查点」段等硬性要求到不了工人手里）。话术在前，卡全文附后。
+      const words = composeLaunchMessage(asked, cardText);
       if (!words) return { ok: false, code: "validation_error", error: "没有要执行的内容。", status: 422 };
       // 卡片文件（owner 2026-11-30 草稿区模式）：开场白仍是整卡，另带文件路径——
       // worker 干活途中可随时重读最新版（路径永不变）。
@@ -5311,6 +5323,8 @@ data: {}\n\n`)) : () => {};
     sessions: () => live.allLive().map((entry) => ({ session: entry.session, host: entry.host, busy: entry.busy, label: entry.label })),
     threadOfSession: (session) => store.threadOwnedBy(session),
     ledger: (req) => butlerEvents.ledger(req),
+    // 自动档挂起的审阅（判断检查点到期用；autoLoop 在后面创建，闭包惰性读 ref）。
+    pendingAutoReviews: (req) => autoLoopRef?.pending(req).map((review) => ({ kind: review.kind, ...(review.deliverableRef ? { deliverableRef: review.deliverableRef } : {}) })) ?? [],
   });
   // 投递看门狗（owner 2026-12-06 管家反馈①「投递≠开工,我睁眼瞎几分钟到几小时」;
   // owner 2026-12-13「要记录准确:在干活就是在干活」——不搞宽限,5 分钟到点如实快照:
@@ -5357,15 +5371,33 @@ data: {}\n\n`)) : () => {};
     dir: join(dataDir, "requirements"),
     requirementOf: (id) => {
       const found = requirements.store.get(id)?.requirement;
-      return found ? { title: found.title, mode: found.mode, notes: found.notes } : null;
+      return found
+        ? {
+            title: found.title,
+            mode: found.mode,
+            notes: found.notes,
+            changes: found.changes ?? [],
+            checkpoints: found.checkpoints ?? [],
+            deliverables: found.deliverables.map((entry) => ({ id: entry.id, kind: entry.kind })),
+          }
+        : null;
     },
     stopSessions: async (requirement) => {
       const record = requirements.store.get(requirement)?.requirement;
       if (!record) return;
       for (const thread of record.threads) await launch.stopThread(thread).catch(() => {});
     },
-    record: (event) => butlerEvents.record(event as never),
+    // 自动验收裁决落到交付物上（approved / annotated）：卡片/台账/收敛否则永远显示待审。
+    onDeliverableVerdict: (requirement, deliverableId, decision, feedback) => {
+      try {
+        requirements.store.reviewVerdict(requirement, deliverableId, decision === "approved" ? "approved" : "annotated", null, feedback || null);
+      } catch {
+        /* 交付物可能已被撤下：auto-loop 状态已记，不阻断。 */
+      }
+    },
+    record: (event) => butlerEvents.record(event),
   });
+  autoLoopRef = autoLoop;
 
   // 停滞看门狗（owner 2026-12-31「工人半途不工作了怎么办」）：auto 卡停滞自愈 + 审阅超时
   // 提醒。推进闸 = mode=auto && stage≠done && 未阻塞；引擎带起停。
@@ -5373,7 +5405,7 @@ data: {}\n\n`)) : () => {};
     autoLoop,
     autoRequirements: () => requirements.store.list(false).requirements.filter((record) => record.mode === "auto").map((record) => ({ id: record.id, stage: record.stage })),
     liveOf: (requirement) => (butlerEvents.ledger(requirement) as { live?: { sessions: number; working: boolean; idleMs: number | null } } | null)?.live ?? null,
-    record: (event) => butlerEvents.record(event as never),
+    record: (event) => butlerEvents.record(event),
   });
 
   const butlerActions = createButlerActions({
@@ -6132,7 +6164,10 @@ data: {}\n\n`)) : () => {};
         const approvalAnswer = await approvals.route(req, url);
         if (approvalAnswer) return approvalAnswer;
         // 自动档（owner 2026-12-31 spec）：mod-plan 子进程的归属查询与审阅报名通道。
+        // 校验收紧（owner 2026-12-31 复盘）：都只限同源/无 Origin 的本机进程（跨站拒绝）；
+        // 报名必须证明该会话真的归属所报的需求；plan_server_url 只许回环（防被当跳板 SSRF）。
         if (path === "/api/inbox/butler/automation" && req.method === "GET") {
+          if (isCrossSiteRequest(req)) return json(INBOX_CROSS_SITE_BODY, 403);
           const session = (url.searchParams.get("session") ?? "").replace(/^[^:]+:/, "");
           const thread = session ? store.threadOwnedBy(session) : null;
           const record = thread
@@ -6141,6 +6176,7 @@ data: {}\n\n`)) : () => {};
           return json({ requirement: record?.id ?? null, mode: record?.mode ?? "review" });
         }
         if (path === "/api/inbox/butler/automation/state" && req.method === "GET") {
+          if (isCrossSiteRequest(req)) return json(INBOX_CROSS_SITE_BODY, 403);
           const requirement = url.searchParams.get("requirement") ?? "";
           const state = autoLoop.stateOf(requirement);
           if (!state) return json({ error: "没有这个需求。", code: "not_found" }, 404);
@@ -6151,17 +6187,33 @@ data: {}\n\n`)) : () => {};
           const input = (await req.json().catch(() => ({}))) as { session?: unknown; requirement?: unknown; plan_server_url?: unknown; server_session?: unknown; plan_text?: unknown };
           const session = typeof input.session === "string" ? input.session.replace(/^[^:]+:/, "") : "";
           const thread = session ? store.threadOwnedBy(session) : null;
-          const record = thread
+          const owned = thread
             ? requirements.store.list(false).requirements.find((entry) => entry.threads.includes(thread))
             : null;
-          const requirement = typeof input.requirement === "string" && input.requirement ? input.requirement : record?.id;
-          if (!requirement) return json({ error: "这个会话没有归属的需求，无法走自动档审阅。", code: "no_requirement" }, 422);
+          if (!owned) return json({ error: "这个会话没有归属的需求，无法走自动档审阅。", code: "no_requirement" }, 422);
+          // 需求只能取自会话归属，不接受请求体自报（以前 body 的 requirement 优先，可替别人的卡报名）。
+          if (typeof input.requirement === "string" && input.requirement && input.requirement !== owned.id) {
+            return json({ error: "请求里的需求不是这个会话归属的需求。", code: "requirement_mismatch" }, 403);
+          }
+          const requirement = owned.id;
           if (requirements.store.get(requirement)?.requirement.mode !== "auto") return json({ error: `需求 ${requirement} 不在自动档。`, code: "not_auto" }, 409);
+          const planServerUrl = typeof input.plan_server_url === "string" && input.plan_server_url ? input.plan_server_url : null;
+          if (planServerUrl !== null) {
+            let loopback = false;
+            try {
+              const parsed = new URL(planServerUrl);
+              loopback = (parsed.protocol === "http:" || parsed.protocol === "https:")
+                && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "[::1]" || parsed.hostname === "::1");
+            } catch {
+              loopback = false;
+            }
+            if (!loopback) return json({ error: "plan_server_url 必须是本机回环地址（localhost / 127.0.0.1 / ::1）。", code: "bad_plan_server_url" }, 422);
+          }
           try {
             const made = autoLoop.requestPlanReview({
               requirement,
               session,
-              ...(typeof input.plan_server_url === "string" && input.plan_server_url ? { planServerUrl: input.plan_server_url } : {}),
+              ...(planServerUrl !== null ? { planServerUrl } : {}),
               ...(typeof input.server_session === "string" && input.server_session ? { serverSession: input.server_session } : {}),
               ...(typeof input.plan_text === "string" && input.plan_text.trim() ? { planText: input.plan_text } : {}),
             });

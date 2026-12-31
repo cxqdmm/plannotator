@@ -22,15 +22,63 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function contexts(options: { approvals?: ContextApproval[]; sessions?: { session: string; host: string; busy: boolean | null; label: string | null }[]; threads?: Record<string, string>; ledger?: Parameters<typeof createRequirementContexts>[0]["ledger"] } = {}) {
+function contexts(options: { approvals?: ContextApproval[]; sessions?: { session: string; host: string; busy: boolean | null; label: string | null }[]; threads?: Record<string, string>; ledger?: Parameters<typeof createRequirementContexts>[0]["ledger"]; pendingAutoReviews?: (req: string) => readonly { kind: string; deliverableRef?: string }[] } = {}) {
   return createRequirementContexts({
     store: routes.store as never,
     approvals: () => options.approvals ?? [],
     sessions: () => options.sessions ?? [],
     threadOfSession: (session) => options.threads?.[session] ?? null,
     ledger: options.ledger ?? (() => null),
+    ...(options.pendingAutoReviews ? { pendingAutoReviews: options.pendingAutoReviews } : {}),
   });
 }
+
+describe("自动档检查点：管家上下文（owner 2026-12-31「工人干活的标准」）", () => {
+  test("自动档 dev 缺 spec → 管家待办：tell-session 让工人补交；交齐后待办消失、渲染显示 ✓", () => {
+    const requirement = routes.store.create({ title: "导出报表", mode: "auto", notes: "## 验收标准\n- 十万行不出错" });
+    routes.store.patch(requirement.id, { stage: "dev" });
+    let ctx = contexts().of(requirement.id)!;
+    expect(ctx.mode).toBe("auto");
+    expect(ctx.checkpointDue).toBe("spec");
+    expect(ctx.checkpointMissing).toEqual(["spec"]);
+    expect(ctx.checkpoints.map((entry) => entry.state)).toEqual(["missing", "missing", "missing"]);
+    const todo = ctx.derived.forButler.find((line) => line.startsWith("自动档检查点缺"))!;
+    expect(todo).toContain("需求规格（spec）");
+    expect(todo).toContain("tell-session");
+    expect(todo).toContain(`plannotator requirement checkpoint ${requirement.id} <kind> <md路径>`);
+    let rendered = contexts().render(requirement.id)!;
+    expect(rendered).toContain("自动档");
+    expect(rendered).toContain("自动档检查点（到期：spec）");
+    expect(rendered).toContain("需求规格 ✗ 缺");
+
+    routes.store.checkpoint(requirement.id, { kind: "spec", content: "## 目标\n导出十万行\n## 方案\n流式写\n" });
+    ctx = contexts().of(requirement.id)!;
+    expect(ctx.checkpointMissing).toEqual([]);
+    expect(ctx.derived.forButler.some((line) => line.startsWith("自动档检查点缺"))).toBe(false);
+    rendered = contexts().render(requirement.id)!;
+    expect(rendered).toContain("需求规格 ✓");
+  });
+
+  test("挂起终验（非 design-doc）→ 到期三件；design-doc 提案验收只到 spec；审核档不要求", () => {
+    const auto = routes.store.create({ title: "导出报表", mode: "auto", notes: "## 验收标准\n- x" });
+    const final = routes.store.deliver(auto.id, { kind: "checklist", ref: "/tmp/list.md", title: "验收清单" });
+    const doc = routes.store.deliver(auto.id, { kind: "design-doc", ref: "/tmp/spec.md", title: "提案" });
+    let ctx = contexts({ pendingAutoReviews: () => [{ kind: "deliverable", deliverableRef: final.id }] }).of(auto.id)!;
+    expect(ctx.checkpointDue).toBe("all");
+    expect(ctx.checkpointMissing).toEqual(["spec", "self-test", "standards"]);
+    expect(ctx.derived.forButler.some((line) => line.includes("三件齐全"))).toBe(true);
+    ctx = contexts({ pendingAutoReviews: () => [{ kind: "deliverable", deliverableRef: doc.id }] }).of(auto.id)!;
+    expect(ctx.checkpointDue).toBe("spec");
+    expect(ctx.checkpointMissing).toEqual(["spec"]);
+    // 审核档：即便挂起审阅也不要求
+    const review = routes.store.create({ title: "审核档", notes: "## 验收标准\n- x" });
+    ctx = contexts({ pendingAutoReviews: () => [{ kind: "plan" }] }).of(review.id)!;
+    expect(ctx.mode).toBe("review");
+    expect(ctx.checkpointDue).toBe("none");
+    expect(ctx.derived.forButler.some((line) => line.includes("检查点"))).toBe(false);
+    expect(contexts().render(review.id)!).not.toContain("自动档检查点");
+  });
+});
 
 describe("需求上下文：现算第一手事实", () => {
   test("交付物带 id / 裁决 / 待批送审单；未裁决且有待批单不算待处理", () => {

@@ -97,3 +97,23 @@ describe("【对主人说】提取（静默回合的唯一开口通道）", () =
     expect(speechForOwner(reply)).toBe("第一件。\n第二件。");
   });
 });
+
+describe("自动档检查点进回顾包（owner 2026-12-31「工人干活的标准」）", () => {
+  test("带 checkpoints 的包：行里出现现状与缺件催法；缺省不带", () => {
+    const packet = reviewPacketOf({
+      ...base,
+      checkpoints: { due: "all", missing: ["自测用例", "开发规范符合性"], summary: "需求规格 ✓｜自测用例 ✗ 缺｜开发规范符合性 ✗ 缺" },
+    });
+    expect(packet.checkpoints).toEqual({ due: "all", missing: ["自测用例", "开发规范符合性"], summary: "需求规格 ✓｜自测用例 ✗ 缺｜开发规范符合性 ✗ 缺" });
+    const line = reviewPacketLine(packet);
+    expect(line).toContain("自动档检查点(交付验收要三件齐全)");
+    expect(line).toContain("自测用例 ✗ 缺");
+    expect(line).toContain("缺自测用例、开发规范符合性(tell-session 让工人补交)");
+    // 齐了：不出现「缺…」
+    const ready = reviewPacketLine(reviewPacketOf({ ...base, checkpoints: { due: "spec", missing: [], summary: "需求规格 ✓｜自测用例 ✓｜开发规范符合性 ✓" } }));
+    expect(ready).toContain("自动档检查点(计划通过前要 spec)");
+    expect(ready).not.toContain("让工人补交");
+    // 审核档/无到期：不带这段
+    expect(reviewPacketLine(reviewPacketOf({ ...base }))).not.toContain("自动档检查点");
+  });
+});

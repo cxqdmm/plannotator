@@ -539,6 +539,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       projects,
       agent: agent.value || null,
       contexts: previewContexts,
+      mode: mode ?? null,
     });
     const missing = missingRequirementCardSections(notes.value);
     const warnings = missing.length > 0 ? [`缺少章节：${missing.join("、")}`] : [];
@@ -667,6 +668,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       project,
       agent: nextAgent,
       contexts: record.contexts,
+      mode: record.mode ?? null,
     });
     const missing = missingRequirementCardSections(nextNotes);
     const warnings = missing.length > 0 ? [`缺少章节：${missing.join("、")}`] : [];
@@ -1560,12 +1562,13 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
             }
           }
           // 自动档直落（owner 2026-12-31 自动档 spec）：需求在 auto 档时，该需求的机械动作
-          // 免主人审批（审批闸被需求档位旁路）。两条永不旁路：set-automation（拨案权只归
-          // 主人）、request-review（不在本 prepare 链里，天然不受影响——交付验收走自动档
-          // 专属回路，属后续接线）。准备链里 recordChanged 等无需求归属的动作 preparedReq
-          // 为 null，自然不旁路。
+          // 免主人审批（审批闸被需求档位旁路）。永不旁路：set-automation（拨案权只归主人）、
+          // update-requirement（改卡内容——包括改「验收标准」自己给自己换标尺——仍要主人批）、
+          // request-review（不在本 prepare 链里，天然不受影响）。准备链里无需求归属的动作
+          // preparedReq 为 null，自然不旁路。
           const autoByMode = preparedReq !== null
             && name !== "set-automation"
+            && name !== "update-requirement"
             && deps.requirements.get(preparedReq)?.requirement.mode === "auto";
           if (autoByMode && !deps.approvals.auto(name)) {
             butlerTraceOf(deps.dir).append({

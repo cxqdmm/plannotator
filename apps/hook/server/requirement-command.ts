@@ -24,7 +24,7 @@ import { inboxHostSessionFromEnv } from "./inbox-mcp-shim";
 
 export { REQUIREMENT_COMMAND_USAGE };
 
-type Op = "mine" | "get" | "deliver" | "progress";
+type Op = "mine" | "get" | "deliver" | "progress" | "checkpoint";
 
 /** A parsed command: the tool's arguments (without the filled ones), or why it is not one. */
 export type ParsedRequirementCommand = { ok: true; op: Op; args: Record<string, unknown>; json: boolean } | { ok: false; error: string };
@@ -37,6 +37,8 @@ const VALUE_FLAGS: Record<string, string> = {
   "--title": "title",
   "--note": "note",
   "--stage": "stage",
+  "--path": "path",
+  "--content": "content",
 };
 
 /** The positional arguments each command takes, by the tool field they fill. */
@@ -45,11 +47,13 @@ const POSITIONAL: Record<Op, { names: readonly string[]; required: number }> = {
   get: { names: ["requirement"], required: 1 },
   deliver: { names: ["requirement", "kind", "ref"], required: 3 },
   progress: { names: ["requirement", "note"], required: 1 },
+  // checkpoint 的第三位 path 可省（改用 --content 直接给 Markdown）。
+  checkpoint: { names: ["requirement", "kind", "path"], required: 2 },
 };
 
 export function parseRequirementCommand(argv: readonly string[]): ParsedRequirementCommand {
   const op = argv[0] as Op | undefined;
-  if (!op || !Object.hasOwn(POSITIONAL, op)) return { ok: false, error: op ? `Unknown requirement command: ${op}` : "A requirement command: mine, get, deliver or progress." };
+  if (!op || !Object.hasOwn(POSITIONAL, op)) return { ok: false, error: op ? `Unknown requirement command: ${op}` : "A requirement command: mine, get, deliver, progress or checkpoint." };
   const args: Record<string, unknown> = { op };
   const positional: string[] = [];
   let json = false;

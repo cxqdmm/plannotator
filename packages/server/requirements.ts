@@ -20,18 +20,25 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { homedir } from "node:os";
 import { isAbsolute, join, basename, resolve } from "node:path";
 import { ulid } from "@plannotator/core/inbox-types";
-import { changeLogSection, renderRequirementCard, requirementCardBody } from "@plannotator/core/requirement-card";
+import { changeLogSection, renderRequirementCard, requirementCardBody, requirementCheckpointGuide, REQUIREMENT_CARD_MACHINE_MARKERS } from "@plannotator/core/requirement-card";
+import { checkpointStatesOf, currentCheckpointRound, validateCheckpointText } from "@plannotator/core/requirement-checkpoints";
 import { loadConfig } from "@plannotator/shared/config";
+import { RequirementCheckpointError, readCheckpointSource, readRequirementCheckpoint, writeRequirementCheckpoint } from "./requirement-checkpoints";
 import {
   DELIVERABLE_KINDS,
+  REQUIREMENT_CHECKPOINT_KINDS,
+  REQUIREMENT_CHECKPOINT_LABELS,
   REQUIREMENT_STAGES,
   isDeliverableKind,
+  isRequirementCheckpointKind,
   isRequirementMode,
   isRequirementPriority,
   isRequirementStage,
   requirementStageLabel,
   type Deliverable,
   type DeliverableKind,
+  type RequirementCheckpoint,
+  type RequirementCheckpointKind,
   type RequirementContext,
   type Requirement,
   type RequirementEvent,
@@ -92,6 +99,10 @@ export interface RequirementStore {
    *  记一条 threads/from 事件；返回改动的需求 id。归档（resolved）不等于删除——保留关联供历史/恢复。 */
   unlinkThread(threadId: string): string[];
   deliver(id: string, input: { kind: DeliverableKind; ref: string; title?: string; by?: string | null; thread?: string | null }): Deliverable;
+  /** 自动档检查点沉淀（owner 2026-12-31「工人干活的标准」）：校验 → 快照 md 进需求目录
+   *  （`<dataDir>/requirements/checkpoints/<req>/<kind>.md`）→ 替换同 kind 条目 → 记 checkpoint 事件。
+   *  `path`（项目里的 md，按项目根解析）与 `content`（直接给 Markdown）二选一。 */
+  checkpoint(id: string, input: { kind: RequirementCheckpointKind; path?: string; content?: string; title?: string; by?: string | null; thread?: string | null }): { checkpoint: RequirementCheckpoint; warnings: string[] };
   /** 变更登记（owner 2026-12-05 spec 需求变更与收敛）：R 号自增、重开一轮、卡片文件带段。 */
   change(id: string, input: { source: "owner" | "verdict" | "agent"; what: string; sections?: string; basis?: string }): RequirementChange;
   undeliver(id: string, deliverableId: string): void;
@@ -209,10 +220,13 @@ function normalized(record: Partial<Requirement> & { id: string }): Requirement 
     // After the spread, the mended fields win: a legacy stage (待跟进) stays mended, an array stays an array.
     stage: record.stage === "triage" ? "design" : isRequirementStage(record.stage) ? record.stage : "design",
     projects: validProjects(record.projects).length > 0 ? validProjects(record.projects) : legacyProject ? [{ name: legacyProject.name, path: legacyProject.root }] : [],
+    checkpoints: Array.isArray(record.checkpoints)
+      ? record.checkpoints.filter((entry): entry is RequirementCheckpoint => typeof entry === "object" && entry !== null && isRequirementCheckpointKind((entry as RequirementCheckpoint).kind))
+      : [],
   } as Requirement;
 }
 
-export function createBunRequirementRoutes(options: { dataDir: string; /** 起 annotate 子进程（dev 2026-12-16 分离两种语义）：gate=true 是门控评审页（`--gate --json`，退出裁决被解析落账）；gate=false 是普通批注页（无「通过」按钮，只记批注完成）。pid 用于把登记簿里的会话精确对回自己这个子进程（不误认同文件上别的 annotate 会话）。 */ spawnAnnotate?: (file: string, options?: { gate?: boolean }) => { pid?: number; done: Promise<{ stdout: string; code: number }> }; /** 设计评审裁决一落账就回调（审批销账不再只靠事件投影器异步传话：写裁决的同一步把待批的 request-review 销掉）。 */ onVerdict?: (requirementId: string, deliverableId: string, decision: "approved" | "annotated") => void; /** 需求被归档后的回调（owner 2026-12-06「归档了，归档需求的审批还在」）:审批面板销该需求的待批单。 */ onArchived?: (id: string, title: string) => void; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址；requirementId 是发起处点名的问题（常驻页反馈路由用）。 */ startCodeReview?: (projectRoot: string, requirementId?: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null; /** Tests: how often the card files are re-read (default 2 s). */ cardsSyncMs?: number }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore; /** 独立 annotate 门控页（agent 自己起的 `plannotator annotate --gate`）的裁决按文件路径补记到对应交付物：按路径匹配交付物（优先 pendingApprovalIds 点名的那个），落 审阅裁决 事件并销 request-review 审批；不 notifyThread（开门控页的 agent 已从 CLI 拿到结论）。 */ recordExternalVerdict: (file: string, decision: "approved" | "annotated", annotationCount: number | null, pendingApprovalIds?: readonly string[]) => { requirementId: string; deliverableId: string } | null } {
+export function createBunRequirementRoutes(options: { dataDir: string; /** 起 annotate 子进程（dev 2026-12-16 分离两种语义）：gate=true 是门控评审页（`--gate --json`，退出裁决被解析落账）；gate=false 是普通批注页（无「通过」按钮，只记批注完成）。pid 用于把登记簿里的会话精确对回自己这个子进程（不误认同文件上别的 annotate 会话）。 */ spawnAnnotate?: (file: string, options?: { gate?: boolean }) => { pid?: number; done: Promise<{ stdout: string; code: number }> }; /** 设计评审裁决一落账就回调（审批销账不再只靠事件投影器异步传话：写裁决的同一步把待批的 request-review 销掉）。 */ onVerdict?: (requirementId: string, deliverableId: string, decision: "approved" | "annotated") => void; /** 需求被归档后的回调（owner 2026-12-06「归档了，归档需求的审批还在」）:审批面板销该需求的待批单。 */ onArchived?: (id: string, title: string) => void; /** The project root of a requirement's session, for its agents' relative deliverable paths. */ projectRootOf?: (id: string) => string | null; /** An Inbox project by id, for the card's project field (set at creation or in the Workshop). */ projectOf?: (id: string) => RequirementProject | null; /** Whether a thread's row waits on the person (the Board's You-line idea), for the reads' computed flag. */ waitingOf?: (threadId: string) => boolean; /** The stage-change notifier (stage-auto-design §1): a person-voiced reply into the requirement's newest session. */ notifyThread?: (threadId: string, words: string) => void; /** Stop the launched session a thread owns (the workshop's archive releases Inbox-spawned agents). */ stopLaunchOf?: (threadId: string) => Promise<unknown>; /** 手动起一个该项目的代码评审（工坊入口）：返回评审页地址；requirementId 是发起处点名的问题（常驻页反馈路由用）。 */ startCodeReview?: (projectRoot: string, requirementId?: string) => Promise<{ url: string } | { error: string }>; /** The project root of one thread, for the gated code review a session row starts. */ threadProjectRootOf?: (threadId: string) => string | null; /** 门控代码评审（会话行入口）：起评审子进程（页面自开、带 关闭/通过），结论由实现方落历史并送达会话；不等待，立即返回 already 表示该会话已有评审在跑（幂等）——url 是那个仍在进行的评审页地址（标签被手动关掉时拿它重新打开），子进程刚起可能还没打印出来（null）。 */ startGatedCodeReview?: (projectRoot: string, requirementId: string, threadId: string) => { state: "started" | "already"; url: string | null }; /** 会话归属的换算：agent 上报的 agent_session 是引擎会话 id，事件的 thread 要记收件箱线程 id（工坊卡片按线程挂会话行、历史 chip 按线程解析）——解析不到（会话从未在收件箱露面）返回 null，事件落「无归属」。 */ threadOfSession?: (session: string) => string | null; /** Tests: how often the card files are re-read (default 2 s). */ cardsSyncMs?: number; /** 检查点沉淀成功后的回调（自动档回路据此发「检查点已齐」事件；inbox.ts 接线）。 */ onCheckpoint?: (requirement: string, kind: RequirementCheckpointKind) => void }): { route: (req: Request, url: URL) => Promise<Response | null>; watch: RequirementStore["watch"]; store: RequirementStore; /** 独立 annotate 门控页（agent 自己起的 `plannotator annotate --gate`）的裁决按文件路径补记到对应交付物：按路径匹配交付物（优先 pendingApprovalIds 点名的那个），落 审阅裁决 事件并销 request-review 审批；不 notifyThread（开门控页的 agent 已从 CLI 拿到结论）。 */ recordExternalVerdict: (file: string, decision: "approved" | "annotated", annotationCount: number | null, pendingApprovalIds?: readonly string[]) => { requirementId: string; deliverableId: string } | null } {
   /** waiting + 审阅裁决, computed on reads (never stored): any linked session's thread waits on the person;
    *  each deliverable carries its LATEST verdict (events are append-ordered — later ones overwrite earlier). */
   const withWaiting = (record: Requirement): Requirement => {
@@ -237,11 +251,23 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
   // 锁后修改走 update-requirement 审批。锁管的是管家（人设/技能的约定），主人永远能改。
   const cardsDir = join(dir, "cards");
   const cardPathOf = (id: string): string => join(cardsDir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.md`);
-  /** 卡片文件全文 = 正文 + 机器追加的变更记录段（owner 2026-12-05 spec：一个文件完整画像）。 */
+  /** 卡片文件全文 = 正文 + 机器追加的变更记录段（owner 2026-12-05 spec：一个文件完整画像）+ 自动档检查点段
+   *  （owner 2026-12-31：工人按卡文件重读也能看到三份 md 的要求与交法；同步回 notes 时两段都剥掉）。 */
   const cardBodyOf = (record: Requirement): string => {
     const body = record.notes ?? "";
-    const log = record.changes && record.changes.length > 0 ? changeLogSection(record.changes) : "";
-    return log ? `${body.replace(/\s*$/, "")}\n\n${log}` : body;
+    const extras: string[] = [];
+    if (record.changes && record.changes.length > 0) extras.push(changeLogSection(record.changes).trimEnd());
+    if (record.mode === "auto") extras.push(requirementCheckpointGuide(record.id));
+    return extras.length === 0 ? body : `${body.replace(/\s*$/, "")}\n\n${extras.join("\n\n")}\n`;
+  };
+  /** 卡片文件 → 正文：剥掉机器管理的段（变更记录 / 自动档检查点）。 */
+  const stripMachineSections = (text: string): string => {
+    let cut = text.length;
+    for (const marker of REQUIREMENT_CARD_MACHINE_MARKERS) {
+      const index = text.indexOf(marker);
+      if (index >= 0 && index < cut) cut = index;
+    }
+    return text.slice(0, cut).replace(/\s*$/, "");
   };
   const writeCardFile = (id: string, notes: string): void => {
     try {
@@ -271,8 +297,8 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
     }
     if (cardMtimes.get(id) === mark) return false;
     cardMtimes.set(id, mark);
-    // 变更记录段是机器 territory：同步时剥掉再比对（管家/主人改正文,不碰这段）。
-    const body = text.split("\n## 变更记录")[0]!.replace(/\s*$/, "");
+    // 变更记录段与自动档检查点段是机器 territory：同步时剥掉再比对（管家/主人改正文,不碰这两段）。
+    const body = stripMachineSections(text);
     if (body === (record.notes ?? "").replace(/\s*$/, "")) return false;
     record.notes = body;
     touch(record);
@@ -290,10 +316,20 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
   file.requirements = Array.isArray(file.requirements) ? file.requirements.filter((r) => r && typeof r.id === "string").map(normalized) : [];
   events.events = Array.isArray(events.events) ? events.events.filter((e) => e && typeof e.id === "string") : [];
   // 迁移（幂等）：每张卡的正文落一个 md 文件；文件在的跳过。之后文件是正文的事实源。
+  // 自动档卡补检查点段（本改动前建好的卡文件里没有它；追加不覆盖正文）。
   try {
     mkdirSync(cardsDir, { recursive: true });
     for (const record of file.requirements) {
-      if (!existsSync(cardPathOf(record.id))) writeFileSync(cardPathOf(record.id), record.notes ?? "", { mode: 0o600 });
+      const path = cardPathOf(record.id);
+      if (!existsSync(path)) {
+        writeFileSync(path, record.mode === "auto" ? cardBodyOf(record) : record.notes ?? "", { mode: 0o600 });
+        continue;
+      }
+      if (record.mode !== "auto") continue;
+      const text = readFileSync(path, "utf8");
+      if (!text.includes("## 自动档检查点（必须沉淀的 md）")) {
+        writeFileSync(path, `${text.replace(/\s*$/, "")}\n\n${requirementCheckpointGuide(record.id)}\n`, { mode: 0o600 });
+      }
     }
   } catch {
     // 迁移失败不挡启动：下一次 notes 变更会再写文件。
@@ -520,7 +556,8 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       touch(record);
       save([id]);
       // 正文写穿到卡片文件（文件是事实源）；从文件同步来的 patch 不回写，免得绕圈。
-      if (patch.notes !== undefined && !opts?.fromCardFile) writeCardFile(id, record.notes ?? "");
+      // 拨档（review/auto）也重写：自动档检查点段跟着档位进出卡文件。
+      if ((patch.notes !== undefined || patch.mode !== undefined) && !opts?.fromCardFile) writeCardFile(id, record.notes ?? "");
       return record;
     },
     remove(id: string) {
@@ -588,6 +625,64 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       touch(record);
       save([id]);
       return deliverable;
+    },
+    checkpoint(id, input) {
+      const record = at(id);
+      if (record.archived_at != null) throw new RequirementStoreError("validation_error", "已归档的需求不再收检查点。", "requirement");
+      if (!isRequirementCheckpointKind(input.kind)) throw new RequirementStoreError("validation_error", `kind: one of ${REQUIREMENT_CHECKPOINT_KINDS.join(", ")}.`, "kind");
+      const title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, TITLE_MAX) : undefined;
+      let raw: string;
+      let source: string | undefined;
+      if (typeof input.content === "string" && input.content.trim()) {
+        raw = input.content;
+      } else if (typeof input.path === "string" && input.path.trim()) {
+        source = input.path.trim();
+        try {
+          raw = readCheckpointSource(source, options.projectRootOf?.(id) ?? null).text;
+        } catch (error) {
+          if (error instanceof RequirementCheckpointError) throw new RequirementStoreError(error.code, error.message, error.field);
+          throw error;
+        }
+      } else {
+        throw new RequirementStoreError("validation_error", "path 或 content 至少给一个：把内容写成 md 文件后传路径（推荐），或直接传 Markdown 文本。", "path");
+      }
+      const checked = validateCheckpointText(input.kind, raw);
+      if (!checked.ok) throw new RequirementStoreError("validation_error", checked.error, source ? "path" : "content");
+      let written: { ref: string; bytes: number };
+      try {
+        written = writeRequirementCheckpoint(dir, id, input.kind, checked.text);
+      } catch (error) {
+        if (error instanceof RequirementCheckpointError) throw new RequirementStoreError(error.code, error.message, error.field);
+        throw error;
+      }
+      const round = currentCheckpointRound(record);
+      const thread = typeof input.thread === "string" && input.thread.trim() ? input.thread.trim() : null;
+      const checkpoint: RequirementCheckpoint = {
+        kind: input.kind,
+        ...(title ? { title } : {}),
+        ...(source ? { source } : {}),
+        ref: written.ref,
+        round,
+        at: new Date().toISOString(),
+        by: input.by ?? null,
+        ...(thread ? { thread } : {}),
+        bytes: written.bytes,
+      };
+      record.checkpoints = [checkpoint, ...(record.checkpoints ?? []).filter((entry) => entry.kind !== input.kind)];
+      recordEvent(id, "checkpoint", {
+        to: input.kind,
+        note: `${REQUIREMENT_CHECKPOINT_LABELS[input.kind]}${title ? `《${title}》` : ""}（第 ${round} 轮）`,
+        from: checkpoint.ref,
+        ...(source ? { field: source } : {}),
+      });
+      touch(record);
+      save([id]);
+      try {
+        options.onCheckpoint?.(id, input.kind);
+      } catch {
+        /* 回调失败不挡沉淀 */
+      }
+      return { checkpoint, warnings: checked.warnings };
     },
     undeliver(id: string, deliverableId: string) {
       const record = at(id);
@@ -789,6 +884,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
    * @plannotator/core/requirement-card so the Workshop, the approval preview and the session read one document.
    */
   const requirementCardOf = (record: Requirement): string => renderRequirementCard(record);
+
   const seedDesignDoc = (record: Requirement): string => {
     const file = designDocOf(record.id);
     if (!existsSync(file)) {
@@ -1212,6 +1308,23 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
           return json({ ok: true });
         }
         return json({ error: "Use GET, POST, PATCH or DELETE.", code: "method" }, 405);
+      }
+      // 自动档检查点（owner 2026-12-31）：状态清单（三个 kind 的现状，UI/管家同口径）与 md 原文（窗口预览）。
+      if (deeper === "checkpoints" && req.method === "GET") {
+        const found = store.get(id);
+        if (!found) return json({ error: "Not found", code: "not_found" }, 404);
+        return json({ checkpoints: checkpointStatesOf(found.requirement), round: currentCheckpointRound(found.requirement), mode: found.requirement.mode ?? "review" });
+      }
+      const checkpointContentMatch = /^checkpoints\/([^/]+)\/content$/.exec(deeper);
+      if (checkpointContentMatch && req.method === "GET") {
+        const found = store.get(id);
+        if (!found) return json({ error: "Not found", code: "not_found" }, 404);
+        const kind = decodeURIComponent(checkpointContentMatch[1] ?? "");
+        const checkpoint = (found.requirement.checkpoints ?? []).find((entry) => entry.kind === kind);
+        if (!checkpoint) return json({ error: "这个需求还没有这份检查点。", code: "not_found" }, 404);
+        const text = readRequirementCheckpoint(checkpoint.ref);
+        if (text === null) return json({ error: `检查点文件不在磁盘上：${checkpoint.ref}`, code: "doc_missing" }, 404);
+        return new Response(text, { status: 200, headers: { "Content-Type": "text/markdown; charset=utf-8", ...NO_STORE } });
       }
       // 归档：需求退场，全部会话释放（线程解除挂载，回到收件箱本身——尤其是 Inbox 拉起的会话，
       // 留在已归档需求下会变成触达不了的终端）。历史留痕，并给每个会话捎一句话让它停手。

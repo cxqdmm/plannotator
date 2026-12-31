@@ -226,6 +226,37 @@ describe("the ledger and the brief", () => {
     events.stop();
   });
 
+  test("自动档检查点进回顾包（owner 2026-12-31「工人干活的标准」）：事件静默时也看得到缺件；交齐后不再报缺", () => {
+    const routes = requirements();
+    let pending: { kind: string; deliverableRef?: string }[] = [];
+    const events = createButlerEvents({
+      dir: join(root, "butler-cp"),
+      requirements: { store: routes.store, watch: routes.watch },
+      pendingAutoReviews: () => pending,
+      pollMs: 10,
+    });
+    events.start();
+    const requirement = routes.store.create({ title: "导出报表", mode: "auto", notes: "## 验收标准\n- 十万行不出错" });
+    routes.store.patch(requirement.id, { stage: "dev" });
+    events.record({
+      v: 1, at: new Date().toISOString(), dedupe: `cp-board-${requirement.id}`, domain: "requirement", kind: "requirement.note", level: "record",
+      summary: "进展一行", subject: { requirement: requirement.id },
+    } as never);
+    let packet = events.reviewBoard().find((entry) => entry.req === requirement.id)!;
+    expect(packet.checkpoints).toEqual({ due: "spec", missing: ["需求规格"], summary: "需求规格 ✗ 缺｜自测用例 ✗ 缺｜开发规范符合性 ✗ 缺" });
+    // 交 spec 后：spec 齐了，但 self-test / standards 还没到期 → missing 空
+    routes.store.checkpoint(requirement.id, { kind: "spec", content: "## 目标\n导出十万行\n## 方案\n流式写\n" });
+    packet = events.reviewBoard().find((entry) => entry.req === requirement.id)!;
+    expect(packet.checkpoints).toEqual({ due: "spec", missing: [], summary: expect.stringContaining("需求规格 ✓") });
+    // 挂起终验 → 到期三件，缺自测用例与规范符合性
+    const list = routes.store.deliver(requirement.id, { kind: "checklist", ref: "/tmp/list.md", title: "验收清单" });
+    pending = [{ kind: "deliverable", deliverableRef: list.id }];
+    packet = events.reviewBoard().find((entry) => entry.req === requirement.id)!;
+    expect(packet.checkpoints?.due).toBe("all");
+    expect(packet.checkpoints?.missing).toEqual(["自测用例", "开发规范符合性"]);
+    events.stop();
+  });
+
   test("a delivery lands in 等你; a verdict clears it; short bursts of notes fold into one line", () => {
     const routes = requirements();
     const events = createButlerEvents({ dir: join(root, "butler"), requirements: { store: routes.store, watch: routes.watch }, pollMs: 10 });

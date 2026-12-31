@@ -45,6 +45,9 @@ export interface ReviewPacketInput {
   /** 已收敛未完成（owner 2026-12-06 第二程 阶段去自动化,提示臂）：收敛判定通过
    *  （最新交付批准 + 无未决变更）而 stage 还没到 done——球在管家,判断后 set-stage done。 */
   converged?: boolean;
+  /** 自动档检查点（owner 2026-12-31「工人干活的标准」）：到期要求 + 现状 + 缺件。
+   *  整板回顾的包里也带（事件静默时管家仍能看到该向工人要什么）。 */
+  checkpoints?: { due: "spec" | "all"; missing: string[]; summary: string } | null;
   lastReview: ReviewDecision | null;
 }
 
@@ -68,6 +71,7 @@ export interface ReviewPacket {
   balls: string[];
   changes: { total: number; open: number } | null;
   converged: boolean;
+  checkpoints?: { due: "spec" | "all"; missing: string[]; summary: string } | null;
   lastReview: ReviewDecision | null;
 }
 
@@ -104,6 +108,7 @@ export function reviewPacketOf(input: ReviewPacketInput): ReviewPacket {
     balls: [...input.balls],
     changes: input.changes ? { ...input.changes } : null,
     converged: input.converged === true,
+    ...(input.checkpoints ? { checkpoints: { due: input.checkpoints.due, missing: [...input.checkpoints.missing], summary: input.checkpoints.summary } } : {}),
     lastReview: input.lastReview ? { ...input.lastReview } : null,
   };
 }
@@ -133,6 +138,9 @@ export function reviewPacketLine(packet: ReviewPacket): string {
     // 提示臂（owner 2026-12-06 第二程 去自动化裁定）：收敛不再自动扳阶段——管家按
     // 事实判断后自己 set-stage done（台账带依据）。
     packet.converged ? "已收敛·未标完成(球在我的:set-stage done)" : "",
+    packet.checkpoints
+      ? `自动档检查点(${packet.checkpoints.due === "all" ? "交付验收要三件齐全" : "计划通过前要 spec"}):${packet.checkpoints.summary}${packet.checkpoints.missing.length > 0 ? `·缺${packet.checkpoints.missing.join("、")}(tell-session 让工人补交)` : ""}`
+      : "",
   ].filter(Boolean);
   const last = packet.lastReview
     ? ` ｜ 上次回顾:${REVIEW_DECISION[packet.lastReview.decision] ?? packet.lastReview.decision}${packet.lastReview.why ? `——${packet.lastReview.why}` : ""}${packet.lastReview.checkpoint ? `（复核点:${packet.lastReview.checkpoint}）` : ""}`

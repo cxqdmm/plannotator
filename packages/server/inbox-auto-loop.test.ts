@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AUTO_LOOP_BREAK_AFTER, createAutoLoop, createAutoWatchdog, type AutoLoopRequirement } from "./inbox-auto-loop";
+import { AUTO_LOOP_BREAK_AFTER, createAutoLoop, createAutoWatchdog, type AutoLoopRequirement, type ButlerLoopEvent } from "./inbox-auto-loop";
+import { createButlerEvents } from "./inbox-butler-events";
+import type { RequirementCheckpoint, RequirementCheckpointKind } from "@plannotator/core/requirements-types";
 
 let root = "";
 const events: { kind: string; summary: string; requirement?: string }[] = [];
@@ -18,6 +20,21 @@ let loop: ReturnType<typeof createAutoLoop>;
 
 const requirementRecord = (id: string) => requirements.get(id) ?? null;
 
+/** 检查点夹具：默认三件齐全（本轮 0）；硬闸用例按需删/改轮次。 */
+const checkpoint = (kind: RequirementCheckpointKind, round = 0): RequirementCheckpoint => ({
+  kind,
+  ref: `/data/requirements/checkpoints/req_auto/${kind}.md`,
+  round,
+  at: "2026-12-31T00:00:00.000Z",
+  by: "Claude Code",
+  bytes: 120,
+});
+const allCheckpoints = (round = 0): RequirementCheckpoint[] => [checkpoint("spec"), checkpoint("self-test", round), checkpoint("standards", round)];
+const setCheckpoints = (checkpoints: RequirementCheckpoint[], changes: { no: number }[] = []) => {
+  const current = requirements.get("req_auto")!;
+  requirements.set("req_auto", { ...current, checkpoints, changes });
+};
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "plannotator-auto-loop-"));
   events.length = 0;
@@ -25,14 +42,26 @@ beforeEach(() => {
   proxied.length = 0;
   proxyStatus = 200;
   requirements = new Map([
-    ["req_auto", { title: "导出报表", mode: "auto", notes: "## 验收标准\n- 十万行不出错" }],
+    [
+      "req_auto",
+      {
+        title: "导出报表",
+        mode: "auto",
+        notes: "## 验收标准\n- 十万行不出错",
+        checkpoints: allCheckpoints(),
+        deliverables: [
+          { id: "dlv_1", kind: "checklist" },
+          { id: "dlv_doc", kind: "design-doc" },
+        ],
+      },
+    ],
     ["req_review", { title: "还在审核档", mode: "review", notes: "" }],
   ]);
   loop = createAutoLoop({
     dir: join(root, "requirements"),
     requirementOf: requirementRecord,
     stopSessions: async (requirement, reason) => stopped.push({ requirement, reason }),
-    record: (event) => events.push({ kind: event.kind, summary: event.summary, requirement: event.requirement }),
+    record: (event) => events.push({ kind: event.kind, summary: event.summary, requirement: event.subject.requirement }),
     fetchImpl: (async (url: unknown, init?: { body?: unknown }) => {
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
       proxied.push({ url: String(url), body });
@@ -62,6 +91,20 @@ describe("审阅报名", () => {
   });
 });
 
+describe("事件契约（owner 2026-12-31 复盘回归）", () => {
+  test("自动档事件能被真 butlerEvents.record(ingest) 接住：subject/dedupe/level 与 ButlerEvent 对得上", () => {
+    const ev = createButlerEvents({ dir: join(root, "butler-real") } as never);
+    const real = createAutoLoop({
+      dir: join(root, "requirements-real"),
+      requirementOf: requirementRecord,
+      record: (event) => ev.record(event),
+    });
+    expect(() => real.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_plan", planText: "# 计划" })).not.toThrow();
+    // 进得了真 ingest：台账里能看到这条需求（ingest 真正执行过，而不是半路抛错）
+    expect(ev.ledger("req_auto")).not.toBeNull();
+  });
+});
+
 describe("管家裁决", () => {
   test("通过：代理 /api/approve（带 session）+ 连败清零", async () => {
     const made = loop.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_plan" });
@@ -78,9 +121,57 @@ describe("管家裁决", () => {
     await expect(loop.verdict({ reviewId: made.reviewId, decision: "rejected" })).rejects.toThrow(/feedback/);
     const result = await loop.verdict({ reviewId: made.reviewId, decision: "rejected", feedback: "没覆盖分页" });
     expect(result.streak).toBe(1);
-    expect(proxied[0]!.url).toBe("http://127.0.0.1:6101/api/feedback");
+    expect(proxied[0]!.url).toBe("http://127.0.0.1:6101/api/deny");
     expect(loop.streak("req_auto")).toBe(1);
     await expect(loop.verdict({ reviewId: made.reviewId, decision: "approved" })).rejects.toThrow(/已是 rejected/);
+  });
+});
+
+describe("交付验收与并发（owner 2026-12-31 复盘修复）", () => {
+  test("自动验收裁决落交付物 verdict（onDeliverableVerdict）；同交付物挂起验收去重复用", async () => {
+    const captured: [string, string, string, string][] = [];
+    const real = createAutoLoop({
+      dir: join(root, "req-dlv"),
+      requirementOf: requirementRecord,
+      record: () => {},
+      onDeliverableVerdict: (req, dlv, decision, feedback) => captured.push([req, dlv, decision, feedback]),
+    });
+    const first = real.requestDeliverableReview({ requirement: "req_auto", deliverableRef: "dlv_1", summary: "报告" });
+    const dup = real.requestDeliverableReview({ requirement: "req_auto", deliverableRef: "dlv_1", summary: "报告" });
+    expect(dup.reviewId).toBe(first.reviewId);
+    expect(real.pending("req_auto")).toHaveLength(1);
+    await real.verdict({ reviewId: first.reviewId, decision: "approved" });
+    expect(captured).toEqual([["req_auto", "dlv_1", "approved", ""]]);
+    // 通过后同交付物再来一次 → 新 review；打回带 feedback 落 callback
+    const second = real.requestDeliverableReview({ requirement: "req_auto", deliverableRef: "dlv_1", summary: "报告 v2" });
+    expect(second.reviewId).not.toBe(first.reviewId);
+    await real.verdict({ reviewId: second.reviewId, decision: "rejected", feedback: "缺验收截图" });
+    expect(captured[1]).toEqual(["req_auto", "dlv_1", "rejected", "缺验收截图"]);
+  });
+
+  test("裁决 await 代理期间新报名落盘不丢（重新 load 再落账）；并发裁决串行", async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const seen = new Promise<void>((resolve) => (entered = resolve));
+    const conc = createAutoLoop({
+      dir: join(root, "req-conc"),
+      requirementOf: requirementRecord,
+      record: () => {},
+      fetchImpl: (async () => {
+        entered();
+        await gate;
+        return new Response("{}", { status: 200 });
+      }) as typeof fetch,
+    });
+    const first = conc.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_a" });
+    const verdictP = conc.verdict({ reviewId: first.reviewId, decision: "approved" });
+    await seen;
+    // 代理还挂着时来了新报名（同步写盘）
+    const second = conc.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_b" });
+    release();
+    await verdictP;
+    expect(conc.pending("req_auto").map((review) => review.id)).toEqual([second.reviewId]);
   });
 });
 
@@ -125,7 +216,7 @@ describe("停滞看门狗（owner 2026-12-31「半途不工作了怎么办」）
     autoLoop: loop,
     autoRequirements: () => [{ id: "req_auto", stage: "dev" }],
     liveOf: () => ({ sessions: 1, working: false, idleMs: 20 * 60_000 }),
-    record: (event: { kind: string; summary: string; requirement?: string }) => events.push(event),
+    record: (event: ButlerLoopEvent) => events.push({ kind: event.kind, summary: event.summary, requirement: event.subject.requirement }),
     ...overrides,
   });
 
@@ -165,6 +256,22 @@ describe("停滞看门狗（owner 2026-12-31「半途不工作了怎么办」）
     expect(events.filter((event) => event.kind === "auto.heal.requested" || event.kind === "auto.review.overdue")).toHaveLength(0);
   });
 
+  test("有待裁决审阅时工人是在等裁决，不算停滞（不派自愈）；审阅超时提醒限频不刷屏", async () => {
+    events.length = 0;
+    loop.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_plan" });
+    // 工人 working=false、闲置 20 分钟——但挂着审阅，不能当停滞
+    const dog = createAutoWatchdog(baseDeps());
+    await dog.scan();
+    expect(events.filter((event) => event.kind === "auto.heal.requested")).toHaveLength(0);
+    // 同一 review 连扫两轮（超时窗口内）：只提醒一次，不每轮刷一条
+    events.length = 0;
+    const nowBase = Date.now();
+    const overdue = createAutoWatchdog(baseDeps({ liveOf: () => ({ sessions: 1, working: true, idleMs: 0 }), reviewTimeoutMs: 1, now: () => nowBase + 60_000 }));
+    await overdue.scan();
+    await overdue.scan();
+    expect(events.filter((event) => event.kind === "auto.review.overdue")).toHaveLength(1);
+  });
+
   test("审阅超时：pending 超 10 分钟 → 提醒管家（不代裁）", async () => {
     events.length = 0;
     loop.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_plan" });
@@ -178,5 +285,72 @@ describe("停滞看门狗（owner 2026-12-31「半途不工作了怎么办」）
     await overdue.scan();
     expect(events.filter((event) => event.kind === "auto.review.overdue")).toHaveLength(1);
     expect(loop.pending("req_auto")).toHaveLength(1); // 只是提醒，不代裁
+  });
+});
+
+describe("自动档检查点硬闸（owner 2026-12-31「工人干活的标准」）", () => {
+  test("计划通过缺 spec 被拒（审阅仍挂起、不代理）；打回不拦；补交 spec 后通过", async () => {
+    setCheckpoints([]);
+    const made = loop.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_plan" });
+    const task = events.find((event) => event.kind === "auto.review.requested")!;
+    expect(task.summary).toContain("自动档检查点");
+    expect(task.summary).toContain("spec");
+    expect(task.summary).toContain("tell-session");
+    await expect(loop.verdict({ reviewId: made.reviewId, decision: "approved" })).rejects.toThrow(/缺检查点.*需求规格/);
+    expect(proxied).toHaveLength(0);
+    expect(loop.pending("req_auto")).toHaveLength(1);
+    // 打回不需要检查点（返工不用等材料）
+    await loop.verdict({ reviewId: made.reviewId, decision: "rejected", feedback: "方案要补数据迁移" });
+    expect(proxied[0]!.url).toBe("http://127.0.0.1:6101/api/deny");
+    // 工人补交 spec 后再交一版计划 → 通过
+    setCheckpoints([checkpoint("spec")]);
+    const again = loop.requestPlanReview({ requirement: "req_auto", planServerUrl: "http://127.0.0.1:6101", serverSession: "ses_plan" });
+    const ok = await loop.verdict({ reviewId: again.reviewId, decision: "approved" });
+    expect(ok.ok).toBe(true);
+    expect(proxied.at(-1)!.url).toBe("http://127.0.0.1:6101/api/approve");
+  });
+
+  test("交付验收通过要三件齐全且本轮：上一轮的 self-test/standards 算缺；补齐后 onCheckpointDeposited 叫一次 ready，再裁决通过", async () => {
+    // 变更轮 R1 重开：检查点还是上一轮（round 0）的
+    setCheckpoints(allCheckpoints(0), [{ no: 1 }]);
+    const made = loop.requestDeliverableReview({ requirement: "req_auto", deliverableRef: "dlv_1", summary: "验收清单" });
+    const task = events.find((event) => event.kind === "auto.acceptance.requested")!;
+    expect(task.summary).toContain("自测用例");
+    expect(task.summary).toContain("交付验收要三件齐全");
+    await expect(loop.verdict({ reviewId: made.reviewId, decision: "approved" })).rejects.toThrow(/自测用例|开发规范符合性/);
+    expect(proxied).toHaveLength(0);
+    // 上一轮的检查点还没补齐时沉淀 spec：不含 self-test/standards 的 ready 不发
+    expect(loop.onCheckpointDeposited({ requirement: "req_auto" }).ready).toEqual([]);
+    // 工人按本轮重交 self-test + standards
+    setCheckpoints(allCheckpoints(1), [{ no: 1 }]);
+    const ready = loop.onCheckpointDeposited({ requirement: "req_auto" });
+    expect(ready.ready).toEqual([made.reviewId]);
+    const readyEvent = events.find((event) => event.kind === "auto.checkpoint.ready")!;
+    expect(readyEvent.summary).toContain("检查点已交齐");
+    expect(readyEvent.summary).toContain("act review-verdict");
+    expect(readyEvent.summary).toContain("检查点原文");
+    // 同一审阅只叫一次
+    events.length = 0;
+    expect(loop.onCheckpointDeposited({ requirement: "req_auto" }).ready).toEqual([]);
+    expect(events.filter((event) => event.kind === "auto.checkpoint.ready")).toHaveLength(0);
+    const ok = await loop.verdict({ reviewId: made.reviewId, decision: "approved" });
+    expect(ok.ok).toBe(true);
+  });
+
+  test("设计提案（design-doc）验收只要求 spec；缺 spec 被拒，有 spec 即过", async () => {
+    setCheckpoints([]);
+    const made = loop.requestDeliverableReview({ requirement: "req_auto", deliverableRef: "dlv_doc", summary: "设计提案" });
+    await expect(loop.verdict({ reviewId: made.reviewId, decision: "approved" })).rejects.toThrow(/需求规格/);
+    setCheckpoints([checkpoint("spec")]);
+    // 新报名（同交付物 pending 去重会复用原 reviewId；直接对原审阅裁决）
+    const ok = await loop.verdict({ reviewId: made.reviewId, decision: "approved" });
+    expect(ok.ok).toBe(true);
+    expect(loop.pending("req_auto")).toHaveLength(0);
+  });
+
+  test("审核档 not 强制：onCheckpointDeposited 对审核档需求不发 ready", () => {
+    requirements.set("req_doc", { title: "设计稿", mode: "review", checkpoints: [] });
+    expect(loop.onCheckpointDeposited({ requirement: "req_doc" }).ready).toEqual([]);
+    expect(loop.onCheckpointDeposited({ requirement: "req_gone" }).ready).toEqual([]);
   });
 });

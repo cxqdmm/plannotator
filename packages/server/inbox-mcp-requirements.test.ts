@@ -114,7 +114,7 @@ describe("the requirement tool without create and link", () => {
     const schema = requirement.inputSchema as { properties?: Record<string, { description?: string; anyOf?: { enum?: string[] }[] }> };
     expect(Object.keys(schema.properties ?? {})).not.toContain("notes");
     const op = schema.properties?.op as { enum?: string[] };
-    expect(op.enum).toEqual(["mine", "get", "deliver", "progress"]);
+    expect(op.enum).toEqual(["mine", "get", "deliver", "progress", "checkpoint"]);
     await client.close().catch(() => {});
   });
 
@@ -163,5 +163,29 @@ describe("the requirement tool without create and link", () => {
     const says = detail.events.filter((e) => e.kind === "say");
     expect(says.length).toBeGreaterThan(0);
     for (const e of says) expect(e.thread ?? null).toBeNull();
+  });
+});
+
+describe("checkpoint op（自动档检查点，owner 2026-12-31「工人干活的标准」）", () => {
+  test("requirement op=checkpoint 交 Markdown：沉淀进需求、状态路由可见；结构不合被拒（isError）", async () => {
+    const { call, text, person, personCreate } = await world();
+    const made = await personCreate("导出报表");
+    const ok = await call({
+      op: "checkpoint",
+      requirement: made.id,
+      kind: "spec",
+      content: "## 目标\n导出十万行不出错，五秒内完成。\n## 范围\n只做导出，不做导入。\n## 方案\n流式写 xlsx，分批读库，内存不随行数增长。\n## 验收标准对照\n- 十万行五秒内完成\n- 空表导出空文件\n## 任务拆分\n1. 接口\n2. 写文件\n3. 测试\n",
+    });
+    expect(ok.isError).not.toBe(true);
+    expect(text(ok)).toContain("已沉淀检查点「需求规格」");
+    expect(text(ok)).toContain("审核档"); // 审核档也收，只是不强制
+    const bad = await call({ op: "checkpoint", requirement: made.id, kind: "self-test", content: "测过了没问题" });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toContain("validation_error");
+    const unknownKind = await call({ op: "checkpoint", requirement: made.id, kind: "bogus", content: "# x" });
+    expect(unknownKind.isError).toBe(true);
+    const list = await person("GET", `/api/requirements/${encodeURIComponent(made.id)}/checkpoints`);
+    const page = (await list.json()) as { checkpoints: { kind: string; state: string }[] };
+    expect(page.checkpoints.map((entry) => `${entry.kind}:${entry.state}`)).toEqual(["spec:ok", "self-test:missing", "standards:missing"]);
   });
 });

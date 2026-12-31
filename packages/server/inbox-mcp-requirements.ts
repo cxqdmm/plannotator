@@ -21,16 +21,18 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { DELIVERABLE_KINDS, DELIVERABLE_KIND_LABELS, requirementStageLabel, type DeliverableKind, type Requirement } from "@plannotator/core/requirements-types";
-import type { RequirementStore } from "./requirements";
+import { DELIVERABLE_KINDS, DELIVERABLE_KIND_LABELS, REQUIREMENT_CHECKPOINT_KINDS, REQUIREMENT_CHECKPOINT_LABELS, isRequirementCheckpointKind, requirementStageLabel, type DeliverableKind, type Requirement } from "@plannotator/core/requirements-types";
+import { checkpointSummaryText } from "@plannotator/core/requirement-checkpoints";
+import { InboxError } from "@plannotator/shared/inbox/schema";
+import { RequirementStoreError, type RequirementStore } from "./requirements";
 import { guarded, okComplete } from "./inbox-mcp-result";
 
-export const INBOX_REQUIREMENT_OPS = ["mine", "get", "deliver", "progress"] as const;
+export const INBOX_REQUIREMENT_OPS = ["mine", "get", "deliver", "progress", "checkpoint"] as const;
 export type InboxRequirementOp = (typeof INBOX_REQUIREMENT_OPS)[number];
 
 /** For raw MCP clients; the agent tool words its action line itself (INBOX_AGENT_ACTION_LEADS.requirement). */
 export const REQUIREMENT_DESCRIPTION =
-  'Work the person\'s requirements (the workshop board). Requirements are created and tied to threads by the person in the workshop — never by you. A feature the person asks for in a requirement\'s session stacks onto THAT requirement: deliver there, never ask for a new one. op: mine (the requirements of a thread you are in: thread_id; without one, every active requirement), get (one requirement: requirement — its stage, deliverables and their review verdicts), deliver (attach what you just finished to the requirement you are working — the one tied to this thread; mine with your thread_id lists it: kind one of design-doc, test-report, checklist, link, file, and ref — a path, URL or PR; a link ref is a full http(s) URL; a design-doc ref is the document itself, a .md/.markdown/.txt/.html path or URL you saved, NEVER a session id like pn-…: the review opens the document, so anything else is refused. A design-doc is a DECISION artifact the person must confirm before you continue — a plan, a design with real alternatives, acceptance criteria. Reference material they only need to read (analyses, inventories, how-things-work notes) is NOT a design-doc: send it as a link or file, or just say it in the thread), progress (record a line of progress: note — call it whenever a stretch of work is done; stages are NOT set here). Stages: design, design-review, dev, qa, code-review, done. Workflow with the butler: the spec you write before coding is delivered as a design-doc (the butler relays it for review); when development is done, deliver a checklist — an acceptance list of checkable items the owner ticks through (not a test report). DELIVERY IS THE TOOL CALL, not words: saying 「已交付 SPEC.md」 in a thread message does NOT register a deliverable — the owner review and approval pipeline only sees what you deliver here, so always call deliver for anything awaiting the owner decision. Questions and blockers go to the butler in the thread; it answers what the card answers and escalates the rest. They move only by the butler (its set-stage action) or by the person in the workshop — never by you; a review verdict (已批准/已退回) is recorded but never moves one.';
+  'Work the person\'s requirements (the workshop board). Requirements are created and tied to threads by the person in the workshop — never by you. A feature the person asks for in a requirement\'s session stacks onto THAT requirement: deliver there, never ask for a new one. op: mine (the requirements of a thread you are in: thread_id; without one, every active requirement), get (one requirement: requirement — its stage, deliverables and their review verdicts), deliver (attach what you just finished to the requirement you are working — the one tied to this thread; mine with your thread_id lists it: kind one of design-doc, test-report, checklist, link, file, and ref — a path, URL or PR; a link ref is a full http(s) URL; a design-doc ref is the document itself, a .md/.markdown/.txt/.html path or URL you saved, NEVER a session id like pn-…: the review opens the document, so anything else is refused. A design-doc is a DECISION artifact the person must confirm before you continue — a plan, a design with real alternatives, acceptance criteria. Reference material they only need to read (analyses, inventories, how-things-work notes) is NOT a design-doc: send it as a link or file, or just say it in the thread), progress (record a line of progress: note — call it whenever a stretch of work is done; stages are NOT set here); checkpoint (auto-mode checkpoints: deposit the three required Markdown artifacts into the requirement — kind one of spec | self-test | standards, with path = the .md file in your project (relative to the project root or absolute) or content = the Markdown text. spec = the requirement spec written before coding (Markdown headings: scope, design, acceptance-criteria mapping, task breakdown); self-test = the Markdown list of self-test cases (case / steps / expected / actual / which acceptance item); standards = the dev-standards compliance checklist with evidence (lint, typecheck, test output, file locations). Auto-mode acceptance is blocked until the due checkpoints are delivered; the butler asks you for any missing one. Review-mode requirements accept checkpoints too but never require them). Stages: design, design-review, dev, qa, code-review, done. Workflow with the butler: the spec you write before coding is delivered as a design-doc (the butler relays it for review); when development is done, deliver a checklist — an acceptance list of checkable items the owner ticks through (not a test report). DELIVERY IS THE TOOL CALL, not words: saying 「已交付 SPEC.md」 in a thread message does NOT register a deliverable — the owner review and approval pipeline only sees what you deliver here, so always call deliver for anything awaiting the owner decision. Questions and blockers go to the butler in the thread; it answers what the card answers and escalates the rest. They move only by the butler (its set-stage action) or by the person in the workshop — never by you; a review verdict (已批准/已退回) is recorded but never moves one.';
 
 
 /** One requirement as one line of text: every fact an agent acts on. */
@@ -50,6 +52,7 @@ function requirementFullText(requirement: Requirement): string {
     lines.push(`- ${DELIVERABLE_KIND_LABELS[deliverable.kind]}: ${deliverable.title ?? deliverable.ref}${deliverable.title ? ` (${deliverable.ref})` : ""}${deliverable.by ? ` by ${deliverable.by}` : ""}${verdict}${of}`);
   }
   if (requirement.notes.trim()) lines.push(`备注: ${requirement.notes.length > 300 ? `${requirement.notes.slice(0, 300)}…` : requirement.notes}`);
+  if (requirement.mode === "auto") lines.push(`自动档检查点：${checkpointSummaryText(requirement)}`);
   return lines.join("\n");
 }
 
@@ -108,6 +111,41 @@ async function runRequirementCall(context: { requirements?: RequirementStore }, 
     store.say(requirementId, note, authorOf(input), thread);
     return { text: `Noted. Stage unchanged (${requirementStageLabel(found.requirement.stage)}). ${requirementLineText(found.requirement)}` };
   }
+  // 自动档检查点（owner 2026-12-31「工人干活的标准」）：工人把三份 md 沉淀进需求——
+  // spec（需求规格）/ self-test（自测用例）/ standards（开发规范符合性）。自动档缺了管家会来要。
+  if (op === "checkpoint") {
+    const stopped = archivedGuard();
+    if (stopped) return stopped;
+    const kind = typeof input.kind === "string" ? input.kind.trim() : "";
+    if (!isRequirementCheckpointKind(kind)) {
+      throw new InboxError(
+        "validation_error",
+        `checkpoint: kind one of ${REQUIREMENT_CHECKPOINT_KINDS.map((entry) => `${entry}（${REQUIREMENT_CHECKPOINT_LABELS[entry]}）`).join(" / ")}。`,
+      );
+    }
+    const path = typeof input.path === "string" ? input.path.trim() : "";
+    const content = typeof input.content === "string" ? input.content : "";
+    if (!path && !content.trim()) {
+      throw new InboxError("validation_error", "checkpoint: 给 path（项目里写好的 md 文件路径）或 content（Markdown 文本）。");
+    }
+    try {
+      const made = store.checkpoint(requirementId, {
+        kind,
+        ...(path ? { path } : {}),
+        ...(content.trim() ? { content } : {}),
+        ...(typeof input.title === "string" && input.title.trim() ? { title: input.title } : {}),
+        by: authorOf(input),
+        thread: resolveThread(),
+      });
+      const label = REQUIREMENT_CHECKPOINT_LABELS[made.checkpoint.kind];
+      const warn = made.warnings.length > 0 ? `\n提醒（已收下，建议补齐）：\n- ${made.warnings.join("\n- ")}` : "";
+      const note = found.requirement.mode === "auto" ? "" : "\n（本需求是审核档：检查点只作沉淀，不强制。）";
+      return { text: `已沉淀检查点「${label}」→ ${made.checkpoint.ref}（第 ${made.checkpoint.round} 轮）${warn}${note}` };
+    } catch (error) {
+      if (error instanceof RequirementStoreError) throw new InboxError(error.code, error.message);
+      throw error;
+    }
+  }
   return { text: `op: one of ${INBOX_REQUIREMENT_OPS.join(", ")}.` };
 }
 
@@ -122,9 +160,11 @@ export function registerInboxRequirementTool(server: McpServer, context: { requi
           op: z.enum(INBOX_REQUIREMENT_OPS),
           requirement: z.string().optional().describe("The requirement (req_…); every op but mine."),
           thread_id: z.string().optional().describe("mine: the thread you are in."),
-          kind: z.enum(DELIVERABLE_KINDS).optional().describe("deliver: design-doc | review | code-review | test-report | link | file."),
+          kind: z.enum([...DELIVERABLE_KINDS, ...REQUIREMENT_CHECKPOINT_KINDS]).optional().describe("deliver: design-doc | test-report | checklist | link | file. checkpoint: spec | self-test | standards."),
           ref: z.string().optional().describe("deliver: what it points at — a session id, owner/repo#123, a URL or a path."),
-          title: z.string().optional().describe("deliver: the deliverable's name."),
+          title: z.string().optional().describe("deliver / checkpoint: its name."),
+          path: z.string().optional().describe("checkpoint: the .md file in your project to deposit (relative to the project root or absolute)."),
+          content: z.string().optional().describe("checkpoint: the Markdown text directly (instead of path)."),
           note: z.string().optional().describe("progress: one line of progress."),
           stage: z.string().optional().describe("progress: ignored. Stages move only by the butler (its set-stage action) or by the person in the workshop — never by you; progress records the note only."),
           agent_name: z.string().optional().describe("How the person sees you, e.g. \"Claude Code\"."),

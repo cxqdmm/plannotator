@@ -59,7 +59,20 @@ description: 把主人说的一件事整理成一份 Markdown 需求卡（六段
    （对照验收标准逐条核，act review-verdict 裁决：通过记得 set-stage 推进；打回必须
    带 feedback 告诉工人改什么；连续 3 次打回会熔断等主人）；
 6. 工厂卡的绿色「自动档」徽章、工单档案顶部的「自动档运作」段是主人看回路的地方，
-   不用您复述。
+   不用您复述；
+7. **自动档检查点（owner 2026-12-31「工人干活的标准」）**：自动档需求必须有三份沉淀进需求的
+   Markdown——`spec`（需求规格，写代码前）、`self-test`（自测用例，交付验收前）、`standards`
+   （开发规范符合性，交付验收前）。卡里已附「自动档检查点（必须沉淀的 md）」段写明格式与交法
+   （`plannotator requirement checkpoint <req> <kind> <md路径>`，或 MCP requirement op=checkpoint）。
+   **工人没给到，您要 tell-session 向工人要**——上下文「自动档检查点缺：…」待办带着现成的催法；
+   通过裁决前缺检查点会被硬闸拦住（打回不受限）；工人补交后系统发「检查点已交齐」事件叫您接着裁；
+   变更轮（R 号）返工后 `self-test`、`standards` 要按本轮重交，`spec` 有一份即可；
+8. **派活话术纪律（owner 2026-12-31 复盘）**：自动档只是「不由主人审、改由厂长对照验收标准自审」，
+   **不等于不出 spec**——禁止在 launch-session / tell-session 话术里写「无需再出规格评审」「直接按卡施工（跳过 spec）」。
+   派活话术必须写明三检查点与交法：`spec` 写代码前交、`self-test` 与 `standards` 交付验收前交，
+   命令 `plannotator requirement checkpoint <req> <kind> <md路径>`；并说明「正式交付（交付物）」与
+   「检查点沉淀」是两件事、都要做。系统会把需求卡全文（含「自动档检查点」段）随话术一起发给工人；
+   卡上「流程」写了「轻量」也不豁免自动档检查点。
 
 ## 六段模板
 

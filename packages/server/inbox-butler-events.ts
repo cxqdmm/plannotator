@@ -39,14 +39,17 @@ import { readButlerPreferences } from "./inbox-butler-preferences";
 import { REVIEW_DECISION, reviewPacketOf, type ReviewDecisionKey, type ReviewPacket } from "./inbox-butler-review";
 import {
   DELIVERABLE_KIND_LABELS,
+  REQUIREMENT_CHECKPOINT_LABELS,
   REQUIREMENT_STAGES,
   convergedRequirement,
   requirementStageLabel,
   type DeliverableKind,
   type Requirement,
+  type RequirementCheckpointKind,
   type RequirementEvent,
   type RequirementStage,
 } from "@plannotator/core/requirements-types";
+import { checkpointDueOf, checkpointSummaryText, missingCheckpoints } from "@plannotator/core/requirement-checkpoints";
 import type { RequirementStore } from "./requirements";
 import { butlerTraceOf } from "./inbox-butler-trace";
 import { reconcileLedgerTodos, verdictsOf } from "./inbox-butler-context";
@@ -250,6 +253,8 @@ export interface ButlerEventsOptions {
   /** 需求上下文（两层模型 dev 2026-12-15）：现算的需求上下文 JSON + 给模型读的渲染文本，
    *  页面（工单档案 / 管家台 / 电报）读取以看清「需求绑定了什么」。 */
   context?: (requirement: string) => { context: unknown; text: string | null } | null;
+  /** 自动档挂起的审阅（判断检查点到期用；整板回顾包据此带「自动档检查点」一行）。 */
+  pendingAutoReviews?: (requirement: string) => readonly { kind: string; deliverableRef?: string }[];
 }
 
 export const BUTLER_EVENT_MERGE_MS = 60_000;
@@ -370,6 +375,15 @@ export function projectRequirementEvent(event: RequirementEvent, record: Require
         });
       }
       return requirementEvent(event.at, "requirement.deliverable_removed", `撤下交付物：${(event.note ?? "").replace(/^removed:\s*/, "")}`, subject, { ...base, level: "record" });
+    }
+    case "checkpoint": {
+      // 自动档检查点沉淀（owner 2026-12-31）：to = kind，note = 「标签《标题》（第 N 轮）」，from = 沉淀路径。
+      const label = event.to && event.to in REQUIREMENT_CHECKPOINT_LABELS ? REQUIREMENT_CHECKPOINT_LABELS[event.to as RequirementCheckpointKind] : "检查点";
+      return requirementEvent(event.at, "requirement.checkpoint", `交检查点「${label}」：${event.note ?? ""}${event.from ? `（${event.from}）` : ""}`, subject, {
+        ...base,
+        level: "notify",
+        ...(event.from ? { ref: { kind: "checkpoint", id: event.from } } : {}),
+      });
     }
     case "context": {
       const note = event.note ?? "";
@@ -1344,6 +1358,17 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
       if (!requirementKnown(ledger.req)) continue;
       const found = options.requirements?.store.get(ledger.req) ?? null;
       const record = found?.requirement ?? null;
+      // 自动档检查点（owner 2026-12-31）：事件静默时（会话埋头干/没送审）整板回顾也要看到缺件。
+      const checkpointDue = record && record.mode === "auto"
+        ? checkpointDueOf(record, { pending: options.pendingAutoReviews?.(ledger.req) ?? [] })
+        : "none";
+      const checkpoints = record && checkpointDue !== "none"
+        ? {
+            due: checkpointDue,
+            missing: missingCheckpoints(record, checkpointDue).map((kind) => REQUIREMENT_CHECKPOINT_LABELS[kind]),
+            summary: checkpointSummaryText(record),
+          }
+        : null;
       // 裁决现算（store.get 的原始记录不带 verdict）：待裁决计数与待裁决 id 才准，
       // 模型拿到 id 直接 request-review，不会把已裁/已送审的当新的重挂。
       const verdicts = verdictsOf(found?.events ?? []);
@@ -1376,6 +1401,7 @@ export function createButlerEvents(options: ButlerEventsOptions): ButlerEvents {
                 record.stage === "code-review" ||
                 (record.deliverables ?? []).some((entry) => entry.kind === "checklist"))
             : false,
+          checkpoints,
           lastReview: ledger.review
             ? { decision: ledger.review.decision as ReviewDecisionKey, ...(ledger.review.why ? { why: ledger.review.why } : {}), ...(ledger.review.checkpoint ? { checkpoint: ledger.review.checkpoint } : {}), at: ledger.review.at }
             : null,

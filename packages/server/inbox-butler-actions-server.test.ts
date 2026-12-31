@@ -236,3 +236,27 @@ describe("the butler's action channel in a running Inbox", () => {
     await until(() => fake.calls.filter((call) => call.startsWith("start ")).length === 2);
   });
 });
+
+describe("派活附需求卡全文（owner 2026-12-31 复盘：管家 words 不能盖掉卡里的自动档检查点段）", () => {
+  test("launch-session 带 words + 自动档需求：开场白 = 话术在前 + 卡全文在后（含检查点段与命令）", async () => {
+    const { base, fake, project, act, settings, message } = await setup();
+    const created = (await (await fetch(`${base}/api/requirements`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "自动档看板", notes: "## 验收标准\n- 单文件离线打开", mode: "auto" }),
+    })).json()) as { requirement: { id: string } };
+    const id = created.requirement.id;
+    expect((await settings("launch-session", "auto")).status).toBe(200);
+    const launched = await act({ action: "launch-session", agent: FAKE, project_id: project.id, requirement: id, words: "这是自动档需求卡，直接按卡施工", idempotency_key: "words-plus-card" });
+    expect(launched.status).toBe(200);
+    const answer = (await launched.json()) as { thread_id: string };
+    const root = await message(answer.thread_id);
+    expect(root.body).toStartWith("这是自动档需求卡，直接按卡施工");
+    expect(root.body).toContain("以下是需求卡全文");
+    expect(root.body).toContain("需求卡：自动档看板");
+    expect(root.body).toContain("## 自动档检查点（必须沉淀的 md）");
+    expect(root.body).toContain(`plannotator requirement checkpoint ${id}`);
+    expect(root.body).toContain("需求卡文件");
+    await until(() => fake.calls.some((call) => call.startsWith("start ")));
+  });
+});

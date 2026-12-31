@@ -17,9 +17,16 @@ import {
   type Requirement,
   type RequirementChange,
   type RequirementContext,
+  type RequirementMode,
   type RequirementProject,
   type RequirementProjectRef,
 } from "./requirements-types";
+import {
+  REQUIREMENT_CHECKPOINT_HINTS,
+  REQUIREMENT_CHECKPOINT_KINDS,
+  REQUIREMENT_CHECKPOINT_LABELS,
+  REQUIREMENT_CHECKPOINT_WHEN,
+} from "./requirement-checkpoints";
 import { INBOX_HOST_NAMES } from "./inbox-types";
 
 /** The fixed sections, in order. `hint` is what the skill tells the butler to write there. */
@@ -78,6 +85,8 @@ export interface RequirementCardInput {
   /** The card's default launch agent (`claude-code`, `opencode`, …); shown on the card when set. */
   agent?: string | null;
   contexts: readonly RequirementContext[];
+  /** 需求档位（自动档的卡附「自动档检查点」段；审核档不附）。 */
+  mode?: RequirementMode | null;
 }
 
 /** 变更记录段（机器生成）：卡片文件与渲染器共用同一份排版——最新一轮在前。 */
@@ -96,6 +105,25 @@ export function changeLogSection(changes: readonly RequirementChange[]): string 
 }
 
 /** The card document, exactly as the execution session receives it. */
+/** 自动档检查点段（owner 2026-12-31「工人干活的标准」）：渲染卡和卡片文件（cards/<req>.md）
+ *  共用同一段——工人按卡文件重读也能看到三份 md 的要求与交法；审核档不出现这段。 */
+export function requirementCheckpointGuide(id: string): string {
+  return [
+    "## 自动档检查点（必须沉淀的 md）",
+    "",
+    "本需求是自动档：计划与交付由管家对照验收标准自审。三份 Markdown 必须沉淀进需求里（缺了管家会向你要；验收裁决前缺检查点不能通过）——先写好 md 文件，再执行：",
+    "",
+    `\`plannotator requirement checkpoint ${id} <kind> <md文件路径>\`（或 MCP requirement 工具 op=checkpoint）`,
+    "",
+    ...REQUIREMENT_CHECKPOINT_KINDS.map((kind) => `- \`${kind}\`（${REQUIREMENT_CHECKPOINT_LABELS[kind]}，${REQUIREMENT_CHECKPOINT_WHEN[kind]}）：${REQUIREMENT_CHECKPOINT_HINTS[kind]}`),
+    "",
+    "变更轮（R 号）返工后 `self-test`、`standards` 要按本轮重交；`spec` 有一份即可。",
+  ].join("\n");
+}
+
+/** 卡片文件里机器管理的段起首行（同步回 notes 时要剥掉）：变更记录 + 自动档检查点。 */
+export const REQUIREMENT_CARD_MACHINE_MARKERS = ["\n## 变更记录", "\n## 自动档检查点（必须沉淀的 md）"] as const;
+
 export function renderRequirementCard(input: RequirementCardInput): string {
   const priority = REQUIREMENT_PRIORITIES.find((entry) => entry.id === input.priority)?.label ?? "无";
   // 项目行：多项目（电话簿快照）优先；否则旧单值；都没有不渲染。
@@ -111,6 +139,8 @@ export function renderRequirementCard(input: RequirementCardInput): string {
     "",
     requirementCardBody(input.notes),
   ];
+  // 自动档检查点（owner 2026-12-31）：工人开工就知道三份 md 必须沉淀、怎么交——审核档不出现这段。
+  if (input.mode === "auto") lines.push("", requirementCheckpointGuide(input.id));
   if (input.contexts.length > 0) {
     lines.push("", "## 相关上下文", "", "> 以下都是引用：链接直接访问，文件按路径读取（图片可直接看）。动手前先读一遍。", "");
     for (const context of input.contexts) {
@@ -119,15 +149,30 @@ export function renderRequirementCard(input: RequirementCardInput): string {
   }
   const changeLog = input.changes && input.changes.length > 0 ? changeLogSection(input.changes) : "";
   if (changeLog) lines.push("", ...changeLog.trimEnd().split("\n"));
+  const steps = [
+    ...(input.mode === "auto" ? ["自动档：按上节把检查点 md 交齐——`spec` 写代码前交；`self-test`、`standards` 交付验收前交；"] : []),
+    "读完上下文再动手；有不清楚的先用 Ask 提问，不要猜；",
+    "阶段性产出用 deliver 挂回本需求；较大进展完成时（如每个大步骤落地）用 progress 汇报一句；该进下一阶段时 suggest，由人采纳。",
+  ];
   lines.push(
     "",
     "## 开始吧",
     "",
-    "1. 读完上下文再动手；有不清楚的先用 Ask 提问，不要猜；",
-    "2. 阶段性产出用 deliver 挂回本需求；较大进展完成时（如每个大步骤落地）用 progress 汇报一句；该进下一阶段时 suggest，由人采纳。",
+    ...steps.map((step, index) => `${index + 1}. ${step}`),
     `（本会话已自动挂到需求 \`${input.id}\`，无需再 link。）`,
   );
   return lines.join("\n");
+}
+
+/** 派活开场白（owner 2026-12-31 复盘）：管家的话术在前、需求卡全文附后——话术不能整段盖掉卡
+ *  （自动档检查点段等硬性要求必须随派活到工人手里）。话术里已带卡（含「## 开始吧」/「## 自动档检查点」）不重复附。 */
+export function composeLaunchMessage(asked: string, card: string): string {
+  const a = asked.trim();
+  const c = card.trim();
+  if (!a) return c;
+  if (!c) return a;
+  if (a.includes("## 开始吧") || a.includes("## 自动档检查点")) return a;
+  return `${a}\n\n---\n\n以下是需求卡全文（规格与硬性要求以它为准）：\n\n${c}`;
 }
 
 /** The card for a stored requirement. */
@@ -143,6 +188,7 @@ export function requirementCardFromRecord(requirement: Requirement): string {
     changes: requirement.changes ?? null,
     agent: requirement.agent ?? null,
     contexts: requirement.contexts,
+    mode: requirement.mode ?? null,
   });
 }
 
