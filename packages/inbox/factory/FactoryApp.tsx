@@ -576,10 +576,10 @@ function FactoryPage() {
       {/* 功能面板弹层 */}
       {panel && createPortal(
         <div
-          className={`fct-pop${panel === 'foreman' || panel === 'panel' || panel === 'dossier' || panel === 'trace' ? ` fcpop-${fcTheme}` : ''}`}
+          className={`fct-pop${panel === 'foreman' || panel === 'panel' || panel === 'dossier' || panel === 'trace' || panel === 'review' ? ` fcpop-${fcTheme}` : ''}`}
           onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}
         >
-          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dlv' ? ' dlv' : ''}${panel !== 'review' && panel !== 'dlv' && panel !== 'foreman' && panel !== 'panel' && panel !== 'dossier' && panel !== 'trace' ? ' grass' : ''}${panel === 'foreman' ? ` chat is-fc is-${fcTheme}` : ''}${panel === 'panel' ? ` panel is-fc is-${fcTheme}` : ''}${panel === 'dossier' || panel === 'trace' ? ` full is-fc is-${fcTheme}` : ''}`}>
+          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'dlv' ? ' dlv' : ''}${panel !== 'review' && panel !== 'dlv' && panel !== 'foreman' && panel !== 'panel' && panel !== 'dossier' && panel !== 'trace' ? ' grass' : ''}${panel === 'review' ? ` review is-fc is-${fcTheme}` : ''}${panel === 'foreman' ? ` chat is-fc is-${fcTheme}` : ''}${panel === 'panel' ? ` panel is-fc is-${fcTheme}` : ''}${panel === 'dossier' || panel === 'trace' ? ` ${panel} full is-fc is-${fcTheme}` : ''}`}>
             <div className="fct-pophead">
               <span className="pop-plaque">
                 <i className="pop-ico" aria-hidden="true">{POP_ICON[panel] ?? '📋'}</i>

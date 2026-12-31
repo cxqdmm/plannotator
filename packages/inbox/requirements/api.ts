@@ -57,6 +57,35 @@ export async function readRequirementPanels(signal?: AbortSignal): Promise<Recor
   return page?.panels ?? {};
 }
 
+/** 自动档检查点现状（owner 2026-12-31「工人干活的标准」）：三件 spec / self-test / standards 的交付状态。 */
+export interface RequirementCheckpointStateWire {
+  kind: 'spec' | 'self-test' | 'standards';
+  label: string;
+  state: 'ok' | 'stale' | 'missing';
+  checkpoint: { kind: string; ref: string; round: number; at: string; by?: string | null; title?: string; source?: string } | null;
+}
+export interface RequirementCheckpointsPage {
+  checkpoints: RequirementCheckpointStateWire[];
+  round: number;
+  mode: 'auto' | 'review';
+}
+
+/** GET /api/requirements/:id/checkpoints：三个检查点的现状（工单档案的「自动档运作」段读它）。 */
+export async function readRequirementCheckpoints(id: string, signal?: AbortSignal): Promise<RequirementCheckpointsPage | null> {
+  return get<RequirementCheckpointsPage>(`/api/requirements/${encodeURIComponent(id)}/checkpoints`, signal);
+}
+
+/** GET /api/requirements/:id/checkpoints/:kind/content：检查点 md 原文（预览用）；没有/读不到返回 null。 */
+export async function readRequirementCheckpointContent(id: string, kind: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/requirements/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(kind)}/content`, { headers: { Accept: 'text/markdown' }, cache: 'no-store', signal });
+    if (!response.ok) return null;
+    return await response.text();
+  } catch {
+    return null;
+  }
+}
+
 export async function readRequirements(signal?: AbortSignal, archived = false): Promise<RequirementsPage | null> {
   return get<RequirementsPage>(archived ? '/api/requirements?archived=1' : '/api/requirements', signal);
 }

@@ -16,7 +16,7 @@ import type { Usage } from './model';
 import { TraceEntryCard } from './TraceEntryCard';
 import { timeWord } from './traceContext';
 export { timeWord };
-import { annotateDeliverable, reviewDeliverable } from '../requirements/api';
+import { annotateDeliverable, readRequirementCheckpointContent, readRequirementCheckpoints, reviewDeliverable, type RequirementCheckpointsPage } from '../requirements/api';
 import { DELIVERABLE_KIND_LABELS, requirementStageLabel, type Deliverable } from '@plannotator/core/requirements-types';
 import { BUTLER_FILE_MAX_BYTES, BUTLER_FILE_MAX_COUNT } from '@plannotator/core/inbox-types';
 import { chosenFiles, clipboardHasText, pastedFiles } from '../compose/paste';
@@ -880,6 +880,33 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
   const recentBehavior = useMemo(() => entries.filter((entry) => entry.refs?.requirement === req).slice(-10).reverse(), [entries, req]);
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
   const autoReviews = autoState?.reviews ?? [];
+  // 自动档检查点（owner 2026-12-31「工人干活的标准」）：spec / self-test / standards 三份 md 的现状；
+  // 点开看原文（缺的不可点）。与自动档运作同拍轮询。
+  const [checkpoints, setCheckpoints] = useState<RequirementCheckpointsPage | null>(null);
+  const [cpPreview, setCpPreview] = useState<{ kind: string; label: string; text: string | null } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setCheckpoints(null);
+    setCpPreview(null);
+    const pull = () => void readRequirementCheckpoints(req).then((page) => { if (alive) setCheckpoints(page); }).catch(() => {});
+    pull();
+    const timer = setInterval(pull, 30_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [req]);
+  const openCheckpoint = (kind: string, label: string) => {
+    if (cpPreview?.kind === kind) {
+      setCpPreview(null);
+      return;
+    }
+    setCpPreview({ kind, label, text: null });
+    void readRequirementCheckpointContent(req, kind)
+      .then((text) => { setCpPreview((prev) => (prev && prev.kind === kind ? { ...prev, text } : prev)); })
+      .catch(() => {});
+  };
+  const activeCp = cpPreview ? checkpoints?.checkpoints.find((entry) => entry.kind === cpPreview.kind) ?? null : null;
   return (
     <div className="fct-dossier">
       <div className="fct-fresh-hero">
@@ -890,6 +917,8 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
         </div>
       </div>
 
+      <div className="fct-dossier-cols">
+      <div className="fct-dossier-main">
       {/* 自动档运作（档位恒显示；auto 卡展示回路全景：流程条 + 挂起/连败/阻塞 + 裁决记录） */}
       {autoState && (
         <section className="fct-fresh-sec fct-autoflow" data-mode={autoState.mode}>
@@ -948,6 +977,33 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
           ) : (
             <p className="fct-fresh-empty">审核档：计划与交付由主人审阅（在审批/审阅页裁决）。热线说「拨自动档」可切换。</p>
           )}
+          {checkpoints && (checkpoints.mode === 'auto' || checkpoints.checkpoints.some((entry) => entry.state !== 'missing')) && (
+            <div className="fct-cp">
+              <div className="fct-cp-head">
+                <b>检查点</b>
+                <span className="fct-cp-hint">
+                  {checkpoints.mode === 'auto'
+                    ? '自动档：spec 写代码前 / 自测用例·开发规范符合性 交付验收前；缺了厂长向工人要，点开看原文'
+                    : '审核档：检查点只作沉淀，不强制'}
+                </span>
+              </div>
+              <div className="fct-autoflow-pending fct-cp-chips">
+                {checkpoints.checkpoints.map((entry) => (
+                  <button
+                    key={entry.kind}
+                    type="button"
+                    className={`fct-autoflow-chip fct-cp-chip is-${entry.state}${cpPreview?.kind === entry.kind ? ' is-open' : ''}`}
+                    disabled={entry.state === 'missing'}
+                    onClick={() => openCheckpoint(entry.kind, entry.label)}
+                    title={entry.checkpoint?.ref ?? '还没交'}
+                  >
+                    {entry.state === 'ok' ? '✓' : entry.state === 'stale' ? '↻' : '✗'} {entry.label}
+                    {entry.state === 'ok' && entry.checkpoint ? `（第 ${entry.checkpoint.round} 轮 · ${entry.checkpoint.at.slice(5, 16).replace('T', ' ')}）` : entry.state === 'stale' ? '（上一轮，需重交）' : '（缺）'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -977,6 +1033,8 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
         )}
       </section>
 
+      </div>
+      <div className="fct-dossier-side">
       <section className="fct-fresh-sec">
         <div className="fct-fresh-sech">
           <span className="fct-fresh-secico" aria-hidden="true">📒</span>
@@ -1014,6 +1072,54 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
           </div>
         ))}
       </section>
+      </div>
+      </div>
+
+      {/* 检查点原文抽屉（owner 2026-12-31「检查点是 md，用 markdown 渲染器」）：全屏档案右侧滑出，
+          三签可在抽屉内切换；正文走 chatMarkdownHtml 渲染（.ib-butler-md 排版）。 */}
+      {cpPreview && (
+        <>
+          <div className="fct-cp-drawer-scrim" onClick={() => setCpPreview(null)} />
+          <aside className="fct-cp-drawer" role="dialog" aria-label="检查点原文">
+            <div className="fct-cp-drawer-head">
+              <div className="fct-cp-drawer-title">
+                <span className="fct-cp-drawer-kicker">检查点原文</span>
+                <b>{cpPreview.label}</b>
+              </div>
+              <div className="fct-cp-drawer-tabs">
+                {checkpoints?.checkpoints.map((entry) => (
+                  <button
+                    key={entry.kind}
+                    type="button"
+                    className={`fct-cp-drawer-tab${cpPreview.kind === entry.kind ? ' is-on' : ''}`}
+                    disabled={entry.state === 'missing'}
+                    onClick={() => openCheckpoint(entry.kind, entry.label)}
+                    title={entry.state === 'stale' ? '上一轮交付，需按本轮重交' : entry.state === 'missing' ? '还没交' : entry.label}
+                  >
+                    {entry.state === 'ok' ? '✓' : entry.state === 'stale' ? '↻' : '✗'} {entry.label}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="fct-cp-drawer-close" onClick={() => setCpPreview(null)} aria-label="关闭检查点原文" title="关闭">✕</button>
+            </div>
+            {activeCp?.checkpoint && (
+              <div className="fct-cp-drawer-meta">
+                <span>第 {activeCp.checkpoint.round} 轮</span>
+                <span>{activeCp.checkpoint.at.slice(0, 16).replace('T', ' ')}</span>
+                {activeCp.checkpoint.by && <span>by {activeCp.checkpoint.by}</span>}
+                {activeCp.checkpoint.source && <code title={activeCp.checkpoint.source}>{activeCp.checkpoint.source}</code>}
+              </div>
+            )}
+            <div className="fct-cp-drawer-body">
+              {cpPreview.text === null
+                ? <p className="fct-fresh-empty">读取中…</p>
+                : cpPreview.text.trim()
+                  ? <div className="ib-butler-md" dangerouslySetInnerHTML={{ __html: chatMarkdownHtml(cpPreview.text) }} />
+                  : <p className="fct-fresh-empty">这份检查点还是空的。</p>}
+            </div>
+          </aside>
+        </>
+      )}
     </div>
   );
 }

@@ -28,7 +28,7 @@ import { inboxRowArchived } from '@plannotator/core/inbox-types';
 import { ReviewWorkbench } from '../../components/ReviewWorkbench';
 
 const EVENT_WORDS: Readonly<Record<RequirementEvent['kind'], string>> = {
-  created: '创建', stage: '阶段', field: '修改', deleted: '删除', say: '动态', deliverable: '产物', suggestion: '建议', context: '上下文',
+  created: '创建', stage: '阶段', field: '修改', deleted: '删除', say: '动态', deliverable: '产物', checkpoint: '检查点', suggestion: '建议', context: '上下文',
 };
 
 function timeOf(iso: string): string {
@@ -523,6 +523,7 @@ function CardBody({ requirement, onChanged, onError }: {
     project: selectedProject,
     agent,
     contexts: requirement.contexts,
+    mode: requirement.mode ?? null,
   });
   const copyDocument = async () => {
     const ok = await copyTextToClipboard(preview);
