@@ -303,6 +303,21 @@ function Tile({
           {hasPanel && (
             <button type="button" className="fc-pill is-panel" onClick={() => onOpen('panel', crate.req)} title="管家为这张卡生成的个性化面板（HTML）"><Icon name="spark" size={11} /> 面板</button>
           )}
+          {crate.auto && (() => {
+            // 自动档检查点（owner 2026-12-31）：三件套的进度角标；点开档案看原文与详情。
+            const okCount = crate.checkpoints.filter((entry) => entry.state === 'ok').length;
+            const detail = crate.checkpoints.map((entry) => `${entry.label}${entry.state === 'ok' ? ' ✓' : entry.state === 'stale' ? ' ↻ 上一轮（需重交）' : ' ✗ 缺'}`).join(' · ');
+            return (
+              <button
+                type="button"
+                className={`fc-pill is-cp${okCount === crate.checkpoints.length ? ' is-done' : ''}`}
+                onClick={() => onOpen('dossier', crate.req)}
+                title={`自动档检查点：${detail}（点开档案看原文）`}
+              >
+                <Icon name="doc" size={11} /> 检查点 {okCount}/{crate.checkpoints.length}
+              </button>
+            );
+          })()}
           {crate.station === 'intake' && <span className="fc-pill is-gray">待派工</span>}
         </div>
 

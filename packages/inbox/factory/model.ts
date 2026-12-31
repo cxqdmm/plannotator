@@ -9,7 +9,8 @@
  * 待审批=签字台 / 交付物=桌角的小箱子 / token=电表 / 轨迹=电报 / 归档=仓库。
  */
 import type { InboxButlerApprovalsModel, InboxButlerGroupItem, InboxButlerLedgerRow, InboxButlerQueueItem, InboxButlerTraceEntry } from '../api';
-import { REQUIREMENT_STAGES, requirementStageLabel, type Requirement } from '@plannotator/core/requirements-types';
+import { REQUIREMENT_STAGES, requirementStageLabel, type Requirement, type RequirementCheckpointKind } from '@plannotator/core/requirements-types';
+import { checkpointStatesOf } from '@plannotator/core/requirement-checkpoints';
 
 /** 一轮 token 用量（电表读数）。 */
 export interface Usage {
@@ -77,6 +78,8 @@ export interface CrateView {
   waitingSummary: string;
   /** 名下交付物（新在前）：桌角堆小箱子，裁决上色。 */
   dlvs: { id: string; verdict: 'approved' | 'annotated' | 'ignored' | null }[];
+  /** 自动档检查点（owner 2026-12-31「工人干活的标准」）：三个 kind 的现状（固定顺序；卡上只对自动档显示 1/3 进度）。 */
+  checkpoints: { kind: RequirementCheckpointKind; label: string; state: 'ok' | 'stale' | 'missing' }[];
 }
 
 /** 一位工人 = 一个执行会话。 */
@@ -218,6 +221,7 @@ export function buildView(input: FactoryInput): FactoryView | null {
       waitingRead: wait?.read ?? 0,
       waitingSummary: wait?.excerpt ?? '',
       dlvs: dlvsOf(requirement),
+      checkpoints: checkpointStatesOf(requirement ?? {}).map((entry) => ({ kind: entry.kind, label: entry.label, state: entry.state })),
     });
     // 运转口径只算还要干的单：完工的与仓库里的都不占「在跑」分母。
     if (station !== 'store' && !done) {

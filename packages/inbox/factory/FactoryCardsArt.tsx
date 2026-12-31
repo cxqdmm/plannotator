@@ -1,9 +1,9 @@
 /**
  * 猫头鹰重工 · 放大版插画（2026-12-29 指挥舱改版，自原型 Illustrations 转正）：
- * 工人机器人「小芽」与按阶段长大的树，按 88–136px 的大尺寸绘制。
+ * 工人机器人与按阶段长大的树，按 88–136px 的大尺寸绘制。
  *
- * 机器人：胶囊机身 + 深色面罩暖金眼 + 头顶小芽 + 带关节的手臂/脚；
- * 干活时弹跳、摆臂、右手提壶冒水滴、冒星点；闲置眨眼；打盹闭眼飘 z。
+ * 机器人：胶囊机身 + 深色面罩暖金眼 + 头顶竹蜻蜓（哆啦A梦同款小电风扇） + 带关节的手臂/脚；
+ * 干活时弹跳、摆臂、头顶竹蜻蜓呼呼转 + 冒星点；闲置眨眼；打盹闭眼飘 z。
  * 树：1–2 嫩芽 / 3–4 小树 / 5 开花 / 6 完工插旗结果。
  * 颜色全走 CSS 变量（--fc-bot-* / --fc-tree-*），昼夜主题在 FactoryCards.css 里换肤。
  * 纯 SVG + CSS 动画，不依赖 Tailwind。
@@ -25,11 +25,16 @@ export function Robot({ mood, size = 120, className, style }: { mood: RobotMood;
       style={style}
     >
       <ellipse className="fc-r-shadow" cx="60" cy="141" rx="34" ry="6" />
-      {/* 头顶小芽 */}
-      <g className="fc-r-sprout">
-        <path className="fc-r-stem" d="M60 46V28" />
-        <path className="fc-r-leaf" d="M60 33c-10-1.5-16-7-16-13.5 9 0 15 4.5 16 11.5Z" />
-        <path className="fc-r-leaf fc-r-leaf-2" d="M60 29c9-1.5 15-7 15-13.5-9 0-14 4.5-15 11.5Z" />
+      {/* 头顶竹蜻蜓（ko 2026-12-31「把干活机器人头顶的小草换成哆啦A梦的小电风扇」）：
+          小杆 + 金色旋翼；干活时旋翼呼呼转（scaleX 摆动 + 半透明转影），闲置/打盹静止。 */}
+      <g className="fc-r-copter">
+        <path className="fc-r-copter-stem" d="M60 46V32" />
+        <circle className="fc-r-copter-hub" cx="60" cy="32" r="4.4" />
+        <ellipse className="fc-r-copter-disc" cx="60" cy="26.5" rx="36" ry="4.6" />
+        <g className="fc-r-copter-rotor">
+          <path className="fc-r-copter-blade" d="M60 26.5c-11-4.2-25-5.6-35-2.8 10 4.8 24 5.6 35 2.8Z" />
+          <path className="fc-r-copter-blade" d="M60 26.5c11-4.2 25-5.6 35-2.8-10 4.8-24 5.6-35 2.8Z" />
+        </g>
       </g>
       {/* 脚 */}
       <rect className="fc-r-foot" x="38" y="123" width="18" height="15" rx="6.5" />

@@ -301,3 +301,21 @@ test('转达判档：标记写在过程叙述之后也认得出等你（owner 20
   expect(relayTierOf('【对主人说】【等你】有事').tier).toBe('waiting');
   expect(relayTierOf('没有任何标记的旧消息').tier).toBe('info');
 });
+
+test('自动档检查点进工单视图（卡上进度角标）：三件固定顺序、上一轮标 stale；审核档不显示进度', () => {
+  const cp = (kind: 'spec' | 'self-test' | 'standards', round = 0) => ({ kind, ref: `/d/${kind}.md`, round, at: '2026-12-31T00:00:00Z', bytes: 10 });
+  const auto = requirement('auto', {
+    mode: 'auto',
+    changes: [{ no: 1, at: '2026-12-31T00:00:00Z', source: 'owner', what: '改范围' }],
+    checkpoints: [cp('spec', 0), cp('self-test', 0)],
+  });
+  const review = requirement('review');
+  const view = buildView(input({ ledger: [row('auto'), row('review')], requirements: [auto, review] }))!;
+  const crate = view.crates.find((entry) => entry.req === 'auto')!;
+  expect(crate.auto).toBe(true);
+  expect(crate.checkpoints.map((entry) => entry.label)).toEqual(['需求规格', '自测用例', '开发规范符合性']);
+  expect(crate.checkpoints.map((entry) => `${entry.kind}:${entry.state}`)).toEqual(['spec:ok', 'self-test:stale', 'standards:missing']);
+  const plain = view.crates.find((entry) => entry.req === 'review')!;
+  expect(plain.auto).toBe(false);
+  expect(plain.checkpoints.every((entry) => entry.state === 'missing')).toBe(true);
+});

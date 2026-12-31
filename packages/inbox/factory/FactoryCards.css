@@ -282,6 +282,9 @@
 .fc-root .fc-pill.is-green { color: var(--fc-mint); border-color: color-mix(in srgb, var(--fc-mint) 34%, transparent); background: color-mix(in srgb, var(--fc-mint) 12%, transparent); cursor: default; }
 .fc-pill.is-gray { color: var(--fc-mut); cursor: default; }
 .fc-root .fc-pill.is-panel { color: var(--fc-mint); border-color: color-mix(in srgb, var(--fc-mint) 34%, transparent); background: var(--fc-mint-soft); }
+/* 自动档检查点进度角标（owner 2026-12-31）：没齐琥珀色，齐了薄荷绿。 */
+.fc-root .fc-pill.is-cp { color: var(--fc-amber); border-color: color-mix(in srgb, var(--fc-amber) 34%, transparent); background: var(--fc-amber-soft); }
+.fc-root .fc-pill.is-cp.is-done { color: var(--fc-mint); border-color: color-mix(in srgb, var(--fc-mint) 34%, transparent); background: var(--fc-mint-soft); }
 .fc-actions { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--fc-line); }
 .fc-actions button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--fc-mut); cursor: pointer; }
 .fc-actions button:hover { background: var(--fc-hover); color: var(--fc-text); }
@@ -313,12 +316,12 @@
 .fc-r-eye { fill: var(--fc-bot-eye); transform-box: fill-box; transform-origin: 50% 50%; animation: fcBotBlink 5.2s ease-in-out infinite; }
 .fc-r-eyes .fc-r-eye:nth-child(2) { animation-delay: 0.06s; }
 .fc-r-mouth { fill: none; stroke: var(--fc-bot-ink); stroke-opacity: 0.22; stroke-width: 2; stroke-linecap: round; }
-.fc-r-stem { fill: none; stroke: var(--fc-bot-leaf-ink); stroke-width: 3; stroke-linecap: round; }
-.fc-r-leaf { fill: var(--fc-bot-leaf); stroke: var(--fc-bot-leaf-ink); stroke-width: 1.6; stroke-linejoin: round; }
-.fc-r-leaf-2 { fill: var(--fc-bot-leaf-2); }
-.fc-r-sprout, .fc-r-arm { transform-box: fill-box; }
-.fc-r-sprout { transform-origin: 50% 100%; animation: fcBotSprout 3.4s ease-in-out infinite alternate; }
-.fc-r-arm { transform-origin: 50% 10%; }
+.fc-r-copter-stem { fill: none; stroke: var(--fc-bot-ink); stroke-width: 3; stroke-linecap: round; }
+.fc-r-copter-hub { fill: var(--fc-bot-accent); stroke: var(--fc-bot-ink); stroke-width: 1.8; }
+.fc-r-copter-blade { fill: var(--fc-bot-accent); stroke: var(--fc-bot-ink); stroke-width: 1.8; stroke-linejoin: round; }
+.fc-r-copter-disc { fill: var(--fc-bot-accent); opacity: 0; transform-box: fill-box; transform-origin: 50% 50%; }
+.fc-r-copter-rotor { transform-box: fill-box; transform-origin: 50% 50%; }
+.fc-r-arm { transform-box: fill-box; transform-origin: 50% 10%; }
 .fc-r-tool { opacity: 0; transition: opacity 0.2s; }
 .fc-r-can { fill: var(--fc-bot-accent); stroke: var(--fc-bot-ink); stroke-width: 1.8; }
 .fc-r-can-spout { fill: none; stroke: var(--fc-bot-ink); stroke-width: 3.4; stroke-linecap: round; }
@@ -337,7 +340,16 @@
 .fc-robot.is-working .fc-r-sparks { opacity: 1; }
 .fc-robot.is-working .fc-r-spark-1 { animation: fcBotSpark 1.4s ease-in-out infinite; }
 .fc-robot.is-working .fc-r-spark-2 { animation: fcBotSpark 1.4s ease-in-out 0.5s infinite; }
-.fc-robot.is-working .fc-r-sprout { animation-duration: 0.9s; }
+/* 干活时头顶竹蜻蜓呼呼转：旋翼 scaleX 快速摆动（正反翻转）+ 半透明转影。 */
+.fc-robot.is-working .fc-r-copter-rotor { animation: fcCopterSpin 0.32s linear infinite; }
+.fc-robot.is-working .fc-r-copter-disc { opacity: 0.26; }
+@keyframes fcCopterSpin {
+  0% { transform: scaleX(1); }
+  25% { transform: scaleX(0.28); }
+  50% { transform: scaleX(-1); }
+  75% { transform: scaleX(-0.28); }
+  100% { transform: scaleX(1); }
+}
 /* 打盹：闭眼 + 飘 z */
 .fc-robot.is-dozing .fc-r-eye { animation: none; transform: scaleY(0.14); }
 .fc-robot.is-dozing .fc-r-zzz { opacity: 1; }
@@ -352,7 +364,6 @@
 }
 @keyframes fcBotArmL { from { transform: rotate(8deg); } to { transform: rotate(-30deg); } }
 @keyframes fcBotArmR { from { transform: rotate(-34deg); } to { transform: rotate(-58deg); } }
-@keyframes fcBotSprout { from { transform: rotate(-6deg); } to { transform: rotate(8deg); } }
 @keyframes fcBotBlink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.12); } }
 @keyframes fcBotSpark {
   0%, 100% { opacity: 0; transform: scale(0.4) rotate(-20deg); }
