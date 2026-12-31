@@ -21,6 +21,7 @@ import {
   type ButlerApprovalGate,
 } from "./inbox-butler-actions";
 import { createPhonebook } from "./butler-phonebook";
+import { butlerAuto, writeButlerPreferences } from "./inbox-butler-preferences";
 import { createBunRequirementRoutes } from "./requirements";
 
 let root = "";
@@ -233,12 +234,14 @@ describe("meetings with a requirement and the audit", () => {
 /** The approval tab as the action channel sees it, in memory. */
 function fakeGate() {
   const auto: Record<string, boolean> = { "create-requirement": false, "launch-session": false, "stop-session": false };
+  const pendingList: { id: string; action: string; payload: Record<string, unknown>; detail?: Record<string, unknown> }[] = [];
   const records = new Map<string, { id: string; status: string; result: { ok: boolean; requirement_id?: string; thread_id?: string; error?: string; code?: string } | null }>();
   const requests: { action: string; title: string; summary: string; detail: Record<string, unknown>; payload: Record<string, unknown>; key: string }[] = [];
   let seq = 0;
   const gate: ButlerApprovalGate = {
     auto: (action) => auto[action] === true,
     byKey: (key) => records.get(key) ?? null,
+    list: () => ({ pending: pendingList as never[] }),
     request: (input) => {
       const record = { id: `apr_${++seq}`, status: "pending", result: null as { ok: boolean } | null };
       records.set(input.idempotency_key, record);
@@ -250,6 +253,7 @@ function fakeGate() {
     gate,
     auto,
     requests,
+    pendingList,
     approve(key: string, result: { ok: boolean; requirement_id?: string; thread_id?: string; error?: string; code?: string }) {
       const record = records.get(key)!;
       record.status = "approved";
@@ -521,5 +525,109 @@ describe("record-change（变更登记）", () => {
     expect(bad.status).toBe(422);
     const replay = await act(api, { action: "record-change", requirement: id, source: "owner", what: "加呼吸动画", idempotency_key: "k-ch-2" });
     expect(replay.data.replayed).toBe(true);
+  });
+});
+
+describe("set-automation（自动档档位，owner 2026-12-31 spec）", () => {
+  test("无验收标准拒绝拨 auto；有标准则进审批（主人独有），批准后档位落卡 + 进展一行", async () => {
+    const made = await act(actions(), { action: "create-requirement", title: "登录页改版", notes: "## 背景\n旧版太慢", idempotency_key: "k-sa-card" });
+    const id = (made.data.requirement as { id: string }).id;
+    const fake = fakeGate();
+    const api = actions({ approvals: fake.gate });
+    const noCriteria = await act(api, { action: "set-automation", requirement: id, mode: "auto", idempotency_key: "k-sa-no" });
+    expect(noCriteria.status).toBe(422);
+    expect(String(noCriteria.data.error)).toContain("验收标准");
+    routes.store.patch(id, { notes: "## 验收标准\n- 首屏快 3 倍" });
+    const asked = await act(api, { action: "set-automation", requirement: id, mode: "auto", idempotency_key: "k-sa-1" });
+    expect(asked.status).toBe(202);
+    expect(asked.data.code).toBe("pending_approval");
+    expect(fake.requests[0]).toMatchObject({ action: "set-automation", title: "拨自动档《登录页改版》" });
+    expect(routes.store.get(id)!.requirement.mode).toBeUndefined();
+    // 主人批准（生产上审批 decide 调 execute）→ 档位落卡 + 进展一行
+    await api.execute("set-automation", { requirement: id, mode: "auto", idempotency_key: "k-sa-exec" }, { approved: true });
+    expect(routes.store.get(id)!.requirement.mode).toBe("auto");
+    expect(sayNotes(id).some((note) => note.includes("自动档已开"))).toBe(true);
+    // 已是自动档再拨：明确拒
+    const again = await act(api, { action: "set-automation", requirement: id, mode: "auto", idempotency_key: "k-sa-2" });
+    expect(again.status).toBe(422);
+    expect(String(again.data.error)).toContain("已经是自动档");
+    // 拨回审核档不需要验收标准
+    const back = await act(api, { action: "set-automation", requirement: id, mode: "review", idempotency_key: "k-sa-3" });
+    expect(back.status).toBe(202);
+  });
+
+  test("但书硬规则：偏好文件/L3 授权都盖不过 set-automation 的永不直落", () => {
+    expect(butlerAuto(butlerDir, "set-automation")).toBe(false);
+    writeButlerPreferences(butlerDir, { v: 1, l3: { "set-automation": { granted_at: "2026-12-31T00:00:00Z" } }, auto: { "set-automation": true }, updated_at: null });
+    expect(butlerAuto(butlerDir, "set-automation")).toBe(false);
+  });
+});
+
+describe("自动档直落（需求 mode=auto 时机械动作免主人审批）", () => {
+  test("auto 卡的 set-stage 直落执行；review 卡照样等审批；set-automation 在 auto 卡上仍等审批", async () => {
+    const made = await act(actions(), { action: "create-requirement", title: "导出报表", notes: "## 验收标准\n- 十万行不出错", idempotency_key: "k-auto-card" });
+    const id = (made.data.requirement as { id: string }).id;
+    const fake = fakeGate();
+    const api = actions({ approvals: fake.gate });
+    await api.execute("set-automation", { requirement: id, mode: "auto", idempotency_key: "k-auto-on" }, { approved: true });
+    // 开关是「每次审批」，但需求在 auto 档 → 直落执行（stage 真的动了，审批清单空）
+    const direct = await act(api, { action: "set-stage", requirement: id, stage: "dev", idempotency_key: "k-auto-stage" });
+    expect(direct.status).toBe(200);
+    expect((routes.store.get(id)!.requirement.stage)).toBe("dev");
+    expect(fake.requests).toHaveLength(0);
+    // 拨档动作本身永不旁路：auto 卡上也进审批
+    const back = await act(api, { action: "set-automation", requirement: id, mode: "review", idempotency_key: "k-auto-back" });
+    expect(back.status).toBe(202);
+    expect(fake.requests.some((r) => r.action === "set-automation")).toBe(true);
+    // 拨回审核档后：同样的 set-stage 恢复等审批
+    const approvalId = fake.requests.find((r) => r.action === "set-automation")!.key;
+    void approvalId;
+    await api.execute("set-automation", { requirement: id, mode: "review", idempotency_key: "k-auto-off" }, { approved: true });
+    const gated = await act(api, { action: "set-stage", requirement: id, stage: "qa", idempotency_key: "k-review-stage" });
+    expect(gated.status).toBe(202);
+    expect(gated.data.code).toBe("pending_approval");
+    expect(routes.store.get(id)!.requirement.stage).toBe("dev");
+  });
+});
+
+describe("自动档建卡（mode 随 create-requirement，审批卡=拨档同意）", () => {
+  test("无验收标准拒；带标准批准后卡带 mode + 进展一行；审批卡标题亮自动档", async () => {
+    const fake = fakeGate();
+    const api = actions({ approvals: fake.gate });
+    const noCriteria = await act(api, { action: "create-requirement", title: "导出 CSV", notes: "## 背景\n运营手工导", mode: "auto", idempotency_key: "k-ac-0" });
+    expect(noCriteria.status).toBe(422);
+    expect(String(noCriteria.data.error)).toContain("验收标准");
+    const asked = await act(api, { action: "create-requirement", title: "导出 CSV", notes: "## 背景\n运营手工导\n\n## 验收标准\n- 十万行 5 秒内\n- 中文不乱码", mode: "auto", idempotency_key: "k-ac-1" });
+    expect(asked.status).toBe(202);
+    expect(fake.requests[0]).toMatchObject({ action: "create-requirement", title: "建需求卡（自动档）《导出 CSV》" });
+    expect(fake.requests[0]!.payload).toMatchObject({ mode: "auto" });
+    // 主人批准（生产上审批 decide 调 execute）→ 卡落 mode + 进展一行
+    await api.execute("create-requirement", fake.requests[0]!.payload as Record<string, unknown>, { approved: true });
+    const created = routes.store.list(false).requirements.find((r) => r.title === "导出 CSV")!;
+    expect(created.mode).toBe("auto");
+    expect(sayNotes(created.id).some((note) => note.includes("自动档已开"))).toBe(true);
+  });
+});
+
+describe("完成闸（送审 pending 不许直落推 done，owner 2026-12-31 现场）", () => {
+  test("有未裁决送审 → set-stage done 拒（409）；裁决清掉后放行；其他阶段不受限", async () => {
+    const made = await act(actions(), { action: "create-requirement", title: "报表模板", notes: "## 验收标准\n- 出图正确", idempotency_key: "k-gate-done-card" });
+    const id = (made.data.requirement as { id: string }).id;
+    const fake = fakeGate();
+    fake.auto["set-stage"] = true; // 生产默认直落（butlerAuto 硬编码），测试对齐
+    const api = actions({ approvals: fake.gate });
+    fake.pendingList.push({ id: "apr_pending_1", action: "request-review", payload: { requirement: id, deliverable: "dlv_1" } });
+    const blocked = await act(api, { action: "set-stage", requirement: id, stage: "done", idempotency_key: "k-gate-done-1" });
+    expect(blocked.status).toBe(409);
+    expect(String(blocked.data.error)).toContain("还没裁决");
+    expect(routes.store.get(id)!.requirement.stage).not.toBe("done");
+    // 其他阶段不受闸
+    const toQa = await act(api, { action: "set-stage", requirement: id, stage: "qa", idempotency_key: "k-gate-qa" });
+    expect(toQa.status).toBe(200);
+    // 裁决清掉（pending 清空）→ 放行 done
+    fake.pendingList.length = 0;
+    const done = await act(api, { action: "set-stage", requirement: id, stage: "done", idempotency_key: "k-gate-done-2" });
+    expect(done.status).toBe(200);
+    expect(routes.store.get(id)!.requirement.stage).toBe("done");
   });
 });

@@ -48,6 +48,12 @@ export function butlerShellQuote(platform: NodeJS.Platform): (value: string) => 
 
 /** 管家的家：`~/plannotator-butler/`。测试与开发用 `PLANNOTATOR_BUTLER_DIR` 沙箱
  *  （与 PLANNOTATOR_DATA_DIR 同款模式），避免测试写进真实的管家文件夹。 */
+/** 部署归属标记（inbox-butler.ts ensureButlerDir 部署循环落在每个内置技能目录里）：
+ *  清理只删「带标记且不在 BUTLER_SKILLS 清单」的目录——厂长自建的技能没有标记，永不误伤。 */
+const DEPLOY_MARKER = ".plannotator-deployed";
+/** 内置但已退役的技能 id：老安装上的残留没有标记，靠这份名单清一次（owner 2026-12-01）。 */
+const RETIRED_BUILT_IN_SKILLS: ReadonlySet<string> = new Set(["butler-card-design"]);
+
 export function butlerDir(): string {
   const override = process.env.PLANNOTATOR_BUTLER_DIR?.trim();
   if (override) return override;
@@ -122,11 +128,17 @@ export function ensureButlerDir(cardsDir?: string, model?: string | null): strin
     for (const [id, body] of Object.entries(BUTLER_SKILLS)) {
       mkdirSync(join(deployedRoot, id), { recursive: true });
       writeFileSync(join(deployedRoot, id, "SKILL.md"), body.replace(/\r\n/g, "\n"));
+      writeFileSync(join(deployedRoot, id, DEPLOY_MARKER), `${new Date().toISOString()}\n`);
     }
-    // 清单里已退役的技能（如交互卡片）：管家文件夹里的残留部署一并清掉，
-    // 不然旧 SKILL.md 还在，管家仍会被引着生成退役的东西（owner 2026-12-01）。
+    // 清理只认「部署产物」：带 DEPLOY_MARKER 且不在当前清单的（内置技能后来退役）才删；
+    // 厂长自建的技能目录没有标记，**永不误伤**（owner 2026-12-31 现场：另一台机器上
+    // 厂长给自己建的 skill 被下一轮消息当「不在清单」清掉）。RETIRED 清单兜底老安装上
+    // 没有标记的历史残留（交互卡片，owner 2026-12-01「残留部署一并清掉」）。
     for (const id of readdirSync(deployedRoot)) {
-      if (!(id in BUTLER_SKILLS)) rmSync(join(deployedRoot, id), { recursive: true, force: true });
+      const deployedByUs = existsSync(join(deployedRoot, id, DEPLOY_MARKER));
+      if ((deployedByUs && !(id in BUTLER_SKILLS)) || RETIRED_BUILT_IN_SKILLS.has(id)) {
+        rmSync(join(deployedRoot, id), { recursive: true, force: true });
+      }
     }
   } catch {
     // 白名单写失败不阻断：会话照常能开，只是技能面退回环境默认（下轮启动再试）。

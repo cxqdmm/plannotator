@@ -265,22 +265,27 @@ function FactoryPage() {
     void inboxApi.butlerStop();
   };
 
-  /* ── 面板按钮 → 管家（pluginize 基础版的唯一动作回路）：HTML 面板里带 data-action 的
-      元素点击经动作桥 postMessage 冒到工厂（iframe 沙箱允许 postMessage），转成一条热线
-      消息让管家重做面板。只信 requirement id + 事件名（都校验过形状），不转发页面里的
-      自由文本——面板是 agent 生成的数据，不能让它往热线里注任意话。 ── */
+  /* ── 面板按钮 → 管家（pluginize 的唯一动作回路）：HTML 面板里带 data-action 的元素点击
+      经动作桥 postMessage 冒到工厂（iframe 沙箱允许 postMessage），转成一条热线消息。
+      消息内容**完全由面板自定义**（owner 2026-12-31：面板是管家自己生成的产物，data-message
+      就是写给管家的完整指令，不再写死「重做面板」话术——此前固定话术逼得厂长把语义塞进
+      动作名里当暗号）；客户端只在信封里锚定来源（需求 id + 事件名）供路由。 ── */
   useEffect(() => {
     const onPanelAction = (event: MessageEvent): void => {
       const data = event.data as { type?: unknown; requirement?: unknown; action?: { event?: unknown } } | null;
       if (!data || data.type !== 'panel-action') return;
       const req = typeof data.requirement === 'string' && /^req_[A-Za-z0-9]+$/.test(data.requirement) ? data.requirement : null;
-      const name = typeof data.action?.event === 'object' && data.action.event !== null && typeof (data.action.event as { name?: unknown }).name === 'string'
-        ? (data.action.event as { name: string }).name
+      const actionEvent = data.action?.event;
+      const name = actionEvent && typeof actionEvent === 'object' && typeof (actionEvent as { name?: unknown }).name === 'string'
+        ? (actionEvent as { name: string }).name
         : null;
       if (!req || !name) return;
+      const message = typeof (actionEvent as { userMessage?: unknown }).userMessage === 'string' && (actionEvent as { userMessage: string }).userMessage.trim()
+        ? (actionEvent as { userMessage: string }).userMessage.trim()
+        : name;
       const title = viewRef.current?.crates.find((crate) => crate.req === req)?.title ?? '这张卡';
-      toast(`面板按钮「${name}」：正在让管家重做《${title.slice(0, 18)}》的面板…`);
-      chatSend(`（来自面板按钮 ${name}）请重做这张需求卡的面板（${req}），按卡片当前状态重取数据。`, []);
+      toast(`面板按钮「${name}」→《${title.slice(0, 18)}》：${message.slice(0, 32)}${message.length > 32 ? '…' : ''}`);
+      chatSend(`（面板按钮 ${name}，需求 ${req}）${message}`, []);
     };
     window.addEventListener('message', onPanelAction);
     return () => window.removeEventListener('message', onPanelAction);
@@ -571,10 +576,10 @@ function FactoryPage() {
       {/* 功能面板弹层 */}
       {panel && createPortal(
         <div
-          className={`fct-pop${panel === 'foreman' || panel === 'panel' ? ` fcpop-${fcTheme}` : ''}`}
+          className={`fct-pop${panel === 'foreman' || panel === 'panel' || panel === 'dossier' || panel === 'trace' ? ` fcpop-${fcTheme}` : ''}`}
           onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}
         >
-          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dlv' ? ' dlv' : ''}${panel !== 'review' && panel !== 'dlv' && panel !== 'foreman' && panel !== 'panel' ? ' grass' : ''}${panel === 'dossier' || panel === 'trace' ? ' fresh' : ''}${panel === 'foreman' ? ` chat is-fc is-${fcTheme}` : ''}${panel === 'panel' ? ` panel is-fc is-${fcTheme}` : ''}`}>
+          <div ref={popcardRef} className={`fct-popcard pn-inbox${panel === 'review' ? ' wide' : ''}${panel === 'dlv' ? ' dlv' : ''}${panel !== 'review' && panel !== 'dlv' && panel !== 'foreman' && panel !== 'panel' && panel !== 'dossier' && panel !== 'trace' ? ' grass' : ''}${panel === 'foreman' ? ` chat is-fc is-${fcTheme}` : ''}${panel === 'panel' ? ` panel is-fc is-${fcTheme}` : ''}${panel === 'dossier' || panel === 'trace' ? ` full is-fc is-${fcTheme}` : ''}`}>
             <div className="fct-pophead">
               <span className="pop-plaque">
                 <i className="pop-ico" aria-hidden="true">{POP_ICON[panel] ?? '📋'}</i>

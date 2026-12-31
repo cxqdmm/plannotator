@@ -254,6 +254,7 @@ function Tile({
     <article className={`fc-tile${crate.working ? ' is-working' : ''}${crate.done ? ' is-done' : ''}`} data-fc-crate={crate.req}>
       <div className="fc-bay" style={{ '--fc-tint': hexOf(crate.color) } as CSSProperties}>
         <span className={`fc-state is-${lead}`}>{crate.working ? '运转中' : crate.done ? '已完工' : crew.length === 0 ? '待派工' : '待命'}</span>
+        {crate.auto && <span className="fc-autobadge" title="自动档：计划/交付由厂长对照验收标准自审，连续 3 次不通过熔断等主人">自动档</span>}
         {more > 0 && <span className="fc-more" title={`另有 ${more} 位工人`}>+{more}</span>}
         <div className={`fc-cast n-${count}`}>
           {count === 0 ? (

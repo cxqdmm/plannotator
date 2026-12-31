@@ -259,6 +259,10 @@
 .fc-root .fc-bot:focus-visible { outline: 2px solid var(--fc-mint); outline-offset: 3px; border-radius: 12px; }
 .fc-bot-badge { position: absolute; top: 4px; right: 6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--fc-red); color: var(--fc-on-accent); font-size: 10.5px; font-weight: 800; line-height: 19px; text-align: center; font-style: normal; box-shadow: 0 0 12px var(--fc-badge-glow); }
 .fc-more { position: absolute; right: 12px; top: 10px; z-index: 2; min-width: 30px; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px dashed var(--fc-line-2); background: var(--fc-panel); color: var(--fc-sub); font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+/* 自动档徽章（owner 2026-12-31「放在工人机器人模块的右上角」）：机器人舱右上角小绿签；
+   与右上角 +N 同位时 +N 自动下移避让（:has 现代浏览器）。 */
+.fc-autobadge { position: absolute; right: 12px; top: 10px; z-index: 2; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--fc-mint) 46%, transparent); background: var(--fc-mint-soft); color: var(--fc-mint); font-size: 10.5px; font-weight: 750; letter-spacing: 0.06em; line-height: 20px; }
+.fc-bay:has(.fc-autobadge) .fc-more { top: 40px; }
 
 .fc-info { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; flex: 1; }
 .fc-title { border: 0; background: transparent; padding: 0; text-align: left; font-size: 13.5px; font-weight: 600; line-height: 1.5; color: var(--fc-text); cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -275,6 +279,7 @@
 .fc-root .fc-pill:hover { background: var(--fc-hover); }
 .fc-root .fc-pill.is-amber, .fc-root .fc-pill.is-wait { color: var(--fc-amber); border-color: color-mix(in srgb, var(--fc-amber) 34%, transparent); background: var(--fc-amber-soft); }
 .fc-root .fc-pill.is-red { color: var(--fc-red); border-color: color-mix(in srgb, var(--fc-red) 34%, transparent); background: var(--fc-red-soft); }
+.fc-root .fc-pill.is-green { color: var(--fc-mint); border-color: color-mix(in srgb, var(--fc-mint) 34%, transparent); background: color-mix(in srgb, var(--fc-mint) 12%, transparent); cursor: default; }
 .fc-pill.is-gray { color: var(--fc-mut); cursor: default; }
 .fc-root .fc-pill.is-panel { color: var(--fc-mint); border-color: color-mix(in srgb, var(--fc-mint) 34%, transparent); background: var(--fc-mint-soft); }
 .fc-actions { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--fc-line); }

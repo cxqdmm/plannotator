@@ -1142,6 +1142,22 @@ process.on("exit", () => {
   } catch {}
 });
 
+/** 自动档报名用：从管家 act 通道的 hint（<butlerDir>/action.json）反推 Inbox base URL。
+ *  hint 由 Inbox 启动时写、停止时删——读到就是活的。读不到返回 null（退回主人手审）。 */
+async function readInboxBaseForAutomation(): Promise<string | null> {
+  try {
+    const { homedir } = await import("node:os");
+    const { join: joinPath } = await import("node:path");
+    const { readFileSync } = await import("node:fs");
+    const butlerDir = process.env.PLANNOTATOR_BUTLER_DIR?.trim() || joinPath(homedir(), "plannotator-butler");
+    const hint = JSON.parse(readFileSync(joinPath(butlerDir, "action.json"), "utf8")) as { url?: string };
+    const act = hint.url ?? "";
+    return act.endsWith("/api/inbox/butler/act") ? act.replace(/\/api\/inbox\/butler\/act$/, "") : null;
+  } catch {
+    return null;
+  }
+}
+
 function registerCliSession(info: SessionInfo): void {
   updateHintArmed = ["review", "annotate", "annotate-last", "last", "archive"].includes(args[0] ?? "");
   // The Claude Code mod tags its session (`claude-code:<session id>`) in the
@@ -3298,6 +3314,27 @@ if (args[0] === "sessions") {
     label: `plan-${planProject}`,
     ...(input.planFilePath ? { target: input.planFilePath } : {}),
   });
+
+  // 自动档报名（owner 2026-12-31 spec）：这个会话归属的需求在 auto 档时，把审阅页报名给
+  // Inbox——管家对照验收标准裁决（act review-verdict），Inbox 代理回本页 /api/approve |
+  // /api/feedback，钩子的 PendingApproval 机制原样消费（工人自动继续）。页面照常开着
+  // （主人可围观）。任何一步失败都静默：报名不成就退回主人手审，绝不挡工人的计划。
+  try {
+    const inboxBase = await readInboxBaseForAutomation();
+    const tag = process.env.PLANNOTATOR_SESSION_TAG ?? "";
+    if (inboxBase && tag) {
+      const who = await fetch(`${inboxBase}/api/inbox/butler/automation?session=${encodeURIComponent(tag)}`).then((r) => r.json()) as { requirement?: string; mode?: string };
+      if (who?.requirement && who?.mode === "auto") {
+        await fetch(`${inboxBase}/api/inbox/butler/automation/review-plan`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ session: tag, requirement: who.requirement, plan_server_url: server.url, server_session: server.serverSession, plan_text: currentPlan }),
+        });
+      }
+    }
+  } catch {
+    // 静默：自动档是增量能力，报名不成不挡工人。
+  }
 
   let lastRevisionSeq = 0;
   const revisionFile = input.revisionFile;

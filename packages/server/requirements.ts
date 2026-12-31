@@ -26,6 +26,7 @@ import {
   DELIVERABLE_KINDS,
   REQUIREMENT_STAGES,
   isDeliverableKind,
+  isRequirementMode,
   isRequirementPriority,
   isRequirementStage,
   requirementStageLabel,
@@ -35,6 +36,7 @@ import {
   type Requirement,
   type RequirementEvent,
   type RequirementChange,
+  type RequirementMode,
   type RequirementPriority,
   type RequirementProject,
   type RequirementProjectRef,
@@ -75,14 +77,14 @@ interface RequirementEventsFile {
 }
 
 /** A field write that passed validation, ready to apply. */
-type RequirementPatch = { title?: string; notes?: string; stage?: Requirement["stage"]; priority?: RequirementPriority; archived?: boolean; threads?: string[]; project?: RequirementProject | null; projects?: RequirementProjectRef[] | null; agent?: string | null; cardLocked?: boolean | null };
+type RequirementPatch = { title?: string; notes?: string; stage?: Requirement["stage"]; priority?: RequirementPriority; mode?: RequirementMode; archived?: boolean; threads?: string[]; project?: RequirementProject | null; projects?: RequirementProjectRef[] | null; agent?: string | null; cardLocked?: boolean | null };
 
 /** Everything a caller can ask the store to do; every failure is a thrown InboxError-shaped {error, code, field}. */
 export interface RequirementStore {
   /** The active board, or the archived page. */
   list(archived: boolean): { requirements: Requirement[]; archived: number };
   get(id: string): { requirement: Requirement; events: RequirementEvent[] } | null;
-  create(input: { title: string; priority?: RequirementPriority; notes?: string; project?: RequirementProject | null; projects?: RequirementProjectRef[]; agent?: string | null }): Requirement;
+  create(input: { title: string; priority?: RequirementPriority; notes?: string; mode?: RequirementMode; project?: RequirementProject | null; projects?: RequirementProjectRef[]; agent?: string | null }): Requirement;
   patch(id: string, patch: RequirementPatch, opts?: { thread?: string | null }): Requirement;
   remove(id: string): void;
   link(id: string, threadId: string, by?: string | null): Requirement;
@@ -421,8 +423,9 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       store.say(id, `需求已归档，${released.length} 个会话已释放${stopped > 0 ? `，其中 ${stopped} 个 Inbox 启动的会话已停止` : ""}`, "归档");
       return { released: released.length, stopped };
     },
-    create(input: { title: string; priority?: RequirementPriority; notes?: string; project?: RequirementProject | null; projects?: RequirementProjectRef[]; agent?: string | null }) {
+    create(input: { title: string; priority?: RequirementPriority; notes?: string; mode?: RequirementMode; project?: RequirementProject | null; projects?: RequirementProjectRef[]; agent?: string | null }) {
       if ("stage" in (input as Record<string, unknown>)) throw new RequirementStoreError("validation_error", "stage: not at create (a requirement starts in 待跟进; PATCH moves it).", "stage");
+      if (input.mode !== undefined && !isRequirementMode(input.mode)) throw new RequirementStoreError("validation_error", "mode: one of review, auto.", "mode");
       if (typeof input.title !== "string" || !input.title.trim()) throw new RequirementStoreError("validation_error", "title: a non-empty string.", "title");
       if (input.title.length > TITLE_MAX) throw new RequirementStoreError("validation_error", `title: at most ${TITLE_MAX} characters.`, "title");
       if (input.priority !== undefined && !isRequirementPriority(input.priority)) throw new RequirementStoreError("validation_error", "priority: one of urgent, high, medium, low, none.", "priority");
@@ -443,6 +446,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
         agent: input.agent ?? null,
         stage: "design",
         priority: input.priority ?? "none",
+        mode: input.mode === "auto" ? "auto" : undefined,
         deliverables: [],
         threads: [],
         suggestions: [],
@@ -467,6 +471,7 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
       if (patch.notes !== undefined && (typeof patch.notes !== "string" || patch.notes.length > NOTES_MAX)) throw new RequirementStoreError("validation_error", `notes: a string of at most ${NOTES_MAX} characters.`, "notes");
       if (patch.stage !== undefined && !isRequirementStage(patch.stage)) throw new RequirementStoreError("validation_error", "stage: one of the seven lifecycle stages.", "stage");
       if (patch.priority !== undefined && !isRequirementPriority(patch.priority)) throw new RequirementStoreError("validation_error", "priority: one of urgent, high, medium, low, none.", "priority");
+      if (patch.mode !== undefined && !isRequirementMode(patch.mode)) throw new RequirementStoreError("validation_error", "mode: one of review, auto.", "mode");
       if (patch.threads !== undefined) {
         if (!Array.isArray(patch.threads) || patch.threads.length > THREADS_MAX || !patch.threads.every((id) => typeof id === "string" && id.length > 0)) throw new RequirementStoreError("validation_error", `threads: a list of at most ${THREADS_MAX} thread ids.`, "threads");
       }
@@ -1197,7 +1202,10 @@ export function createBunRequirementRoutes(options: { dataDir: string; /** 起 a
             project = found;
           }
           if (stage !== undefined && stage !== store.get(id)?.requirement.stage) store.say(id, `阶段：${requirementStageLabel(store.get(id)!.requirement.stage)} → ${requirementStageLabel(stage as RequirementStage)}（手动）`, "阶段");
-          return json({ requirement: store.patch(id, { ...(title !== undefined ? { title: title as string } : {}), ...(notes !== undefined ? { notes: notes as string } : {}), ...(stage !== undefined ? { stage: stage as RequirementStage } : {}), ...(priority !== undefined ? { priority: priority as RequirementPriority } : {}), ...(archived !== undefined ? { archived: archived as boolean } : {}), ...(threads !== undefined ? { threads: threads as string[] } : {}), ...(project !== undefined ? { project } : {}), ...(agent !== undefined ? { agent: (agent === null || agent === "") ? null : (agent as string).trim() } : {}), ...(cardLocked !== undefined ? { cardLocked: cardLocked === true } : {}) }) });
+          const mode = input.mode;
+          if (mode !== undefined && mode !== "auto" && mode !== "review") return json({ error: "mode: one of review, auto.", code: "validation_error", field: "mode" }, 400);
+          if (mode !== undefined && store.get(id)?.requirement.mode !== mode) store.say(id, `档位：${mode === "auto" ? "审核档 → 自动档（过程审批改由管家执行）" : "自动档 → 审核档"}（主人手动）`, "档位");
+          return json({ requirement: store.patch(id, { ...(title !== undefined ? { title: title as string } : {}), ...(notes !== undefined ? { notes: notes as string } : {}), ...(stage !== undefined ? { stage: stage as RequirementStage } : {}), ...(priority !== undefined ? { priority: priority as RequirementPriority } : {}), ...(mode !== undefined ? { mode: mode as RequirementMode } : {}), ...(archived !== undefined ? { archived: archived as boolean } : {}), ...(threads !== undefined ? { threads: threads as string[] } : {}), ...(project !== undefined ? { project } : {}), ...(agent !== undefined ? { agent: (agent === null || agent === "") ? null : (agent as string).trim() } : {}), ...(cardLocked !== undefined ? { cardLocked: cardLocked === true } : {}) }) });
         }
         if (req.method === "DELETE") {
           store.remove(id);

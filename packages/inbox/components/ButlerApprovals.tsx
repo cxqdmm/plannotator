@@ -21,6 +21,7 @@ import { ReviewWorkbench } from './ReviewWorkbench';
 
 export const ACTION_LABEL: Record<InboxButlerApproval['action'], string> = {
   'create-requirement': '建需求卡',
+  'set-automation': '拨需求档位',
   'update-requirement': '改需求卡',
   'launch-session': '启动执行会话',
   'annotate-deliverable': '登记交付物',

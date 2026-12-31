@@ -272,6 +272,7 @@ import { reviewPacketLine } from "./inbox-butler-review";
 import { createReviewEngine } from "./inbox-butler-review-engine";
 import { createButlerConvergence } from "./inbox-butler-convergence";
 import { createButlerEvents } from "./inbox-butler-events";
+import { createAutoLoop, createAutoWatchdog } from "./inbox-auto-loop";
 import { butlerEngine } from "./inbox-butler-preferences";
 import { createButlerDataRoutes } from "./inbox-butler-data";
 import { butlerTellTarget, createButlerActions, type ButlerActionLaunchInput, type ButlerActionOutcome, type ButlerActionStopInput, type ButlerActionTellInput } from "./inbox-butler-actions";
@@ -5350,11 +5351,37 @@ data: {}\n\n`)) : () => {};
     say: (id, note, by) => { try { requirements.store.say(id, note, by ?? "管家"); } catch { /* 需求不在等边缘态：面板登记仍算成功 */ } },
   });
 
+  // 自动档回路（owner 2026-12-31 spec）：需求 mode=auto 时计划/交付由管家审——审阅报名、
+  // 裁决代理（回审阅页 /api/approve|/api/feedback）、连续 3 次不通过或不可抗力熔断。
+  const autoLoop = createAutoLoop({
+    dir: join(dataDir, "requirements"),
+    requirementOf: (id) => {
+      const found = requirements.store.get(id)?.requirement;
+      return found ? { title: found.title, mode: found.mode, notes: found.notes } : null;
+    },
+    stopSessions: async (requirement) => {
+      const record = requirements.store.get(requirement)?.requirement;
+      if (!record) return;
+      for (const thread of record.threads) await launch.stopThread(thread).catch(() => {});
+    },
+    record: (event) => butlerEvents.record(event as never),
+  });
+
+  // 停滞看门狗（owner 2026-12-31「工人半途不工作了怎么办」）：auto 卡停滞自愈 + 审阅超时
+  // 提醒。推进闸 = mode=auto && stage≠done && 未阻塞；引擎带起停。
+  const autoWatchdog = createAutoWatchdog({
+    autoLoop,
+    autoRequirements: () => requirements.store.list(false).requirements.filter((record) => record.mode === "auto").map((record) => ({ id: record.id, stage: record.stage })),
+    liveOf: (requirement) => (butlerEvents.ledger(requirement) as { live?: { sessions: number; working: boolean; idleMs: number | null } } | null)?.live ?? null,
+    record: (event) => butlerEvents.record(event as never),
+  });
+
   const butlerActions = createButlerActions({
     dir: butlerDir(),
     requirementsOn: requirementsSwitchOn(),
     requirements: requirements.store,
     panels: { register: requirementPanels.register, remove: requirementPanels.remove },
+    autoLoop,
     phonebook: butlerPhonebook,
     // 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局配置现读现用，配置页切完立即生效。
     defaultEngine: () => butlerEngine(butlerDir()),
@@ -5445,6 +5472,8 @@ data: {}\n\n`)) : () => {};
     packets: () => butlerEvents.reviewBoard().map(reviewPacketLine),
   });
   butlerReviewEngine.start();
+  // 停滞看门狗随需求面起停（owner 2026-12-31「半途不工作了怎么办」）。
+  autoWatchdog.start();
   // 数据管理（owner 2026-12-04「删除管家需求 / 删除管家自身记忆的入口」）：设置区的危险区。
   const butlerData = createButlerDataRoutes({ butler, approvals, requirements: requirements.store, events: butlerEvents, groups: butlerGroups, cardsDir: join(dataDir, "requirements", "cards") });
   // Ask AI: the conversation a thread keeps with its agent (packages/server/inbox-ask.ts).
@@ -6102,6 +6131,46 @@ data: {}\n\n`)) : () => {};
         // 审批 first: the list, the switch and the owner's decision (the butler page's tab).
         const approvalAnswer = await approvals.route(req, url);
         if (approvalAnswer) return approvalAnswer;
+        // 自动档（owner 2026-12-31 spec）：mod-plan 子进程的归属查询与审阅报名通道。
+        if (path === "/api/inbox/butler/automation" && req.method === "GET") {
+          const session = (url.searchParams.get("session") ?? "").replace(/^[^:]+:/, "");
+          const thread = session ? store.threadOwnedBy(session) : null;
+          const record = thread
+            ? requirements.store.list(false).requirements.find((entry) => entry.threads.includes(thread)) ?? requirements.store.list(true).requirements.find((entry) => entry.threads.includes(thread))
+            : null;
+          return json({ requirement: record?.id ?? null, mode: record?.mode ?? "review" });
+        }
+        if (path === "/api/inbox/butler/automation/state" && req.method === "GET") {
+          const requirement = url.searchParams.get("requirement") ?? "";
+          const state = autoLoop.stateOf(requirement);
+          if (!state) return json({ error: "没有这个需求。", code: "not_found" }, 404);
+          return json(state);
+        }
+        if (path === "/api/inbox/butler/automation/review-plan" && req.method === "POST") {
+          if (isCrossSiteRequest(req)) return json(INBOX_CROSS_SITE_BODY, 403);
+          const input = (await req.json().catch(() => ({}))) as { session?: unknown; requirement?: unknown; plan_server_url?: unknown; server_session?: unknown; plan_text?: unknown };
+          const session = typeof input.session === "string" ? input.session.replace(/^[^:]+:/, "") : "";
+          const thread = session ? store.threadOwnedBy(session) : null;
+          const record = thread
+            ? requirements.store.list(false).requirements.find((entry) => entry.threads.includes(thread))
+            : null;
+          const requirement = typeof input.requirement === "string" && input.requirement ? input.requirement : record?.id;
+          if (!requirement) return json({ error: "这个会话没有归属的需求，无法走自动档审阅。", code: "no_requirement" }, 422);
+          if (requirements.store.get(requirement)?.requirement.mode !== "auto") return json({ error: `需求 ${requirement} 不在自动档。`, code: "not_auto" }, 409);
+          try {
+            const made = autoLoop.requestPlanReview({
+              requirement,
+              session,
+              ...(typeof input.plan_server_url === "string" && input.plan_server_url ? { planServerUrl: input.plan_server_url } : {}),
+              ...(typeof input.server_session === "string" && input.server_session ? { serverSession: input.server_session } : {}),
+              ...(typeof input.plan_text === "string" && input.plan_text.trim() ? { planText: input.plan_text } : {}),
+            });
+            return json({ ok: true, ...made });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            return json({ error: message, code: message.includes("不在自动档") ? "not_auto" : "failed" }, message.includes("不在自动档") ? 409 : 422);
+          }
+        }
         // 行动面 (M2): the butler's own POST for 建卡/派活/转达/停止.
         const acted = await butlerActions.route(req, url);
         if (acted) return acted;
@@ -8384,6 +8453,7 @@ data: {}\n\n`)) : () => {};
     debugLog?.close();
     clearInterval(dataCheck);
     windows.stop();
+    autoWatchdog.stop();
     liveSites.stop();
     for (const timer of setAsideTimers) clearTimeout(timer);
     setAsideTimers.clear();

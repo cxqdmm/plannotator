@@ -858,6 +858,20 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
       alive = false;
     };
   }, [req]);
+  // 自动档运作（owner 2026-12-31「档案要能看到自动档整体运作流程」）：档位/挂起审阅/
+  // 连败/阻塞/裁决记录，30s 轮询跟随回路跳。
+  const [autoState, setAutoState] = useState<{ mode: 'auto' | 'review'; streak: number; blocked: { reason: string; at: string } | null; reviews: { id: string; kind: 'plan' | 'deliverable'; status: 'pending' | 'approved' | 'rejected' | 'escalated'; createdAt: string; feedback?: string }[] } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setAutoState(null);
+    const pull = () => void inboxApi.butlerAutomationState(req).then((state) => { if (alive) setAutoState(state); }).catch(() => {});
+    pull();
+    const timer = setInterval(pull, 30_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [req]);
   const sections = useMemo(
     () => (detail ? splitSections(detail.markdown).filter((section) => !DOSSIER_HIDDEN_LEDGER_SECTIONS.has(section.title)) : []),
     [detail],
@@ -865,15 +879,77 @@ export function DossierPanel({ req, entries = [], onOpenTrace }: { req: string; 
   // 本需求的最近行为（电报同源）：在档案里就能看到管家对这张单做过什么、当时看到了什么。
   const recentBehavior = useMemo(() => entries.filter((entry) => entry.refs?.requirement === req).slice(-10).reverse(), [entries, req]);
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
+  const autoReviews = autoState?.reviews ?? [];
   return (
     <div className="fct-dossier">
       <div className="fct-fresh-hero">
-        <span className="fct-fresh-hero-ico" aria-hidden="true">🌱</span>
+        <span className="fct-fresh-hero-ico" aria-hidden="true">🦉</span>
         <div className="fct-fresh-hero-txt">
           <b>这张需求的全部线索</b>
-          <p>先看<b>需求上下文</b>（它绑定了什么）；再看<b>最近行为</b>里管家当时看到的动态上下文、做了什么；最后对照<b>生产履历</b>。</p>
+          <p>先看<b>自动档运作</b>（这张单现在谁在推进）；再看<b>需求上下文</b>与<b>最近行为</b>；最后对照<b>生产履历</b>。</p>
         </div>
       </div>
+
+      {/* 自动档运作（档位恒显示；auto 卡展示回路全景：流程条 + 挂起/连败/阻塞 + 裁决记录） */}
+      {autoState && (
+        <section className="fct-fresh-sec fct-autoflow" data-mode={autoState.mode}>
+          <div className="fct-fresh-sech">
+            <span className="fct-fresh-secico" aria-hidden="true">⚙️</span>
+            <b>自动档运作</b>
+            <span className={`fct-autoflow-gear${autoState.mode === 'auto' ? ' on' : ''}`}>{autoState.mode === 'auto' ? '自动档' : '审核档'}</span>
+            {autoState.mode === 'auto' && autoState.streak > 0 && <em className="fct-autoflow-streak">连续打回 {autoState.streak}/3</em>}
+          </div>
+          {autoState.mode === 'auto' ? (
+            <>
+              <div className="fct-autoflow-rail">
+                {[
+                  { key: 'plan', label: '计划审阅' },
+                  { key: 'dev', label: '开发' },
+                  { key: 'dlv', label: '交付验收' },
+                  { key: 'done', label: '完工' },
+                ].map((step, index) => (
+                  <span key={step.key} className="fct-autoflow-step">
+                    <i className="fct-autoflow-dot" data-step={step.key} aria-hidden="true" />
+                    {step.label}
+                    {index < 3 && <span className="fct-autoflow-link" aria-hidden="true" />}
+                  </span>
+                ))}
+              </div>
+              {autoState.blocked && (
+                <div className="fct-autoflow-blocked" role="alert">
+                  <b>阻塞中 · 球在主人手里</b>
+                  <p>{autoState.blocked.reason}</p>
+                  <small>自 {autoState.blocked.at.slice(0, 16).replace('T', ' ')} 起看门狗闭嘴；回复厂长你的决定即解锁</small>
+                </div>
+              )}
+              {autoReviews.filter((review) => review.status === 'pending').length > 0 && (
+                <div className="fct-autoflow-pending">
+                  {autoReviews.filter((review) => review.status === 'pending').map((review) => (
+                    <span key={review.id} className="fct-autoflow-chip is-pending">
+                      {review.kind === 'plan' ? '计划' : '交付'}待管家裁决 · {review.createdAt.slice(11, 16)}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {autoReviews.length === 0 && <p className="fct-fresh-empty">回路还没转起来：派工后计划会到这里等厂长裁决。</p>}
+              {autoReviews.length > 0 && (
+                <div className="fct-autoflow-records">
+                  {autoReviews.map((review) => (
+                    <div key={review.id} className={`fct-autoflow-record is-${review.status}`}>
+                      <span className="fct-autoflow-record-st">{review.status === 'approved' ? '通过' : review.status === 'rejected' ? '打回' : review.status === 'escalated' ? '熔断收口' : '待裁决'}</span>
+                      <span className="fct-autoflow-record-kind">{review.kind === 'plan' ? '计划审阅' : '交付验收'}</span>
+                      <span className="fct-autoflow-record-at">{review.createdAt.slice(5, 16).replace('T', ' ')}</span>
+                      {review.feedback && <p className="fct-autoflow-record-fb">{review.feedback}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="fct-fresh-empty">审核档：计划与交付由主人审阅（在审批/审阅页裁决）。热线说「拨自动档」可切换。</p>
+          )}
+        </section>
+      )}
 
       <RequirementContextCard req={req} />
 

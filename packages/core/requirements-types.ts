@@ -41,6 +41,15 @@ export function isRequirementStage(value: unknown): value is RequirementStage {
 
 export type RequirementPriority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
 
+/** 需求档位（owner 2026-12-31 自动档 spec）：auto=自闭环档——计划/交付由管家审，主人零介入，
+ *  连续 3 次审阅不通过或管家自认不可抗力才熔断等主人；review（或缺省）=现状，过程审批归主人。
+ *  只有主人能拨：set-automation 动作永不直落（连 auto 档也不豁免）。 */
+export type RequirementMode = 'review' | 'auto';
+
+export function isRequirementMode(value: unknown): value is RequirementMode {
+  return value === 'review' || value === 'auto';
+}
+
 /** The deliverable kinds: what each stage's product is a reference TO. */
 export const DELIVERABLE_KINDS = ['design-doc', 'test-report', 'checklist', 'link', 'file'] as const;
 
@@ -162,6 +171,8 @@ export interface Requirement {
    *  主人在工坊的编辑永远不受锁限制。 */
   cardLocked?: boolean | null;
   stage: RequirementStage;
+  /** 需求档位（owner 2026-12-31 自动档 spec）。absent 视作 'review'。 */
+  mode?: RequirementMode;
   priority: RequirementPriority;
   deliverables: Deliverable[];
   /** The threads this requirement's work happens in (D3: many). 'msg_' ids. */

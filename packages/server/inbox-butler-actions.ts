@@ -38,6 +38,7 @@ import { join } from "node:path";
 import { ulid } from "@plannotator/core/inbox-types";
 import { DELIVERABLE_KIND_LABELS, isRequirementPriority, isRequirementStage, requirementStageLabel, type DeliverableKind, type Requirement, type RequirementContext, type RequirementPriority, type RequirementProject, type RequirementStage } from "@plannotator/core/requirements-types";
 import { RequirementPanelError } from "./requirement-panels";
+import { AutoLoopError } from "./inbox-auto-loop";
 import { missingRequirementCardSections, renderRequirementCard } from "@plannotator/core/requirement-card";
 import { INBOX_CROSS_SITE_BODY, isCrossSiteRequest } from "./inbox-cross-site";
 import type { ButlerEvent } from "./inbox-butler-events";
@@ -49,7 +50,7 @@ import { isReviewDecision, REVIEW_DECISION, type ReviewDecisionKey } from "./inb
 
 // ─────────────────────────────── protocol ─────────────────────────────────
 
-export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "tell-session" | "stop-session" | "remind" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
+export type ButlerActionName = "create-requirement" | "update-requirement" | "launch-session" | "tell-session" | "stop-session" | "remind" | "set-stage" | "set-automation" | "review-verdict" | "escalate-blocker" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
 
 export interface ButlerActionLaunchInput {
   agent: string;
@@ -79,7 +80,8 @@ export interface ButlerActionStopInput {
 
 /** What an action answers. `ok: false` is always safe to repeat to the owner. */
 export type ButlerActionOutcome =
-  | { ok: true; replayed?: boolean; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string;
+  | { ok: true; replayed?: boolean; thread_id?: string; message_id?: string; session?: string; launch_id?: string; requirement?: Requirement; requirement_id?: string; warnings?: string[]; archived?: boolean; released?: number; stopped?: number; /** set-stage：推进到的阶段。 */ stage?: string; /** set-automation：拨到的档位。 */ mode?: "auto" | "review";
+  /** review-verdict：裁决的审阅与连续不通过计数。 */ review_id?: string; streak?: number; message?: string;
   /** request-review：裁决结果与交付物 id。 */ verdict?: "approved" | "annotated"; deliverable_id?: string; /** tell-session: the session was not live and the Inbox is resuming it. */ wake?: boolean; /** register-project：登记后的户口。 */ project?: { name: string; path: string }; /** record-change：登记后的轮次。 */ change?: { no: number; open: boolean } }
   | { ok: false; code: string; error: string; status?: number };
 
@@ -117,7 +119,7 @@ export interface ButlerApprovalGate {
     }[];
   };
   request(input: {
-    action: "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
+    action: "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "set-automation" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
     title: string;
     summary: string;
     detail: Record<string, unknown>;
@@ -142,6 +144,15 @@ export interface ButlerActionDeps {
   /** 会话引擎（owner 2026-12-04 spec 管家电话簿 US 6）：全局统一配置，启动没有点名时用它。
    *  每次现读（配置页切完立即生效）；缺了走默认 claude-code。 */
   defaultEngine?: () => "claude-code" | "opencode";
+  /** 自动档回路（owner 2026-12-31 spec）：review-verdict / escalate-blocker 的执行体。
+   *  缺了 = 这两个动作明确报错（自动档能力未接线）。 */
+  autoLoop?: {
+    verdict(input: { reviewId: string; decision: "approved" | "rejected"; feedback?: string; by?: string }): Promise<{ ok: true; reviewId: string; streak: number }>;
+    escalateBlocker(input: { requirement: string; reason: string; by?: string }): Promise<{ ok: true }>;
+    requestDeliverableReview(input: { requirement: string; deliverableRef: string; summary: string }): { reviewId: string };
+    /** 主人意志落地即解阻塞（record-change 重开 / 拨档 / set-stage 推进）。 */
+    clearBlocked(requirement: string): void;
+  } | null;
   /** A butler-only semantic event (for actions that name no requirement). */
   recordEvent: (event: ButlerEvent) => void;
   launch(input: ButlerActionLaunchInput): Promise<ButlerActionOutcome>;
@@ -185,7 +196,7 @@ export interface ButlerActions {
   execute(action: ButlerActionName, payload: Record<string, unknown>, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string; note?: string | null }): Promise<ButlerActionOutcome>;
 }
 
-const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "tell-session", "stop-session", "remind", "set-stage", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change", "register-panel", "remove-panel"];
+const ACTION_NAMES: readonly ButlerActionName[] = ["create-requirement", "update-requirement", "launch-session", "tell-session", "stop-session", "remind", "set-stage", "set-automation", "review-verdict", "escalate-blocker", "request-review", "annotate-deliverable", "register-project", "record-review", "record-change", "register-panel", "remove-panel"];
 const ACTION_RESULTS_KEEP = 200;
 
 interface ActionResultsFile {
@@ -344,6 +355,12 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         return `记变更：${clip(body.what, 40)}（《${titleOf(body.requirement)}》）`;
       case "register-panel":
         return `生成个性化面板（《${titleOf(body.requirement)}》）`;
+      case "set-automation":
+        return `拨${body.mode === "auto" ? "自动档" : "回审核档"}（《${titleOf(body.requirement)}》）`;
+      case "review-verdict":
+        return `自动档裁决：${body.decision === "approved" ? "通过" : "打回"}（${String(body.review_id ?? "").slice(0, 26)}）`;
+      case "escalate-blocker":
+        return `声明不可抗力（《${titleOf(body.requirement)}》）`;
       case "remove-panel":
         return `移除个性化面板（《${titleOf(body.requirement)}》）`;
       default:
@@ -393,6 +410,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     title: string;
     notes: string;
     priority?: RequirementPriority;
+    /** 自动档（owner 2026-12-31 spec）：建卡即拨档——审批卡 = 主人同意拨档的唯一关口。 */
+    mode?: "auto" | "review";
     project_id?: string;
     /** 电话簿户口快照（多项目，owner 2026-12-04 spec 管家电话簿 US 4）。 */
     projects?: { name: string; path: string }[];
@@ -423,6 +442,15 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if ("error" in title) return { error: failure("validation_error", title.error, 422) };
     const notes = text(body.notes, "notes", 20_000);
     if ("error" in notes) return { error: failure("validation_error", notes.error, 422) };
+    // 自动档建卡（owner 2026-12-31 spec）：主人说「自动档」时管家带 mode:"auto"——
+    // 审批卡 = 主人同意拨档的唯一关口（建卡批准即拨档，不再二次 set-automation）。
+    // 无验收标准不许 auto（没有客观标尺，管家自审就是自说自话）。
+    let mode: "auto" | "review" | undefined;
+    if (body.mode !== undefined && body.mode !== null) {
+      if (body.mode !== "auto" && body.mode !== "review") return { error: failure("validation_error", `mode: "auto" 或 "review"（收到 ${JSON.stringify(body.mode)}）。`, 422) };
+      if (body.mode === "auto" && !/验收标准/.test(notes.value)) return { error: failure("validation_error", "自动档建卡必须带「验收标准」（notes 里写一节 ## 验收标准，逐条可检验）——没有标尺管家没法自审。先跟主人要标准再建卡。", 422) };
+      mode = body.mode;
+    }
     let priority: RequirementPriority | undefined;
     if (body.priority !== undefined && body.priority !== null) {
       if (!isRequirementPriority(body.priority)) return { error: failure("validation_error", "priority: urgent / high / medium / low / none。", 422) };
@@ -521,6 +549,7 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         title: title.value,
         notes: notes.value,
         ...(priority ? { priority } : {}),
+        ...(mode ? { mode } : {}),
         ...(project ? { project_id: project.id } : {}),
         ...(projects.length > 0 ? { projects } : {}),
         ...(agent.value ? { agent: agent.value } : {}),
@@ -529,9 +558,10 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
         ...(eventId ? { event_id: eventId } : {}),
         idempotency_key: key,
       },
-      title: `建需求卡《${title.value}》`,
-      summary,
+      title: `建需求卡${mode === "auto" ? "（自动档）" : ""}《${title.value}》`,
+      ...(mode === "auto" ? { summary: `【自动档】${summary}——批准即拨档：计划/交付由管家对照验收标准自审，连续 3 次不通过熔断等您` } : { summary }),
       detail: {
+        ...(mode ? { mode } : {}),
         ...(thread.value ? { thread: thread.value } : {}),
         ...(project ? { project_id: project.id, project_name: project.name } : {}),
         ...(projects.length > 0 ? { projects } : {}),
@@ -550,7 +580,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     try {
       const project = payload.project_id ? deps.projectOf?.(payload.project_id) ?? null : null;
       if (payload.project_id && !project) return failure("project_not_found", `没有项目 ${payload.project_id}。`, 404);
-      const requirement = deps.requirements.create({ title: payload.title, notes: payload.notes, ...(payload.priority ? { priority: payload.priority } : {}), ...(project ? { project } : {}), ...(payload.projects && payload.projects.length > 0 ? { projects: payload.projects } : {}), ...(payload.agent ? { agent: payload.agent } : {}) });
+      const requirement = deps.requirements.create({ title: payload.title, notes: payload.notes, ...(payload.priority ? { priority: payload.priority } : {}), ...(payload.mode ? { mode: payload.mode } : {}), ...(project ? { project } : {}), ...(payload.projects && payload.projects.length > 0 ? { projects: payload.projects } : {}), ...(payload.agent ? { agent: payload.agent } : {}) });
+      if (payload.mode === "auto") deps.requirements.say(requirement.id, "自动档已开（建卡批准即拨档）：计划/交付改由管家对照验收标准自审（连续 3 次不通过熔断等主人）", "主人");
       const warnings: string[] = [];
       for (const context of payload.contexts) {
         try {
@@ -814,11 +845,100 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
   const executeSetStage = async (payload: { requirement: string; stage: string; idempotency_key: string }, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
     const record = deps.requirements.get(payload.requirement)?.requirement ?? null;
     if (!record) return failure("requirement_not_found", `没有需求 ${payload.requirement}。`, 404);
+    // 完成闸（owner 2026-12-31 现场「送审 pending 时管家自己把阶段推到 done」）：卡上还有
+    // 没裁决的送审（request-review 待批），不许直落推到 done——嘴上说 done 的路也被堵死。
+    // 主人手动在工坊推进不受此限（那是主人的卡，主人的决定）。
+    if (payload.stage === "done" && deps.approvals?.list) {
+      const pendingReviews = deps.approvals.list().pending.filter((entry) => entry.action === "request-review" && String((entry.payload as { requirement?: unknown } | undefined)?.requirement ?? (entry.detail as { requirement?: unknown } | undefined)?.requirement ?? "") === payload.requirement);
+      if (pendingReviews.length > 0) {
+        return failure("review_pending", `有 ${pendingReviews.length} 份送审材料还没裁决（${pendingReviews.map((entry) => String((entry.payload as { deliverable?: unknown } | undefined)?.deliverable ?? entry.id)).join("、")}）——先等主人在审批栏裁决（批准/退回），才能推到已完成。`, 409);
+      }
+    }
     const moved = deps.requirements.patch(payload.requirement, { stage: payload.stage as Requirement["stage"] });
+    deps.autoLoop?.clearBlocked(payload.requirement);
     audit(payload.requirement, `推进到${requirementStageLabel(payload.stage as RequirementStage)}`, null, meta.eventId ?? null);
     const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, stage: moved.stage ?? payload.stage };
     remember(meta.idempotencyKey ?? payload.idempotency_key, "set-stage", result);
     return result;
+  };
+
+  /** set-automation（owner 2026-12-31 自动档 spec）：拨需求档位——主人独有动作，永不直落
+   *  （连 auto 档也不豁免；butlerAuto 里硬编码 false）。拨 auto 前置校验：卡上要有验收标准
+   *  （notes 带「验收标准」段，或已有验收清单交付物）——没有客观标尺，管家自审就是自说自话。 */
+  const prepareSetAutomation = (body: Record<string, unknown>, key: string, eventId: string | null): PreparedApproval | { error: Extract<ButlerActionOutcome, { ok: false }> } => {
+    const requirement = text(body.requirement, "requirement", 64);
+    if ("error" in requirement) return { error: failure("validation_error", requirement.error, 422) };
+    const record = deps.requirements.get(requirement.value)?.requirement ?? null;
+    if (!record) return { error: failure("requirement_not_found", `没有需求 ${requirement.value}。`, 404) };
+    const mode = body.mode;
+    if (mode !== "auto" && mode !== "review") return { error: failure("validation_error", `mode: "auto" 或 "review"（收到 ${JSON.stringify(mode)}）。`, 422) };
+    if (mode === "auto" && record.mode === "auto") return { error: failure("validation_error", "这张卡已经是自动档。", 422) };
+    if (mode === "auto") {
+      const hasCriteria = /验收标准/.test(record.notes) || record.deliverables.some((deliverable) => deliverable.kind === "checklist");
+      if (!hasCriteria) return { error: failure("validation_error", "这张卡没有验收标准（notes 里没有「验收标准」段，也没有验收清单交付物）——先写清「做到什么算完成」，才能拨自动档。", 422) };
+    }
+    const payload = { requirement: requirement.value, mode, idempotency_key: key };
+    return {
+      title: `${mode === "auto" ? "拨自动档" : "拨回审核档"}《${record.title}》`,
+      summary: mode === "auto"
+        ? "自动档：计划与交付由管家对照验收标准自审，您零介入；连续 3 次审阅不通过会熔断等您"
+        : "拨回审核档：过程审批恢复主人裁决",
+      detail: { ...payload },
+      payload,
+    };
+  };
+
+  const executeSetAutomation = (payload: { requirement: string; mode: "auto" | "review"; idempotency_key: string }, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): ButlerActionOutcome => {
+    const record = deps.requirements.get(payload.requirement)?.requirement ?? null;
+    if (!record) return failure("requirement_not_found", `没有需求 ${payload.requirement}。`, 404);
+    const moved = deps.requirements.patch(payload.requirement, { mode: payload.mode });
+    deps.autoLoop?.clearBlocked(payload.requirement);
+    deps.requirements.say(payload.requirement, payload.mode === "auto"
+      ? "自动档已开：计划/交付改由管家对照验收标准自审（连续 3 次不通过熔断等主人）"
+      : "已拨回审核档：过程审批恢复主人裁决", "主人");
+    audit(payload.requirement, payload.mode === "auto" ? "拨自动档（主人批准）" : "拨回审核档（主人批准）", null, meta.eventId ?? null);
+    const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, mode: moved.mode ?? payload.mode };
+    remember(meta.idempotencyKey ?? payload.idempotency_key, "set-automation", result);
+    return result;
+  };
+
+  /** auto-loop 错误 → HTTP 语义（422 自纠 / 409 幂等冲突 / 404 不存在 / 502 代理失败）。 */
+  const autoLoopFailure = (error: unknown): ButlerActionOutcome => {
+    if (error instanceof AutoLoopError) {
+      const status = error.code === "not_found" ? 404 : error.code === "validation_error" ? 422 : error.code === "already_decided" ? 409 : 502;
+      return failure(error.code, error.message, status);
+    }
+    return failure("failed", error instanceof Error ? error.message : String(error), 500);
+  };
+
+  /** review-verdict（owner 2026-12-31 自动档 spec）：管家的审阅裁决——代理回审阅页 +
+   *  熔断计数。不走审批闸（auto 档里管家就是审阅者）；不在 auto 档的审阅由模块拒。 */
+  const executeReviewVerdict = async (payload: { review_id: string; decision: string; feedback?: string }, meta: { eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    if (!deps.autoLoop) return failure("auto_loop_off", "自动档回路未接线（这个进程没有 autoLoop）。", 409);
+    if (payload.decision !== "approved" && payload.decision !== "rejected") return failure("validation_error", `decision: "approved" 或 "rejected"（收到 ${JSON.stringify(payload.decision)}）。`, 422);
+    try {
+      const result = await deps.autoLoop.verdict({ reviewId: payload.review_id, decision: payload.decision, feedback: payload.feedback, by: "管家" });
+      const outcome: ButlerActionOutcome = { ok: true, review_id: result.reviewId, streak: result.streak, message: result.streak > 0 ? `已记打回（连续第 ${result.streak} 次，3 次熔断）` : "已通过，工人自动继续" };
+      remember(meta.idempotencyKey ?? `review-verdict:${payload.review_id}`, "review-verdict", outcome);
+      return outcome;
+    } catch (error) {
+      return autoLoopFailure(error);
+    }
+  };
+
+  /** escalate-blocker（owner 2026-12-31 自动档 spec）：管家自认不可抗力——停会话 +
+   *  【等你】，这是自动档唯一的终止口（除连续 3 次不通过的熔断）。 */
+  const executeEscalateBlocker = async (payload: { requirement: string; reason: string }, meta: { eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
+    if (!deps.autoLoop) return failure("auto_loop_off", "自动档回路未接线（这个进程没有 autoLoop）。", 409);
+    try {
+      const result = await deps.autoLoop.escalateBlocker({ requirement: payload.requirement, reason: payload.reason, by: "管家" });
+      const outcome: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, message: "已熔断：会话已停，【等你】已发给主人" };
+      remember(meta.idempotencyKey ?? `escalate-blocker:${payload.requirement}`, "escalate-blocker", outcome);
+      void result;
+      return outcome;
+    } catch (error) {
+      return autoLoopFailure(error);
+    }
   };
 
   /**
@@ -949,6 +1069,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
   const executeRecordChange = async (payload: { requirement: string; source: string; what: string; sections?: string; basis?: string; idempotency_key: string }, meta: { approved?: boolean; eventId?: string | null; idempotencyKey?: string }): Promise<ButlerActionOutcome> => {
     try {
       const entry = deps.requirements.change(payload.requirement, { source: payload.source as "owner" | "verdict" | "agent", what: payload.what, ...(payload.sections ? { sections: payload.sections } : {}), ...(payload.basis ? { basis: payload.basis } : {}) });
+      // 主人意志落地（R 号重开一轮）= 解除自动档阻塞：看门狗恢复推进（owner 2026-12-31）。
+      deps.autoLoop?.clearBlocked(payload.requirement);
       const result: ButlerActionOutcome = { ok: true, requirement_id: payload.requirement, change: { no: entry.no, open: entry.open ?? true } } as unknown as ButlerActionOutcome;
       remember(meta.idempotencyKey ?? payload.idempotency_key, "record-change", result);
       return result;
@@ -1034,7 +1156,12 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       // 送审联动（现场 2026-12-02 20:51；dev 2026-12-15 补防重）：同一交付物已批准或已有
       // 待审单就不再挂——复用既有交付物、不重复入队。
       const verdict = verdicts.get(deliverable.id) ?? deliverable.verdict ?? null;
-      if (deps.approvals && verdict !== "approved" && verdict !== "ignored" && !pendingReviewOf(deliverable.id)) {
+      // 自动档改道（owner 2026-12-31）：auto 卡的送审联动不挂主人审批——交付验收改由
+      // 管家对照验收标准执行（act review-verdict，连败熔断）。
+      if (deps.autoLoop && record.mode === "auto" && verdict !== "approved" && verdict !== "ignored") {
+        const made = deps.autoLoop.requestDeliverableReview({ requirement: payload.requirement, deliverableRef: deliverable.id, summary: deliverable.title || payload.title || payload.ref });
+        butlerTraceOf(deps.dir).append({ at: iso(), type: "action", subtype: "annotate-deliverable", summary: `送审联动：自动档改道管家验收（${made.reviewId}）`, detail: String(meta.idempotencyKey ?? "annotate-deliverable"), outcome: "ok", refs: { requirement: payload.requirement } });
+      } else if (deps.approvals && verdict !== "approved" && verdict !== "ignored" && !pendingReviewOf(deliverable.id)) {
         const reviewKey = `${meta.idempotencyKey ?? "annotate-deliverable"}-rr`;
         const prepared = prepareRequestReview({ requirement: payload.requirement, deliverable: deliverable.id }, reviewKey, meta.eventId ?? null);
         if (!("error" in prepared)) {
@@ -1110,6 +1237,14 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       ?? null;
     if (settled === "ignored") {
       return failure("review_ignored", "主人已忽略这份交付物的本次审阅（未批准也未退回）——不要重挂，也不要再问主人；按主人已有交代继续即可。", 409);
+    }
+    // 自动档改道（owner 2026-12-31 spec）：需求在 auto 档，交付验收不走主人送审——
+    // 改给管家对照验收标准验收（act review-verdict，连败熔断）；通过后由管家 set-stage 推进。
+    if (deps.autoLoop && found?.requirement.mode === "auto") {
+      const title = found.requirement.deliverables.find((entry) => entry.id === wantedDlv)?.title ?? "";
+      const made = deps.autoLoop.requestDeliverableReview({ requirement: wantedReq, deliverableRef: wantedDlv, summary: title });
+      butlerTraceOf(deps.dir).append({ at: iso(), type: "action", subtype: "request-review", summary: `request-review：自动档改道管家验收（${made.reviewId}）`, detail: String(prepared.payload.idempotency_key ?? key), outcome: "ok", refs: { requirement: wantedReq } });
+      return { ok: true, requirement_id: wantedReq, review_id: made.reviewId, message: "自动档：交付验收已改由管家对照验收标准执行（通过后记得 set-stage 推进；连续 3 次不通过熔断等主人）" } as unknown as ButlerActionOutcome;
     }
     const existing = deps.approvals.byKey(String(prepared.payload.idempotency_key ?? key));
     // 同交付物防重（送审联动的姊妹保险）：登记联动已挂的同一张待审单在先时，
@@ -1314,6 +1449,9 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
     if (action === "update-requirement") return await traceAction(action, payload, meta.eventId ?? null, () => executeUpdate(payload as unknown as UpdatePayload, meta));
     if (action === "launch-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeLaunch(payload as unknown as LaunchPayload, meta));
     if (action === "set-stage") return await traceAction(action, payload, meta.eventId ?? null, () => executeSetStage(payload as unknown as { requirement: string; stage: string; idempotency_key: string }, meta));
+    if (action === "set-automation") return await traceAction(action, payload, meta.eventId ?? null, () => executeSetAutomation(payload as unknown as { requirement: string; mode: "auto" | "review"; idempotency_key: string }, meta));
+    if (action === "review-verdict") return await traceAction(action, payload, meta.eventId ?? null, () => executeReviewVerdict(payload as unknown as { review_id: string; decision: string; feedback?: string }, meta));
+    if (action === "escalate-blocker") return await traceAction(action, payload, meta.eventId ?? null, () => executeEscalateBlocker(payload as unknown as { requirement: string; reason: string }, meta));
     if (action === "annotate-deliverable") return await traceAction(action, payload, meta.eventId ?? null, () => executeAnnotateDeliverable(payload as unknown as { requirement: string; kind: string; ref: string; title?: string }, meta));
     if (action === "request-review") return await traceAction(action, payload, meta.eventId ?? null, () => executeRequestReview(payload as unknown as { requirement: string; deliverable: string; idempotency_key: string }, { ...meta, approved: meta.approved ?? true }));
     if (action === "stop-session") return await traceAction(action, payload, meta.eventId ?? null, () => executeStop(payload as unknown as StopPayload, meta));
@@ -1367,8 +1505,8 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
       }
 
       const name = action as ButlerActionName;
-      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "stop-session" || name === "set-stage" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change" || name === "register-panel" || name === "remove-panel") {
-        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : name === "register-panel" ? preparePanel(body, key, event, "register-panel") : name === "remove-panel" ? preparePanel(body, key, event, "remove-panel") : prepareStop(body, key, event);
+      if (name === "create-requirement" || name === "update-requirement" || name === "launch-session" || name === "stop-session" || name === "set-stage" || name === "set-automation" || name === "annotate-deliverable" || name === "register-project" || name === "record-review" || name === "record-change" || name === "register-panel" || name === "remove-panel") {
+        const prepared = name === "create-requirement" ? prepareCreate(body, key, event) : name === "update-requirement" ? prepareUpdate(body, key, event) : name === "launch-session" ? prepareLaunch(body, key, event) : name === "set-stage" ? prepareSetStage(body, key, event) : name === "set-automation" ? prepareSetAutomation(body, key, event) : name === "annotate-deliverable" ? prepareAnnotateDeliverable(body, key, event) : name === "register-project" ? prepareRegisterProject(body, key, event) : name === "record-review" ? prepareRecordReview(body, key, event) : name === "record-change" ? prepareRecordChange(body, key, event) : name === "register-panel" ? preparePanel(body, key, event, "register-panel") : name === "remove-panel" ? preparePanel(body, key, event, "remove-panel") : prepareStop(body, key, event);
         if ("error" in prepared) return answer({ ...prepared.error, action: name, replayed: false }, prepared.error.status ?? 400);
         // 同材料已登记（dev 2026-12-15）：annotate-deliverable 复用既有交付物，不建第二张卡/第二张送审单。
         if (name === "annotate-deliverable") {
@@ -1421,7 +1559,27 @@ export function createButlerActions(deps: ButlerActionDeps): ButlerActions {
               );
             }
           }
-          if (!deps.approvals.auto(name)) {
+          // 自动档直落（owner 2026-12-31 自动档 spec）：需求在 auto 档时，该需求的机械动作
+          // 免主人审批（审批闸被需求档位旁路）。两条永不旁路：set-automation（拨案权只归
+          // 主人）、request-review（不在本 prepare 链里，天然不受影响——交付验收走自动档
+          // 专属回路，属后续接线）。准备链里 recordChanged 等无需求归属的动作 preparedReq
+          // 为 null，自然不旁路。
+          const autoByMode = preparedReq !== null
+            && name !== "set-automation"
+            && deps.requirements.get(preparedReq)?.requirement.mode === "auto";
+          if (autoByMode && !deps.approvals.auto(name)) {
+            butlerTraceOf(deps.dir).append({
+              at: iso(),
+              type: "action",
+              subtype: name,
+              summary: `${name}：自动档直落（需求 ${preparedReq} 在 auto，免主人审批）`,
+              detail: key,
+              outcome: "ok",
+              ...(event ? { cause: event } : {}),
+              ...(preparedReq ? { refs: { requirement: preparedReq } } : {}),
+            });
+          }
+          if (!deps.approvals.auto(name) && !autoByMode) {
             const approval = deps.approvals.request({
               action: name,
               title: prepared.title,

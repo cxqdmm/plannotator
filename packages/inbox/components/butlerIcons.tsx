@@ -104,6 +104,7 @@ const ACTION_GLYPH: Record<InboxButlerApproval['action'], { draw?: ButlerDraw; i
   'request-review': { icon: 'external' },
   'stop-session': { icon: 'stop' },
   'set-stage': { icon: 'fastForward' },
+  'set-automation': { icon: 'settings' },
   'register-project': { icon: 'folderPlus' },
   'record-review': { draw: 'history' },
   'record-change': { icon: 'swap' },

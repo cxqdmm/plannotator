@@ -67,6 +67,8 @@ export interface CrateView {
   signingCount: number;
   /** 这张单做完了（还没归档）：桌上亮「完工」，等厂长入仓。 */
   done: boolean;
+  /** 自动档（owner 2026-12-31 spec）：这张单走自闭环（计划/交付管家审）。 */
+  auto: boolean;
   /** 这个需求名下「等你」未读留言数（owner 2026-12-15「等你留言只展示未读」）。 */
   waiting: number;
   /** 同需求已读的等你留言数（已读折叠在面板里,木牌上以灰条提示）。 */
@@ -211,6 +213,7 @@ export function buildView(input: FactoryInput): FactoryView | null {
       signing: (signingCounts.get(row.req) ?? 0) > 0,
       signingCount: signingCounts.get(row.req) ?? 0,
       done,
+      auto: reqById.get(row.req)?.mode === 'auto',
       waiting: wait?.count ?? 0,
       waitingRead: wait?.read ?? 0,
       waitingSummary: wait?.excerpt ?? '',

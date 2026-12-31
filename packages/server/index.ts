@@ -183,6 +183,8 @@ export interface ServerResult {
   url: string;
   /** Whether running in remote mode */
   isRemote: boolean;
+  /** The session nonce decision endpoints check（自动档报名时一并交给 Inbox，裁决代理用）。 */
+  serverSession: string;
   /** Wait for user decision (approve/deny) */
   waitForDecision: () => Promise<{
     approved: boolean;
@@ -1033,6 +1035,7 @@ export async function startPlannotatorServer(
     port,
     url: serverUrl,
     isRemote,
+    serverSession,
     waitForDecision: () => decisionPromise,
     ...(donePromise && { waitForDone: () => donePromise }),
     updatePlan: (next) => {

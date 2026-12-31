@@ -703,6 +703,31 @@ describe("the butler's skill whitelist (owner 2026-11-25「管家要有技能白
     expect(existsSync(stale)).toBe(false);
   });
 
+  test("butler-authored skills (no deploy marker) survive redeployment (owner 2026-12-31 现场)", async () => {
+    // 厂长给自己建的技能目录没有部署标记，下一轮 ensureButlerDir 不得当「不在清单」清掉
+    //（现场：另一台机器上自建 skill 被误删）。
+    const own = join(home, "plannotator-butler", ".opencode", "skills", "butler-my-own");
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "SKILL.md"), "name: butler-my-own\n---\n厂长自建", "utf8");
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    butler.init();
+    expect(existsSync(join(own, "SKILL.md"))).toBe(true);
+    // 内置技能带部署标记：还在（部署照常）。
+    expect(existsSync(join(home, "plannotator-butler", ".opencode", "skills", "butler-panel", ".plannotator-deployed"))).toBe(true);
+  });
+
+  test("a markered skill no longer in the manifest is retired on redeploy", async () => {
+    // 未来某个内置技能退役时：它带着部署标记，下一轮 ensure 清掉；自建的仍然不动。
+    const stale = join(home, "plannotator-butler", ".opencode", "skills", "butler-future");
+    mkdirSync(stale, { recursive: true });
+    writeFileSync(join(stale, "SKILL.md"), "name: butler-future\n---\n曾内置", "utf8");
+    writeFileSync(join(stale, ".plannotator-deployed"), "2026-01-01T00:00:00Z\n");
+    const butler = await loadButler(fakeBin);
+    butler.init();
+    expect(existsSync(stale)).toBe(false);
+  });
+
   test("html cards are retired: the persona teaches Markdown answers only (owner 2026-12-01)", async () => {
     const real = (await import("@plannotator/ai/context")) as typeof import("@plannotator/ai/context");
     const persona = real.buildButlerPrompt();

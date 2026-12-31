@@ -23,7 +23,7 @@ import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionM
 import { butlerAuto, setButlerAuto } from "./inbox-butler-preferences";
 import type { ButlerEvent } from "./inbox-butler-events";
 
-export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
+export type InboxApprovalAction = "create-requirement" | "update-requirement" | "launch-session" | "stop-session" | "set-stage" | "set-automation" | "request-review" | "annotate-deliverable" | "register-project" | "record-review" | "record-change" | "register-panel" | "remove-panel";
 export type InboxApprovalStatus = "pending" | "approved" | "denied" | "failed" | "ignored";
 
 /** What the executor answers; only this reaches the approval record and the window. */
@@ -540,7 +540,7 @@ export function createInboxApprovals(options: InboxApprovalOptions): InboxApprov
         const refused = windowWrite(req, body);
         if (refused) return refused;
         const action = body.action;
-        if (action !== "create-requirement" && action !== "update-requirement" && action !== "launch-session" && action !== "stop-session" && action !== "set-stage" && action !== "annotate-deliverable" && action !== "register-project" && action !== "record-review" && action !== "record-change" && action !== "register-panel" && action !== "remove-panel") {
+        if (action !== "create-requirement" && action !== "update-requirement" && action !== "launch-session" && action !== "stop-session" && action !== "set-stage" && action !== "set-automation" && action !== "annotate-deliverable" && action !== "register-project" && action !== "record-review" && action !== "record-change" && action !== "register-panel" && action !== "remove-panel") {
           return json({ error: "action: create-requirement, update-requirement, launch-session, stop-session, set-stage, annotate-deliverable or register-project.", code: "validation_error" }, 422);
         }
         if (body.mode !== "ask" && body.mode !== "auto") return json({ error: "mode: ask or auto.", code: "validation_error" }, 422);

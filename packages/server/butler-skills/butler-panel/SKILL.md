@@ -27,9 +27,12 @@ description: 需求个性化面板——主人开口要时，为那张需求卡�
   `<style>` 直接内联写在片段里，第一段 `<style>` 贴下面的 token 块（原样）；
 - **数据是字面量**：取回的值直接写在 HTML 文本里（`<p>直辖达成：<strong>76.2%</strong></p>`），
   没有 `{@path}` 绑定这种语法，别用；
-- **动作按钮带 `data-action`**（这是面板唯一的动作回路——点了会转成热线消息让您重做面板）：
-  `<button data-action="mark_done" data-message="标记已处理">标记已处理</button>`
-  `data-message` 是点按钮时带给您的话，省了就发事件名；
+- **动作按钮带 `data-action`**（这是面板唯一的动作回路——主人点了，这条指令就进热线给您）：
+  `<button data-action="generate_commit" data-message="给 EHIS-GOLDEN-KEY#3203 生成 commit，commit 信息以故事号开头">生成 commit</button>`
+  **`data-message` 是发给管家的完整指令，完全由您定义**——把要做的事、参数（如故事号）、
+  期望的产物写清楚；纯刷新类按钮就写「重做这张卡的面板，按最新状态取数」。省了
+  `data-message` 就只发事件名。客户端会在前面加固定信封（来源按钮名 + 需求 id）供您路由，
+  指令本体不改动、不写死；
 - **不引外部资源做布局**：外链 `<script>` / `<link>` / fetch 一律会被 CSP 拦死（面板页
   `default-src 'none'`，只放内联脚本/样式和外链图片）；图片可以外链（截图、图表贴图）；
   **不引外部 CSS 框架/字体**——视觉规范就是下面的 token；

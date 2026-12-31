@@ -69,6 +69,9 @@ export function writeButlerPreferences(dir: string, preferences: ButlerPreferenc
 
 /** "直接允许" for one action. */
 export function butlerAuto(dir: string, action: string): boolean {
+  // set-automation（owner 2026-12-31 自动档 spec）：拨需求档位主人独有，读任何偏好之前就
+  // 硬否——偏好文件/L3 授权都盖不过它（拨案权只归主人，连需求 auto 档的直落旁路也排除它）。
+  if (action === "set-automation") return false;
   const preferences = readButlerPreferences(dir);
   // An M2 one-time L3 grant reads as "直接允许" in the Phase 2 switch, so an owner who
   // already said yes is not asked again.

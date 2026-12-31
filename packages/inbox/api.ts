@@ -2339,6 +2339,7 @@ export const inboxApi = {
   butlerHistory: () => get<{ history: { at: string; role: 'you' | 'butler'; text: string; files?: string[]; origin?: 'asked' | 'event'; channel?: 'wake' | 'group' | 'review' }[] }>(inboxUrl('/butler/history')),
   /** 管家页的「审批」页签：待批 + 已决定 + 授权开关。 */
   butlerApprovals: () => get<InboxButlerApprovalsModel>(inboxUrl('/butler/approvals')),
+  butlerAutomationState: (requirement: string) => get<{ mode: 'auto' | 'review'; streak: number; blocked: { reason: string; at: string } | null; reviews: { id: string; kind: 'plan' | 'deliverable'; status: 'pending' | 'approved' | 'rejected' | 'escalated'; createdAt: string; feedback?: string }[] }>(inboxUrl(`/butler/automation/state?requirement=${encodeURIComponent(requirement)}`)),
   /** 管家台账（只读）：每个需求一行摘要；点开再看一份的完整台账（服务端渲染的 Markdown）+ 交付物。 */
   butlerLedger: () => get<{ ledgers: InboxButlerLedgerRow[]; queue?: InboxButlerQueueItem[]; groups?: InboxButlerGroupItem[] }>(inboxUrl('/butler/ledger')),
   butlerLedgerOf: (req: string) =>
@@ -2400,7 +2401,7 @@ export const inboxApi = {
 export interface InboxButlerApproval {
   id: string;
   kind: 'butler-action';
-  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'request-review' | 'annotate-deliverable' | 'register-project' | 'record-review' | 'record-change';
+  action: 'create-requirement' | 'update-requirement' | 'launch-session' | 'stop-session' | 'set-stage' | 'set-automation' | 'request-review' | 'annotate-deliverable' | 'register-project' | 'record-review' | 'record-change';
   status: 'pending' | 'approved' | 'denied' | 'failed' | 'ignored';
   title: string;
   summary: string;
